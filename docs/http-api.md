@@ -10,7 +10,7 @@ compatibility guarantee. Authentication requirements are a separate property.
 A public liveness probe can be supported; an authenticated settings route can
 be internal.
 
-The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 210 unique declared
+The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google approval and chat-allowance management, Gmail undo, Google training-confirmation, Google disconnect, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 223 unique declared
 method/path pairs, plus the conditional SPA fallback. It describes the current
 implementation, including limitations, rather than a proposed redesign.
 Unknown response fields must be tolerated. There is no HTTP API revision
@@ -181,6 +181,19 @@ client code has a gap. Source owners are listed after the table.
 | DELETE | `/api/sessions/:id/network-grants/:grantId` | S | Revoke one standing network grant for a chat | Authenticated owner of the session's account (#3595); records `network_grant_revoked`, `Cache-Control: no-store`, affects later connections only. |
 | GET | `/api/sessions/:id/github/:owner/:repo/:number/:part` | I | Page one part of a GitHub object a session's GitHub tool result returned | Chat GitHub components (#3796, #3795); owner account only, display data never provider context, no compatibility guarantee. |
 | GET | `/api/sessions/:id/github/avatars/:login` | I | Serve the avatar of a login in a session's GitHub results from this origin | Chat GitHub components (#3796, #3795); owner account only, magic-byte image check, bounded in-memory cache, every failure 404. |
+| GET | `/api/sessions/:id/google/gmail/messages/:message/body` | I | Serve the whole text body of a Gmail message a session's Gmail read returned | Chat Gmail components (#4207); owner account only, decided again under the current policy and hidden labels, display data never provider context, no compatibility guarantee. |
+| GET | `/api/google/approvals` | I | List this owner's remembered Google approvals for this brain | Google approval management (#4212); current human owner only, `private, no-store`, never grants authority ([section](#google-approval-management-internal-4212)). |
+| POST | `/api/google/approvals/revoke` | I | Revoke one remembered Google approval | Google approval management (#4212); matches only this principal, brain and approval id. |
+| GET | `/api/sessions/:id/google/allowances` | I | List the live Google allowances of one owned chat | Google approval management (#4212); current chat owner only, old epochs, expired grants, changed policies and normal-policy chats excluded. |
+| POST | `/api/sessions/:id/google/allowances/revoke` | I | Revoke every entity granted on one card in one owned chat | Google approval management (#4212); current chat owner only, matches this principal's session and card. |
+| GET | `/api/sessions/:id/google/read-grants` | I | List the live Google read grants of one owned chat | Google read approvals (#4207); current Google owner who owns the chat, `private, no-store`, never creates authority ([section](integration-contract/http.md#google-read-grants-additive-4207)). |
+| POST | `/api/sessions/:id/google/read-grants/end` | I | End one Google read grant of one owned chat | Google read approvals (#4207); same owner rule, strict JSON `{ id }`, matches only this session, principal, brain and grant id. |
+| GET | `/api/sessions/:id/google/inverses` | I | List one owned chat's recorded Gmail inverses, with each one's undo availability, and every change whose outcome is unknown | Gmail undo (#4217); current Google owner who owns the chat, `private, no-store`, read-only ([section](#gmail-undo-internal-4217)). |
+| POST | `/api/sessions/:id/google/inverses/undo` | I | Undo one reversible Gmail write of one owned chat | Gmail undo (#4217); same owner rule, strict JSON `{ inverseId }`; an owner action, so no approval card and no training gate ([section](#gmail-undo-internal-4217)). |
+| GET | `/api/google/training-confirmations` | I | List the owner's "does not train on my data" confirmations | Google training warning (#5127); current Google owner, `private, no-store`, never creates a confirmation ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
+| POST | `/api/google/training-confirmations/withdraw` | I | Withdraw one training confirmation | Google training warning (#5127); same owner rule, strict JSON `{ id }`, matches only this brain; applies to the next Google call and to the next model request of a chat that holds Google results (#5547). A Google disconnect deletes every confirmation for the disconnected account (#5547). |
+| GET | `/api/google/disconnect` | S | Preview the owner's Google disconnect: the credential's state, the chats marked as holding Google data, an earlier disconnect's unfinished chat deletions, the stores it purges and what it cannot reach | Google disconnect (#5124) and the Settings panel (#4218); current Google owner only, `private, no-store` ([section](integration-contract/http.md#google-disconnect)). |
+| POST | `/api/google/disconnect` | S | Close Google admission, revoke the grant at Google, remove the token, purge the host's Google stores, delete every training confirmation for the account, delete every reviewed marked chat the owner does not keep and continue an earlier disconnect's unfinished deletions | Same owner rule; strict JSON `{ reviewed, keep }`; 409 when a chat was marked since the preview, changing nothing; a failed revocation still purges and names the manual step (`revocation_failed`); the answer is `partial` when a local step did not finish, a disconnect record that could not be written included (#5571); the account's training confirmations go (#5547), so a reconnect warns again. |
 | GET | `/api/sessions/:id/attachment-reads` | S | Read a session's recorded attachment reads, outcome and scope only | Sent-row read states (#3589, #3155); preserve the session and message-reference filters, no text and no provider path. |
 | GET | `/api/sessions/:id/recovery` | S | Read a session's latest accepted work and pending interactions | Trackers and independent session clients (#964, D52); preserve the revision ordering, Activity terminal proof, honest unknown and the no-execution boundary. |
 | POST | `/api/queue` | S | Queue authenticated CLI intake without filing content | CLI and independent intake clients; preserve explicit key, provenance and queue receipt. |
@@ -243,7 +256,7 @@ Authentication factories live in [auth.ts](../packages/ui-server/src/middleware/
 [passkeys.ts](../packages/ui-server/src/middleware/passkeys.ts) and
 [principals.ts](../packages/ui-server/src/middleware/principals.ts).
 [app.ts](../packages/ui-server/src/app.ts) owns prefixing and middleware order.
-All 210 declared endpoints are mounted regardless of backend, renderer or
+All 223 declared endpoints are mounted regardless of backend, renderer or
 speech-provider availability: unavailable capabilities return the responses
 below rather than removing their handlers. Only static serving is conditional.
 
@@ -435,6 +448,13 @@ For the owner only, `safetyRecording` reports the brain-wide safety recorder
 is normally cleared by the host itself (#3812); **POST
 /api/status/safety-recording/recover** is the owner's fallback
 ([contract](integration-contract/http.md#safety-recording-status-additive-3810)).
+For the Google owner only, `google` reports `{ state, reason, revocation,
+disconnect }` (#5124, #5571): whether Google is available on the host, after
+Google refused the connected grant as revoked the restriction's cause, kept
+across restarts until the owner disconnects or reconnects, and after the
+owner's disconnect the record kept in the Google home, which keeps Google
+closed across restarts until a connect completes
+([contract](integration-contract/http.md#google-status)).
 While the server runs as uid 0, `workerHost` also carries
 `rootServer: { warning }` (#1638): the boot log's warning that its workers can
 read root-owned files and connect to root-owned and abstract Unix sockets.
@@ -749,6 +769,17 @@ The response bounds this list to 1,000 records and explicitly reports more;
 the retained governance query remains available. Ownership remains the same
 session/turn boundary.
 
+Additively (#4211), `google_write` outward rows carry
+`google: { callId, operation, effect: "irreversible" }`. Optional
+`googleActions` and `googleActionsTruncated` expose reversible Google admission
+receipts with `id`, `at`, `callId`, `tool`, `operation`, `effect: "reversible"`,
+nullable `target`, `tainted`, `decision`, nullable `admission`,
+`revertible: false` and `undoAvailable: false`. Decisions are `allowed`,
+`approved`, `declined` or `refused`; only `allowed` has an admission source
+(`policy`, `remembered_approval` or `session_allowance`). This separate list
+also returns at most 1,000 rows with an explicit truncation sentinel. Reads
+and audits do not appear here. See [the wire contract](integration-contract/wire.md#google-action-receipts-additive-4211).
+
 GET `/api/journal/configuration-coverage` is brain-wide, not per session: it
 returns the brain's current untraced configuration-input set (#3257), the one
 the latest complete turn recorded from a configuration inventory, or
@@ -816,7 +847,7 @@ empty directory metadata is not invented.
 | Supported operation | Inputs/defaults | Success and observable behavior | Errors |
 | --- | --- | --- | --- |
 | GET `/api/activity/runs` | Optional origin/job/session/status strings; `activityCompute=1` declares the client parses `compute`-origin runs, which are omitted otherwise (#3108); limit defaults 50, Number-converted and clamped 1–200 (zero/NaN → 50); before Number-converted, default now+1 (zero/NaN → default) | `{ live: ActivityRunSummary[], history: ActivityRunSummary[] }`. Live open roots match origin/job/session, are not limited/paginated or filtered by before/status. History is newest-first rollups strictly before before, with all filters and limit; live IDs excluded. SDK summary preserves unknown/null accounting. | Read failures 500 `{ error }`; filters are not enum-validated by the route. |
-| GET `/api/activity/runs/:runId` | Run ID; `include=payloads` opts into tool_input/tool_output events; a `compute:` run needs `activityCompute=1` and is an unknown run without it (#3108) | `ActivityRunDetail`: retained `{ runId, detailPruned:false, spans, events, highWaterSeq, rollup? }`; after pruning `{ runId, detailPruned:true, rollup }`. Same wire mappers and accounting semantics as activity WS frames. | Never-existed run 404 `{ error: "Unknown run" }`; read failures 500 `{ error }`. Pruned detail is a successful resolution, not a missing run. |
+| GET `/api/activity/runs/:runId` | Run ID; `include=payloads` opts into tool_input/tool_output events (a host Google tool's two events hold only its operation and sizes, never its input or output; #5125; in a chat that holds Google data, a subagent's transcript events, description and summary and a subagent call's input and output hold only their sizes, and a failed subagent call and a run whose runtime reported a failure keep fixed reasons, the run's `auth_failure` event only its class; #5537); a `compute:` run needs `activityCompute=1` and is an unknown run without it (#3108) | `ActivityRunDetail`: retained `{ runId, detailPruned:false, spans, events, highWaterSeq, rollup? }`; after pruning `{ runId, detailPruned:true, rollup }`. The hourly Activity prune deletes a host Google tool span and its events once the span started more than 30 days ago, up to 1,000 spans a pass, so a retained run can still show one until a later pass deletes it ([Activity](integration-contract/mcp.md#host-gmail-tools-additive-0460-4207)). Same wire mappers and accounting semantics as activity WS frames. | Never-existed run 404 `{ error: "Unknown run" }`; read failures 500 `{ error }`. Pruned detail is a successful resolution, not a missing run. |
 | GET `/api/activity/rollups` | days: truncate Number, zero/NaN/absent → 7, clamp 1–90 | `ActivityRollups`: `{ timeZone, days, jobs, sessions }`, aggregates over runs started at/after now−days. Days newest-first, in configured timezone (default UTC); invalid timezone grouping degrades to UTC. Root-only sums; unknown list cost is a floor, unknown effective cost is counted by unpricedRuns. | Read failures 500 `{ error }`. No upper bound is applied by this older aggregate route. Both cost axes round each completed group sum to four decimals at the response boundary; stored costs retain their original precision. |
 | GET `/api/activity/stats` | days: truncate Number, zero/NaN/absent → 30, clamp 1–90 | Full `ActivityRuntimeStats`, specified in the [runtime-stats contract](integration-contract/http.md#runtime-stats-get-apiactivitystats-additive-in-0370). Closed window, labeled coverage, raw sums, independent unpriced counters and nullable incomplete averages. | Read/computation failures 500 `{ error }`. Does not read brain.db. |
 | GET `/api/activity/turn-timings/summary` | Positive integer `limit` (default 100, capped at 200), epoch-millisecond bounds `since` and `before`, optional `origin` and `outcome` | Returns `{ limit, groups }` with per-build timings and counts of open and absent observations. See the [turn timing summary contract](integration-contract/wire.md#turn-timing-summary). | Invalid limit or window returns 400. Requires owner authorization. |
@@ -1544,6 +1575,83 @@ asserts the isolation and both accepted behaviours. In a split topology, where
 the client is served from another origin, `frame-ancestors 'self'` refuses the
 preview frame; the new-tab link is not subject to framing rules.
 
+<a id="gmail-message-body-internal-0460-4207"></a>
+
+## Gmail message body (internal, 0.46.0, #4207)
+
+One internal route lets the chat's Gmail components show the whole text body
+of a message a
+[host Gmail tool](integration-contract/mcp.md#host-gmail-tools-additive-0460-4207)
+read returned, beyond the 32,768 characters the model is given, without putting it in the
+model's context. Its raw path and payload carry no compatibility guarantee;
+its authority and disclosure rules are security properties pinned by
+`packages/ui-server/tests/ws-google-details.test.ts` and
+`packages/ui-server/tests/google-tools-host.test.ts`.
+
+### `GET /api/sessions/:id/google/gmail/messages/:message/body`
+
+**Authority.** The caller must be the chat's owner account, by the same rule
+as the GitHub detail routes; anyone else gets 403 (`forbidden`, `not_owner`).
+The route then reads the session's recorded history from its owning backend
+and serves only a message id that a successful `brain_google_gmail_read`
+result in it returned, in either view: a thread's messages, a message, or a
+draft's message. Anything else, a retired chat included, is 404 (`not_found`,
+`not_in_session`) and sends Google nothing; an id that is not a Gmail message
+id is 400 (`invalid_input`, `message`). The read is decided again under the
+brain's current policy, as a read of that message: the caller's principal is
+the owner (else 403 `policy_denied`, `not_owner`), Google is enabled (else 503
+`unavailable`), and the message's thread is checked against
+`google.gmail.hidden_labels`, so a thread hidden since the turn read it
+answers 404 `not_found` with no reason, as a missing one does. It is not
+routed: the host sends Google only an id Google minted, and nothing returns to
+a turn.
+
+**Google's read approval (#5278).** Google asks before every message read.
+The route raises no card. When Google asks, the chat's live session grant for
+reading emails (`gmail.message.get`, made by "Allow for this session" on a
+read card in that chat; [read grants](integration-contract/http.md#google-read-grants-additive-4207))
+answers `ALLOW_ONCE`, exactly as it would a turn's read: the same checks
+while the answer is prepared (the caller still owns the chat with a valid
+login, the request is live, the grant's policy hash is that of the policy the
+route decided with and still the host's current one, and the credential is
+unchanged), one of the grant's 100 answers, and one session-only
+`google_read_answered` record ([wire](integration-contract/wire.md#google-read-approvals-additive-4207))
+whose `turnId` names this request, not a turn. Once the grant is reserved,
+an End, withdrawal or void applies to the next read, not this one; and once
+the answer is prepared it is sent, even if the login is revoked or the request
+cancelled while the host fetches its access token, when the route answers 401
+or nobody and the body reaches no one. While any label is hidden,
+the read of the message's thread for its labels is a thread read Google asks
+about too, and only the chat's grant for reading threads answers it. With no
+grant that can answer, Google gets no answer, and the route refuses 403
+`approval_denied` with reason `no_session_grant` and a message saying how to
+make one; while any label is hidden it answers 404 `not_found` instead, as a
+missing message does. When the chat's grants cannot be read, the host cannot
+tell whether one would answer, so Google gets no answer and the route refuses
+403 `approval_denied` with reason `approval`, never `no_session_grant` (or 404
+`not_found` while any label is hidden, #5542). When Google asks nothing, the read runs as before.
+
+`200` returns `GMAIL_MESSAGE_BODY_SCHEMA` `{ message_id, body_text,
+body_length, body_truncated }` with `Cache-Control: no-store`: the text body
+up to `GMAIL_DETAIL_LIMITS.bodyChars` (1,048,576 characters), marked
+untrusted, or `null` when the message has none. Failures are `{ error: { code,
+reason, message } }` (`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`) with the tools'
+codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
+`policy_denied`, `forbidden` or `approval_denied` (reason `no_session_grant`:
+Google asked and the chat holds no grant that can answer; reason `approval`:
+an answer the host could not stand behind, such as a credential that changed
+while it was prepared or grants it could not read, or Google refusing after it: `createGoogleToolsHost`,
+`packages/ui-server/src/google/host.ts`), 404 `not_found` and 502
+`upstream_error`. A revoked or expired login gets the guard's 401.
+
+**Display data only.** A response is never added to the session's provider
+conversation, not journaled as turn input, and records no taint. A read the
+host decides records one `google_call` audit event (`tool`
+`gmail_message_body`, `actor` `user`), which is never safety evidence. Its
+`approvals` entries record how each of Google's requests was answered:
+`grant`, or `none` with the host's reason; never `card`.
+Reading it changes nothing the next turn sends.
+
 <a id="github-detail-pages-internal-0450-3796"></a>
 
 ## GitHub detail pages and avatars (internal, 0.45.0, #3796)
@@ -1964,7 +2072,6 @@ read by any authenticated principal.
 | `egress_connection` | 1 | `connectionId` (optional), `dispatched` (optional), `failureReason` (optional), `recipientAdmission` (optional), `recipientApproved` (optional), `approvalScope` (optional, #3595), `standingRecipient` (optional), `trustedSource` (optional), `host`, `port`, `method`, `path` (optional), `bytes`, `accounting`, `durationMs`, optional inference clocks (`admitMs`, `bodyMs`, `credentialMs`, `dispatchMs`, `headersMs`, `firstChunkMs`, `loopLagMaxMs`), optional provider usage (`inputTokens`, `cacheReadTokens`, `cacheCreationTokens`), `outcome`, `inference` (optional), `provider` (optional, #3246), `managedReference` (optional, #3613), `reason` (optional) | A completed, denied, failed or cancelled proxy connection. HTTP has a path and conservative wire accounting; opaque CONNECT has no path or plaintext claim. Only the concrete inference relay sets `inference: true`, only a validated provider-relay operation sets `provider: true`, and only the fixed host GitHub acquisition wire sets `managedReference: true`. Optional `approvalScope` (`once`, `origin`, `session` or `legacy`) records which tainted-destination approval scope admitted the connection; a connection admitted with `once`, `origin` or `session` does not pollute `contactedHosts`. Each operation supplies its own exclusive tag. These host records grant no contacted-host authority to a tainted session's worker traffic. Managed acquisition retains ordinary recipient restrictions and claims no model-content delivery or repository trust. Headers, query strings and content are absent. |
 | `network_grant` | 1 | `grantId`, `scope`, `origin` (optional), `transport` (optional), `scheme` (optional), `host` (optional), `port` (optional), `grantedClasses`, `historyGeneration`, `toolUseId`, `principalId` | A host-owned standing `origin` or `session` network grant created by approving a tainted-destination `Network` card while safety coverage is complete (#3595). Active for the chat's current `historyGeneration` while safety coverage remains complete (`coverage.state === "complete"`), unresolved taint classes remain a subset of `grantedClasses` and no `network_grant_revoked` event exists for `grantId`. Never overrides `network.deny`, voice restrictions or managed GitHub acquisition isolation. |
 | `network_grant_revoked` | 1 | `grantId`, `principalId` | Explicit owner revocation of a session's standing network grant via `DELETE /api/sessions/:id/network-grants/:grantId` (#3595). Affects later connections only. |
-
 | `steering_change` | 1 | `path`, `sequence`, `beforeHash`, `afterHash`, `taintSourceEventId`, `overlappingTurnIds`, `tainted` (optional) | One observed steering change, attributed to its turn. Hashes identify retained regular-file versions or are `null`; the source is the current unresolved taint event or `null`. New observations may carry `tainted: true` for effective restriction, including unknown coverage without an attributable source. Historical rows retain their original attribution. Shared windows remain shared, not exclusive writer claims. |
 | `policy_change` | 1 | `requestId`, `baseHash`, `proposedHash`, `sections`, `outcome` | Explicit user-approved policy publication. Actor is `user`; outcome is `updated`; hashes identify the exact reviewed and written bytes. |
 | `scratch_overage` | 1 | `bytes`, `pinnedFiles`, `pinnedBytes`, `overageBytes` | Scratch remains above its cap after a prune that preserved retained links. Counts are remaining bytes and pinned files/bytes; `overageBytes` is the excess. A background pass has actor `server` and no session or turn; unbound retention applies. |
@@ -1984,9 +2091,12 @@ read by any authenticated principal.
 | `egress_denial` | 1 | `host`, `port`, `method`, `reason`, `bytes` | The egress proxy refused a connection. `method` is set for plain HTTP; `reason` is `denied_host`, `not_allowlisted`, `byte_cap` or `taint_allowlist`; `taint_allowlist` includes a tainted destination the user declined (#3430). |
 | `strict_fallback` | 1 | `path`, `reason` | A turn ran under `strict` instead of `governed` because a protected path is a `symlink`, a `hardlink` or a `mount_point`. |
 | `revert_conflict` | 1 | `conflicts`, `restored` | A revert skipped paths that changed after the reverted turn. Each conflict is `{ path, state }`, with `state` one of `changed`, `deleted`, `created` or `type_changed`; `restored` counts the paths it did restore. |
-| `outward_action` | 1 | `tool`, `input`, `inputTruncated`, `action`, `target`, `historyRewrite`, `tainted`, `decision`, `rule` | An action outside the brain in the user's name, allowed or not. `action` is `git_push`, `gh_write`, `mcp_tool`, `http_write`, `outward_host_connect` or `compute_run` (a hosted external compute job start, #3108, its `target` the instance id); `decision` is `policy_allowed`, `approved`, `declined` or `refused`; `rule` is the matching `outward.allow` rule or `null`. |
-| `taint` | 1 | `source`, `tool`, `detail`, `occurrence` (optional) | Each independent observed untrusted-input signal, including later signals while already restricted. A host identity deduplicates only exact delivery retries; changed-body reuse refuses. `legacy_unknown` denotes unknown search-result provenance. `source` is `web_fetch`, `web_search`, `staged_share`, `chat_attachment`, `workspace_read`, `mcp_document`, `user_marked`, `egress_connection`, `fetching_command`, `unclassified_command`, additively since #3162 `apify_result` (Apify catalog text or Actor results returned to a turn; `tool` names the `brain_apify_*` operation), additively since #3797 `github_result` (issue, pull request or search text a host GitHub tool returned; `tool` names the `brain_github_*` tool), or `compute_output` (a collected external compute job's output, #3108). Additively since #3685, Pi's host-owned `get_search_content` records `web_fetch` and `source_check` records `web_search`. |
+| `outward_action` | 1 | `tool`, `input`, `inputTruncated`, `action`, `target`, `historyRewrite`, `tainted`, `decision`, `rule`, `google` (optional) | An action outside the brain in the user's name, allowed or not. `action` is `git_push`, `gh_write`, `mcp_tool`, `http_write`, `outward_host_connect`, `google_write` (irreversible Google admission, requiring strict `google: { callId, operation, effect: "irreversible" }`, per-use decision, null rule and false historyRewrite/inputTruncated) or `compute_run` (a hosted external compute job start, #3108, its `target` the instance id); `decision` is `policy_allowed`, `approved`, `declined` or `refused`; `rule` is the matching `outward.allow` rule or `null`. |
+| `google_reversible_action` | 1 | `callId`, `tool`, `operation`, `effect`, `target`, `tainted`, `decision`, `admission`, `inverseId` | Reversible Google admission, never completion: effect is reversible; decision is allowed, approved, declined or refused. Allowed requires policy, remembered_approval or session_allowance admission; every other decision has null admission. Allowed/approved requires an inverseId; declined/refused requires null. Metadata only; snapshots live in session-owned storage. Refusals count as roadblocks; these receipts never change safety. |
+| `taint` | 1 | `source`, `tool`, `detail`, `occurrence` (optional) | Each independent observed untrusted-input signal, including later signals while already restricted. A host identity deduplicates only exact delivery retries; changed-body reuse refuses. `legacy_unknown` denotes unknown search-result provenance. `source` is `web_fetch`, `web_search`, `staged_share`, `chat_attachment`, `workspace_read`, `mcp_document`, `user_marked`, `egress_connection`, `fetching_command`, `unclassified_command`, additively since #3162 `apify_result` (Apify catalog text or Actor results returned to a turn; `tool` names the `brain_apify_*` operation), additively since #3797 `github_result` (issue, pull request or search text a host GitHub tool returned; `tool` names the `brain_github_*` tool), additively since #4207 `google_result` (mail text a host Gmail tool returned in its `content` view; `tool` names the `brain_google_gmail_*` tool, `detail` the operation and, for a read, its target, such as `gmail.thread.get thread`; a `structured` result records nothing), or `compute_output` (a collected external compute job's output, #3108). Additively since #3685, Pi's host-owned `get_search_content` records `web_fetch` and `source_check` records `web_search`. |
 | `taint_exposure` | 1 | `occurrenceId`, `state` | A separate terminal observation for an open occurrence: `finalized` only after a completed bounded HTTP response, otherwise `interrupted_unknown`. Opaque CONNECT closure never establishes source finalization. This observation authorizes no safe verdict. |
+| `google_call` | 1 | `callId` (optional), `tool`, `operation`, `view`, `outcome`, `code`, `reason`, `approvals` (optional), `effect` (optional), `target` (optional), `decision` (optional), `admission` (optional), `decisionEventId` (optional), `standingFailures` (optional), `confirmations` (optional), `omitted` (optional), `cause` (optional) | Additively since #4213, optional `confirmations` records Google's confirmations of the call's writes (#4211 scope 6), metadata only, at most 26 (one per `update_message_labels` call of a modify's 25, and one asked again): `tool` (the MCP write tool), `choices` (the machine choices Google offered, at most 16; none for an unreadable request), `answeredBy` (`card` only once the host sent `ALLOW_ONCE` for the call's own approved, unedited card; `undo`, additively since #4217, only once it sent `ALLOW_ONCE` for the owner's undo's own request; `none` otherwise), `choice` (`ALLOW_ONCE` or null) and `reason` (null, or why no answer went: `card_less`, `declined`, `edited`, `allow_once_not_offered`, the live re-check's refusal reason, the failure that kept an allowed answer from being sent such as `cancelled` or the credential's reason, or the transport's own `confirmation_unreadable` and `confirmation_repeated`). Google's message, question and choice labels are never kept. Additively since #4212, bounded fixed-message standing-store diagnostics report a card fallback or an unkept standing choice; sensitive detail remains in host logs. Additively since #4211, optional correlation and decision metadata links a call to its decision receipt; absent legacy fields remain unknown. Additively since #4207: one host Google call and how it ended, recorded after it answered, for every call the host decides: a model's `brain_google_gmail_*` call (`actor` `interactive` or `voice`) or the owner's [Gmail message body](#gmail-message-body-internal-0460-4207) read (`tool` `gmail_message_body`, `actor` `user`, no turn). Additively since #4217, the owner's [Gmail undo](#gmail-undo-internal-4217) records one per request (`tool` `gmail_undo`, `actor` `user`, no turn): `operation` is the undone write's, `effect` `reversible`, `callId` the undo's own, `target` the undone write's `callId`, and `confirmations` keeps any confirmation Google asked for the undo's write: `answeredBy` `undo` (additively since #4217) once the host sent `ALLOW_ONCE` for the undo's own request, otherwise `none` with `reason` `not_undo_request` (not the request in flight with its own tool and arguments, or one already confirmed), `allow_once_not_offered`, or the live re-check's refusal reason. Its `approvals` keep the reads Google asked about during the undo: `answeredBy` `undo` (additively since #4217) for a precondition read of the undo's own target, answered `ALLOW_ONCE` once each and recorded only once that answer was sent, otherwise `none` with `reason` `not_undo_target`, `undo_reads_closed` (asked outside the precondition, the draft's read-back included), `allow_once_not_offered`, the live re-check's refusal reason (at the decision, or as the answer was about to leave), or the failure that kept an allowed answer from being sent such as `cancelled` or the credential's reason. `operation` is the catalog operation (`gmail.search`, `gmail.thread.get`, …), or null when the call's input did not parse; `view` is the view a returned result carried (`structured` or `content`), null for a refusal; `outcome` is `returned` or `refused`, with the refusal's `code` and `reason`. Additively since #5573, `callId` is the call's own opaque id (`[A-Za-z0-9_-]`, 1–128 characters), carried by every line of that call and by no other call's; lines recorded before #5573 have none, and a Gmail write's line carries the id its decision receipt names (#4211). `outcome` is also `withheld` since #5573: a returned result withheld after its line was recorded, because the turn's model recipient changed while the line was written, records that line's correction: a second line with the same `callId`, `outcome` `withheld`, `view` null, and the withholding's `code` and `reason`. A call the [disconnect](integration-contract/http.md#google-disconnect) fence takes while one of its lines is being written records no further line. Additively since #5573, optional `cause` says why a refusal's `reason` holds where the reason alone does not: `credential_unclassified` on a `training_recipient_unknown` refusal whose turn's relay credential has no billing class (a login and a key together, or no credential the host recognises); the model-facing result carries the reason only. Additively since #5547, a model request refused because its chat holds Google results its recipient may not receive records a line though no Google call was made: `tool` `google_retained_history`, `operation` and `view` null, `outcome` `refused`, the training refusal's `code` and `reason`, and `cause` `retained_google_data`. Optional `approvals` contains metadata-only read answers: `tool`, `answeredBy` (`card`, `grant`, `search`, `write`, `undo`, `none`; `write`, additively since #5517, is a read a Gmail write answered for itself: a repeat in its re-preparation, or its draft's read-back; `undo`, additively since #4217, is a precondition read of an owner's undo's own target, approved by the Undo click), `choice` (sent value or null), host-owned `reason` (or null) and, additively since #5576, optional `withheld: true` for an allowing answer that was chosen but never left (its request refused at its last check, or failed before it), with `choice` null and `reason` saying why. Write availability refusals (`transport_incompatible/writes_unavailable`: a host without Google write state, or without a factory for the operation) record no event. Optional `omitted` records unreadable hits withheld from a successful search while labels are hidden: `{ count, causes: [{ code, reason }] }`, with 1–25 causes and an equal count; each code uses the existing lowercase/underscore format (1–64 characters), and each nullable reason is at most 64 characters. It is absent without hidden labels or omitted reads, carries no target ids, and stays outside model-facing results and provider history. It records no mail content, is never safety evidence (the safety projection reads only `taint` records), and a failure to record it changes no answer. |
+| `google_mark_unreadable` | 1 | `read`, `sessionId`, `errorClass`, `message` | Additively since #5537 and #5553: a read of a chat's Google data mark (#5124) failed, so the reader restricted that chat as one holding Google data and kept the cause here. `read` is `activity_turn` (a turn's Activity recorder, which then keeps no model text for the turn; the event carries the turn and its `actor`) or `chat_deletion` (a Google disconnect's deletion of the chat, at its commit, which is then refused as `unavailable`; `actor` `user`, no turn). `sessionId` names the chat, `errorClass` is the error's class and code (at most 64 characters) and `message` its message, cut to 500 characters; the event's `at` is when the read failed. It holds nothing Google returned, and a failure to record it changes neither restriction. |
 | `provider_unavailable` | 1 | `provider`, `capability`, `command`, `degradedTo` | A worker command needed a provider whose key the host withheld from the worker. Recorded from the token the CLI prints ([CLI contract](integration-contract/cli.md#withheld-provider-keys-additive-0440-1666)), one event per distinct token in a tool result and at most 20 per turn. `capability` is `embeddings`, `completions`, `reranking` or `image`; `command` is the shell command, or the tool's name for any other tool; `degradedTo` names the fallback used (`keyword_search`, `keyword_index`, `lifecycle_order`) or is `null`. The token is text in tool output, so the event is a diagnostic, not proof. |
 | `resource_limit` | 1 | `limits`, `fatal` | A worker hit a resource limit. Each limit is `{ limit, source, value, events }`: `limit` is `processes`, `memory`, `pids`, `file_size`, `data`, `cpu` or `open_files`; `source` is `rlimit` or `cgroup`; `value` is the configured limit; `events` counts the hits the source reported, or is `null`. `fatal` says whether the worker died of it. |
 | `roadblock` | 1 | `category`, `family`, `signature`, `failures`, `resolution`, `remedy`, `waste`, `eventIds` | One classified roadblock episode, written when its turn ends ([classification](decisions/governed-writable-workers.md#roadblocks)). An episode opens at a failed step and closes at the next successful call of the same `family`, or at turn end. `family` is the tool family: `shell:<program>` (with the subcommand for multi-command programs, such as `shell:git push`), `file_write`, `file_read`, `search`, `web`, `brain_write`, `subagent`, `mcp:<server>:<tool>` or `tool:<name>`; a governance event with no call has `budget`, `scope`, `network`, `policy` or `outward`. `category` is `tool_error`, `shell_nonzero`, `fs_denied`, `permission_denied`, `policy_block`, `budget`, `scope_cap`, `network_refused` or `retry`. It is `retry` when the episode repeated a near-identical failed input, and otherwise the first failure's category. `signature` is the grouping key `<family>\|<target>\|<category> <detail>` of the first failure, for example `file_write\|.brain/*\|fs_denied EROFS .brain/*`. The target is the command's program and, for multi-command programs, its subcommand (`<script>` for a program run by path); the directory a path sits in, by its last name, when that is one of the brain's structural or write areas (`<dir>` otherwise); or a URL's scheme (`https-url`). A signature therefore never carries file names, arguments, hosts, user-chosen directory names or absolute roots. The detail after the category is the error code and target area, `exit <code>`, or the deciding rule or limit, so equal signatures mean the same roadblock. Each failure is `{ toolCallId, signature, category }`, where `toolCallId` is `null` for a governance event with no call. `resolution` is `{ toolCallId, signature }` or `null`. `remedy` is `guidance` when a call the turn could already make resolved the episode. It is `abandoned` for exactly one unresolved failure with no retry followed by an eligible later success; repeated unresolved failures or turn-temp workarounds remain `capability`. `waste` is `{ tokens, costUsd, ms }`, measured from the first failed call's start to the resolving call's start; unresolved waste stops at the first successful call starting strictly after the last failure was known, otherwise at turn end. That accounting boundary does not create semantic resolution. Usage is sampled at that boundary; final usage cannot fill an earlier bound. Unknown tokens or cost are `null`, never 0. `eventIds` names the governance events the episode drew on. |
@@ -2573,6 +2683,67 @@ retention expires. Neither status nor retries republish a rule. Uncommitted
 verdict handles are redacted. The complete envelopes, partial/unknown semantics,
 legacy capability encoding and browser correlation requirements are specified in
 the [combined-review wire contract](integration-contract/wire.md#combined-single-trigger-and-future-source-review-3611).
+
+### Google approval management (internal, #4212)
+
+All four routes require a currently authorized human owner (the same Google
+owner check as approval cards) and return `Cache-Control: private, no-store`.
+They never grant authority. Missing authentication returns 401; a non-owner
+returns 403; storage failures return 503. POST requires JSON and accepts only
+`{ id: string }`: malformed JSON or shape returns 400, non-JSON content type 415, and an oversized body 413.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/google/approvals` | `{ approvals: [...] }`, only this principal and brain; rows contain `id`, `principal_id`, `brain_id`, `account_identity`, `operation`, `entity`, `approved_at`. |
+| POST | `/api/google/approvals/revoke` | `{ revoked: boolean }`, matching only this principal, brain and approval id. |
+| GET | `/api/sessions/:id/google/allowances` | `{ allowances: [...] }`, current principal's live rows in this owned session. |
+| POST | `/api/sessions/:id/google/allowances/revoke` | `{ revoked: boolean }`; body `id` is a `granted_card_id`, revoking all entities granted on that card in this principal's session. |
+
+Session routes also check current chat ownership and retirement; unavailable
+or foreign sessions return 404. An allowance row contains `session_id`,
+`principal_id`, `brain_id`, `account_identity`, `operation`, `entity`,
+`host_epoch`, `policy_hash`, `granted_card_id`, `granted_at`, `expires_at` and
+`remaining_items`. Times are epoch milliseconds. Lists exclude old host epochs,
+expired grants, changed policies and normal-policy sessions. Revocation of an
+absent or foreign grant returns false without exposing its existence.
+These display/management responses never become provider history.
+
+Google allowance listing is read-only: it filters invalid or unrestricted sessions without deleting stored grants. Its taint signal includes the same pending and lost-in-scope state as engine admission.
+
+### Gmail undo (internal, #4217)
+
+Both routes are internal UI transport for the turn journal's Undo
+(`createGoogleUndoRoutes`, `packages/ui-server/src/routes/google-undo.ts`;
+the engine is `createGoogleUndo`, `packages/ui-server/src/google/undo.ts`).
+They require the current Google owner (the same owner check as the other
+Google owner routes) and ownership of a live chat, and return
+`Cache-Control: private, no-store`. Missing authentication is 401, a non-owner
+403, an unavailable, foreign or retired chat 404, a host without Gmail write
+state or a storage failure 503. POST requires JSON and accepts only
+`{ inverseId: string }`: malformed JSON or shape is 400, a non-JSON content
+type 415 and an oversized body 413. The full shapes are in
+[the HTTP contract](integration-contract/http.md#gmail-undo-additive-4217).
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/sessions/:id/google/inverses` | `{ inverses, truncated, unknown: { count, changes } }`: the chat's newest 1,000 recorded inverses, each with `undo: { available, reason }`, and every change whose outcome is unknown, expired ones included, with the messages and drafts it may have touched and their count. |
+| POST | `/api/sessions/:id/google/inverses/undo` | One undo's result, HTTP 200 whether it ran or was refused: `{ ok: true, inverseId, operation, restored }` or `{ ok: false, inverseId, error: { code, reason, message }, partial?, mayHaveChanged? }`. |
+
+An undo is the owner's own action on screen. Nothing it reads or writes
+returns to a model, so it raises no approval card and passes no training gate.
+The Undo click is the consent for exactly that undo: the host answers Allow
+once when Google asks to confirm the undo's own write (the same tool and
+arguments, once per request), and when Google asks to approve a precondition
+read of the undo's own targets (once each, while the precondition is read);
+anything else Google asks during the undo is declined. It runs only a
+`confirmed`, unexpired and unused inverse: an `unknown` one, expired or not,
+refuses and names what may have changed; a used, running or expired one
+refuses; a draft create's refuses because Google's Gmail MCP server cannot
+delete a draft. It reads its precondition through the host's own Gmail
+transport and refuses, saying what changed, with nothing written when the
+precondition fails. Of two concurrent requests for one inverse exactly one
+runs. Each request records a `google_call` audit event (`tool` `gmail_undo`,
+`actor` `user`, no turn).
 
 ### Session network grants (#3595)
 

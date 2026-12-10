@@ -9,17 +9,103 @@ import type {
   HistoricalItem,
   HistoryGapReason,
 } from "@schlessera/brain-ui-sdk/server";
+import { GOOGLE_TOOL_NAMES } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { WsHost } from "./host.js";
 import type { DialogueTarget } from "./dialogue-storage.js";
 import { ChatRetiredError } from "./chat-lifecycle.js";
 
-/** No request replay, provider call or mutation of the native transcript. */
-export async function readLiveHistory(
+/** A Google tool call, under the name either backend registers it with (Claude's carries an `mcp__…__` prefix). */
+export function isGoogleToolCall(name: string): boolean {
+  return (GOOGLE_TOOL_NAMES as readonly string[]).some(
+    (tool) => name === tool || name.endsWith(`__${tool}`),
+  );
+}
+
+/**
+ * The first native message that called a Google tool, or -1 (#5127). A model
+ * wrote everything from there on with that result in its context, so any of
+ * it may quote the result.
+ */
+export function firstGoogleMessage(messages: readonly SessionHistoryMessage[]): number {
+  return messages.findIndex((message) =>
+    message.toolCalls?.some((call) => isGoogleToolCall(call.name)),
+  );
+}
+
+/**
+ * How a voice start treats a chat that holds Google results (#5127): whether
+ * the voice provider is confirmed for every account they came from, where the
+ * caller learns that the chat holds them, and whether the chat's marker says
+ * it does (#5547), read when the history is assembled.
+ */
+export interface LiveHistoryGoogle {
+  confirmed(): boolean;
+  held?(found: boolean): void;
+  /** The chat's marker names a Google account (#5547): a result reached it, whatever the transcript shows. A throw is yes. */
+  marked?(): boolean;
+}
+
+/**
+ * The history as read, before any Google withholding: the caller projects it
+ * at its own last boundary before the provider receives it (#5547 review F5),
+ * so a mark or a withdrawal that lands while it still awaits is honoured.
+ */
+interface LiveHistorySource {
+  /** The first native message that called a Google tool, or -1. */
+  readonly firstGoogle: number;
+  /** The projection with nothing withheld (null), or with Google text withheld from native message `cut` on. */
+  project(cut: number | null): ConversationHistoryEnvelope;
+}
+
+/**
+ * Projects `source` for a voice provider now (#5127, #5547): the marker and
+ * the confirmations are read at this call, synchronously, so a caller that
+ * projects at its final send boundary sends nothing they no longer admit. A
+ * check that throws withholds.
+ *
+ * No request replay, provider call or mutation of the native transcript.
+ * In a chat that holds Google results, a voice provider without the owner's
+ * training confirmation receives none of their text (#5127): no assistant
+ * text from the first Google call on, no result of a turn from there on, and
+ * no earlier generated voice reply, whose order against them is unknown. A
+ * chat whose marker names an account (#5547) withholds from its start: a
+ * subagent's read, or a call the transcript does not name, leaves no visible
+ * Google call to cut at. The owner's own messages and recognized speech stay;
+ * a handoff's summary does not, since it is inherited text that may quote
+ * them (#5547 review F1). Coverage then says `source_unavailable`.
+ */
+export function projectLiveHistoryFor(
+  source: LiveHistorySource,
+  google?: LiveHistoryGoogle,
+): ConversationHistoryEnvelope {
+  let marked = false;
+  try {
+    marked = google?.marked?.() === true;
+  } catch {
+    marked = true;
+  }
+  const cut = marked ? 0 : source.firstGoogle;
+  try {
+    google?.held?.(cut >= 0);
+  } catch {
+    /* The caller's record is its own. */
+  }
+  let confirmed = false;
+  try {
+    confirmed = cut >= 0 && google?.confirmed() === true;
+  } catch {
+    confirmed = false;
+  }
+  return source.project(cut < 0 || confirmed ? null : cut);
+}
+
+/** Reads the chat's history for a voice start (#3230), unprojected for Google; undefined once the start is no longer authorized. */
+export async function readLiveHistorySource(
   host: WsHost,
   principalId: string,
   target: DialogueTarget,
   authorized: () => boolean,
-): Promise<ConversationHistoryEnvelope | undefined> {
+): Promise<LiveHistorySource | undefined> {
   // A chat retired during any await is never frozen into a provider seed (#3230).
   const live = () => {
     if (!authorized()) return false;
@@ -150,15 +236,49 @@ export async function readLiveHistory(
     )
       throw Error("Historical source changed");
   }
-  return freezeHistory(
-    projectLiveHistory(
-      messages,
-      page ?? undefined,
-      facts,
-      canonicalVoiceTurns,
-      new Set(messages.flatMap((m, i) => (m.role === "user" && !m.source ? [i] : []))),
-    ),
-  );
+  const unproven = new Set(messages.flatMap((m, i) => (m.role === "user" && !m.source ? [i] : [])));
+  const pageNow = page ?? undefined;
+  return {
+    firstGoogle: firstGoogleMessage(messages),
+    project(cut) {
+      if (cut === null)
+        return freezeHistory(
+          projectLiveHistory(messages, pageNow, facts, canonicalVoiceTurns, unproven),
+        );
+      // Google results (#5127): from the cut on, no assistant text; a handoff's summary nowhere (#5547 review F1), since
+      // it carries what another chat's model wrote, Google results included. Projected only: the transcript is unchanged.
+      const earlier = new Set(
+        messages
+          .slice(0, cut)
+          .flatMap((m) => (m.role === "assistant" && m.turnId ? [m.turnId] : [])),
+      );
+      const shown = messages.map((m, i) =>
+        (i >= cut && m.role === "assistant") || (m.role === "user" && m.source === "handoff")
+          ? { ...m, content: "" }
+          : m,
+      );
+      const withheldPage = pageNow
+        ? {
+            ...pageNow,
+            records: pageNow.records.filter(
+              (r) =>
+                !(r.evidence.kind === "voice" && r.evidence.event.kind === "output_transcript"),
+            ),
+          }
+        : undefined;
+      const projected = projectLiveHistory(
+        shown,
+        withheldPage,
+        facts.filter((f) => earlier.has(f.turnId)),
+        canonicalVoiceTurns,
+        unproven,
+      );
+      const reasons = [
+        ...new Set<HistoryGapReason>([...projected.coverage.reasons, "source_unavailable"]),
+      ].sort();
+      return freezeHistory({ ...projected, coverage: { state: "partial", reasons } });
+    },
+  };
 }
 
 /** Exact joins supply interleaving; unavailable positions are explicitly qualified. */

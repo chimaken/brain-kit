@@ -7,8 +7,9 @@
  * these tables and handlers, so a scenario cannot exist for one backend only;
  * each `provider-history.test.ts` asserts its capture holds every name here.
  */
-import type { ComputeToolCall, ReferenceToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { ComputeToolCall, GoogleToolCall, GoogleToolResult, ReferenceToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { HistoryCapture } from "../helpers/provider-history.js";
+import { HALL, HALL_REPLY } from "../../packages/ui-server/tests/fixtures/google-host-fixture.js";
 
 /** The reference lifecycle (#2432): each turn calls the worktree tool, and the host's answer changes between turns. */
 export const REFERENCE_ACTIONS = [{ action: "request", repository: "https://github.com/odysseus/ithaca", revision: "main" },
@@ -26,11 +27,22 @@ export const REFERENCE_SCENARIOS = ["reference", "renewal", "freshness", "immuta
  */
 export const COMPUTE_STATES = ["running", "running", "succeeded"] as const;
 /** Scenarios whose every turn calls a host bridge tool. Both probes run every one. */
-export const TOOL_SCENARIOS = [...REFERENCE_SCENARIOS, "compute"];
+export const TOOL_SCENARIOS = [...REFERENCE_SCENARIOS, "compute", "google"];
+
+/** #5288: changing call ids stay host metadata through allowed and denied reads. */
+export const GOOGLE_HISTORY_RESULTS: GoogleToolResult[] = [
+  { ok: true, tool: "brain_google_gmail_search", result: { kind: "search", view: "structured", threads: [], next_cursor: null, result_size_estimate: 0 } },
+  { ok: false, tool: "brain_google_gmail_search", error: { code: "approval_denied", reason: "denied", message: "Penelope declined the read." } },
+  { ok: true, tool: "brain_google_gmail_search", result: { kind: "search", view: "structured", threads: [], next_cursor: null, result_size_estimate: 0 } },
+];
 
 /** The host bridge handlers `scenario` has on turn `turnIndex`, recording each call into `capture.calls`. */
 export function hostToolHandlers(scenario: string, turnIndex: number, capture: HistoryCapture) {
   return {
+    ...(scenario === "google" ? { async google(call: GoogleToolCall, sourceToolUseId?: string) {
+      (capture.calls ??= []).push({ call, sourceToolUseId });
+      return GOOGLE_HISTORY_RESULTS[turnIndex]!;
+    } } : {}),
     ...(scenario === "compute" && turnIndex !== 1 ? { async compute(call: ComputeToolCall) {
       (capture.calls ??= []).push(call);
       return { ok: true as const, job: { id: "cj_ithaca", instance: "boat-small", provider: "boat", state: COMPUTE_STATES[turnIndex]!,
@@ -58,3 +70,23 @@ export function hostToolHandlers(scenario: string, turnIndex: number, capture: H
     } } : {}),
   };
 }
+
+/**
+ * #5268: hosted turns that search Gmail and then read what that search
+ * returned, through the production bridge, the real Google host, the fake
+ * MCP server and the production approval handler. `gmail_named` keeps the
+ * record that names a read's mail on its card; `gmail_unnamed` keeps none.
+ * Both run on one brain, so everything the provider sees must be the same
+ * bytes in both: the record is display data and never reaches the model.
+ */
+export const GMAIL_SCENARIOS = ["gmail_named", "gmail_unnamed"];
+/** Each turn's Gmail call: a search, a read of a thread it returned, and a read of a message that read returned. */
+export const GMAIL_CALLS = [
+  { tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "structured" } },
+  { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "structured" } },
+  { tool: "brain_google_gmail_read", input: { target: "message", id: HALL_REPLY, view: "structured" } },
+];
+/** What the named run's cards say, in order: a search names nothing; each read is named from an earlier result. */
+export const GMAIL_NAMED_CARDS = [null,
+  { known: true, subject: "Suitors at the hall", sender: "Telemachus", date: "2026-07-12T09:00:00.000Z" },
+  { known: true, subject: "Suitors at the hall", sender: "Telemachus", date: "2026-07-12T09:00:00.000Z" }];

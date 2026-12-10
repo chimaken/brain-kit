@@ -9,10 +9,17 @@ import {
   messages,
   noInternalNotes,
   pairs,
+  sameProviderRequests,
   system,
   type Captures,
+  type Exchange,
 } from "../../../tests/helpers/provider-history.js";
-import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+import {
+  GMAIL_NAMED_CARDS,
+  GMAIL_SCENARIOS,
+  GOOGLE_HISTORY_RESULTS,
+  TOOL_SCENARIOS,
+} from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = [
@@ -23,7 +30,14 @@ const PLAIN_SCENARIOS = [
   "datatree",
   "safety",
   "budget",
+  "retained",
+  "retained_read",
 ];
+/**
+ * #5550: a resumed session whose pinned profile left the roster before its next turn. #5573: an Anthropic login
+ * profile, and a resumed Codex session.
+ */
+const RESUME_SCENARIOS = ["gmail_resume", "gmail_anthropic_login", "gmail_codex_resume"];
 
 let captures: Captures;
 beforeAll(async () => {
@@ -32,10 +46,15 @@ beforeAll(async () => {
 
 test("Pi captures three real resumed interactive turns and a tool result through Responses", () => {
   expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual(
-    [...TOOL_SCENARIOS, ...PLAIN_SCENARIOS].sort(),
+    [...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS, ...RESUME_SCENARIOS].sort(),
   );
   for (const [name, capture] of Object.entries(captures)) {
-    if (TOOL_SCENARIOS.includes(name)) continue;
+    if (
+      TOOL_SCENARIOS.includes(name) ||
+      GMAIL_SCENARIOS.includes(name) ||
+      RESUME_SCENARIOS.includes(name)
+    )
+      continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map((e) => e.turn)).toEqual([0, 0, 1, 2]);
@@ -50,15 +69,27 @@ test("Pi captures three real resumed interactive turns and a tool result through
   expect(captures.budget!.budgets).toHaveLength(3);
   expect(captures.budget!.budgets![1]).not.toEqual(captures.budget!.budgets![0]);
 });
+/**
+ * A request's tool list. Pi 1.8.0 (#5643) declares a Codex request's tools in its first
+ * `additional_tools` input item rather than a top-level `tools` array; every other request
+ * keeps the array. Undefined when neither is there, so a check over it fails.
+ */
+function toolsOf(exchange: Exchange): unknown {
+  const request = body(exchange);
+  if (Array.isArray(request.tools)) return request.tools;
+  return (request.input as { type?: string; tools?: unknown }[] | undefined)?.find(
+    (item) => item.type === "additional_tools",
+  )?.tools;
+}
 test("Pi typed tools stay byte-identical across repository and device changes", () => {
   for (const capture of Object.values(captures))
-    for (const [a, b] of pairs(capture)) identical(body(a).tools, body(b).tools, "tools");
+    for (const [a, b] of pairs(capture)) identical(toolsOf(a), toolsOf(b), "tools");
 });
 test("Pi tool round trips preserve the complete prefix even in known-break scenarios", () => {
   for (const capture of Object.values(captures))
     for (const [a, b] of pairs(capture))
       if (a.turn === b.turn) {
-        identical(body(a).tools, body(b).tools, "tools within turn");
+        identical(toolsOf(a), toolsOf(b), "tools within turn");
         identical(system(a), system(b), "system within turn");
         history(a, b);
       }
@@ -82,6 +113,57 @@ test("Pi fixed system names the host GitHub tools on every request", () => {
         "GitHub goes through the host tools.",
       );
     }
+});
+// The host Gmail tools are in every interactive request's tools and the fixed
+// brief names them (#4207); the identity guards above hold their bytes across
+// turns, and every scenario carries them.
+const GMAIL_TOOLS = [
+  "brain_google_gmail_search",
+  "brain_google_gmail_read",
+  "brain_google_gmail_modify",
+  "brain_google_gmail_trash",
+  "brain_google_gmail_draft",
+  "brain_google_gmail_send",
+];
+test("Pi lists the host Gmail tools on every request and the fixed system names them", () => {
+  for (const [name, capture] of Object.entries(captures))
+    for (const exchange of main(capture)) {
+      const names = (toolsOf(exchange) as { name: string }[]).map((tool) => tool.name);
+      expect(
+        GMAIL_TOOLS.filter((tool) => !names.includes(tool)),
+        `GMAIL_TOOLS_IN_EVERY_REQUEST ${name}`,
+      ).toEqual([]);
+    }
+  for (const name of ["control", "repository", "promotion", "datatree"])
+    for (const exchange of main(captures[name]!)) {
+      const text = JSON.stringify(system(exchange));
+      expect(text, `GMAIL_TOOLS_NOTE_IN_SYSTEM ${name}`).toContain(
+        "Gmail goes through the host tools.",
+      );
+      expect(text, "GOOGLE_NEW_BRIEF_READ_APPROVAL").toContain(
+        "A read may wait for the owner's approval.",
+      );
+      expect(text, "GOOGLE_NEW_BRIEF_DENIAL").toContain("approval_denied");
+      expect(text, `GMAIL_TOOLS_NOTE_NAMES ${name}`).toContain("`brain_google_gmail_search`");
+    }
+});
+// A session retained before the Gmail tools existed keeps its append byte for
+// byte (#4207): the tools join its roster, the brief that names them does not
+// join its system, and nothing earlier in its history moves.
+test("a Pi session retained before the Gmail tools keeps its append and gains only the tools", () => {
+  const capture = captures.retained!;
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GMAIL_RETAINED_TOOLS_STABLE");
+    identical(system(a), system(b), "GMAIL_RETAINED_SYSTEM_STABLE");
+    history(a, b);
+  }
+  for (const exchange of main(capture)) {
+    const text = JSON.stringify(system(exchange));
+    expect(text, "GMAIL_RETAINED_KEEPS_ITS_BRIEF").toContain(
+      "Retained brief from before the host Gmail tools",
+    );
+    expect(text, "GMAIL_RETAINED_NO_NEW_LINE").not.toContain("Gmail goes through the host tools.");
+  }
 });
 test("Pi requests contain no internal budget notes at the backend boundary", () => {
   for (const [name, capture] of Object.entries(captures))
@@ -323,4 +405,219 @@ test("workspace mode changes appear only in the new tail and preserve the provid
   expect(JSON.stringify(messages(inspect).at(-1)), "INSPECT_MODE_RETURNS_IN_NEW_TAIL").toContain(
     "code-changes switch",
   );
+});
+
+test("google session retained before read approvals keeps its earlier append byte-identical", () => {
+  const capture = captures.retained_read!;
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_RETAINED_READ_TOOLS");
+    identical(system(a), system(b), "GOOGLE_RETAINED_READ_SYSTEM");
+    history(a, b);
+  }
+  for (const exchange of main(capture)) {
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain(
+      "`gog`, `curl` and WebFetch cannot act as the user on Google.",
+    );
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain(
+      "A read may wait for the owner's approval.",
+    );
+  }
+});
+
+// #5268: the record that names a read's mail on its card is display data. The
+// same hosted turns, searching Gmail and then reading what that search
+// returned through the production bridge, Google host and approval handler,
+// send the provider the same bytes with and without it.
+test("Pi Gmail reads send the provider the same bytes with and without the record that names their mail (#5268)", () => {
+  const named = captures.gmail_named!,
+    unnamed = captures.gmail_unnamed!;
+  expect(
+    named.gmail!.cards.map((card) => card.item),
+    "GMAIL_CARDS_NAMED: the record is there to leak",
+  ).toEqual(GMAIL_NAMED_CARDS);
+  expect(
+    unnamed.gmail!.cards.map((card) => card.item),
+    "without the record no card names anything",
+  ).toEqual([null, null, null]);
+  // #5288's recorded data is present too: each card names the step that caused it, in both runs.
+  for (const capture of [named, unnamed])
+    expect(
+      capture.gmail!.cards.map((card) => card.sourceToolUseId),
+      "GMAIL_CARDS_CARRY_SOURCE_IDS",
+    ).toEqual([0, 1, 2].map((turn) => expect.stringContaining(`call_odysseus_${turn}`)));
+  // A search asks for the label list alongside it (`search`, `packages/ui-server/src/google/host.ts`),
+  // so those two calls reach the fake server in either order. Compare the calls, not their order.
+  const sorted = (calls: string[]) => [...calls].sort();
+  expect(sorted(unnamed.gmail!.calls), "both runs asked Google exactly the same").toEqual(
+    sorted(named.gmail!.calls),
+  );
+  expect(
+    main(named).map((e) => e.turn),
+    "every turn calls Gmail and reads its result",
+  ).toEqual([0, 0, 1, 1, 2, 2]);
+  for (const exchange of main(named).filter((_, index) => index % 2 === 1))
+    expect(exchange.raw, "GMAIL_RESULT_RETURNED").toContain('\\"ok\\":true');
+  sameProviderRequests(unnamed, named, "GMAIL_PROVIDER_BYTES_IDENTICAL");
+  for (const capture of [named, unnamed])
+    for (const [a, b] of pairs(capture)) {
+      identical(body(a).tools, body(b).tools, "GMAIL_TOOLS_STABLE");
+      identical(system(a), system(b), "GMAIL_SYSTEM_STABLE");
+      history(a, b);
+    }
+  expect(
+    named.exchanges.map((e) => e.raw).join("\n"),
+    "GMAIL_DISPLAY_NAME_NOT_PROVIDER: only the record holds it",
+  ).not.toContain("Telemachus");
+});
+
+// #5127: the same hosted turns run under the real training gate. The first
+// Gmail read shows Brain's training warning naming this backend's provider and
+// the account, before Google's own read card and before any result reaches the
+// model. Proceed is recorded once; the later reads of the same provider and
+// account run without another warning.
+test("Pi's first Gmail read waits for the owner's training confirmation, recorded once per provider and account (#5127)", () => {
+  for (const capture of [captures.gmail_named!, captures.gmail_unnamed!]) {
+    expect(capture.gmail!.order, "TRAINING_WARNING_BEFORE_ANY_READ").toEqual([
+      "training",
+      "read",
+      "read",
+      "read",
+    ]);
+    expect(capture.gmail!.warnings, "TRAINING_WARNING_NAMES_RECIPIENT").toEqual([
+      {
+        recipient: expect.objectContaining({ kind: "model", backend: "pi" }),
+        account: "odysseus@example.com",
+      },
+    ]);
+    // The recipient is what the turn's relay reported (#5550): exactly the capture server it forwards to, and the
+    // class of the API key it holds there.
+    expect(capture.receiver, "the capture server listens on loopback").toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+$/,
+    );
+    expect(capture.gmail!.warnings[0]!.recipient, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN").toEqual({
+      kind: "model",
+      backend: "pi",
+      origin: capture.receiver,
+      billing: "api",
+      vendor: null,
+    });
+    expect(
+      capture.gmail!.confirmations.map((c) => [c.recipient, c.account]),
+      "TRAINING_CONFIRMATION_RECORDED",
+    ).toEqual([[capture.gmail!.warnings[0]!.recipient, "odysseus@example.com"]]);
+  }
+});
+
+// #5550: a resumed pi session runs its saved model, whatever profile its turn names. Its pin dropped, the turn
+// names the backend's first profile, a Codex login that pi classifies as a subscription; the training recipient
+// names what the turn's relay sends to instead, the saved openai model on its API key.
+test("a resumed Pi session's training recipient names the saved model it runs, not the profile its turn names (#5550)", () => {
+  const capture = captures.gmail_resume!;
+  expect(capture.sessions, "the second turn resumed the first one's session").toHaveLength(2);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(
+    main(capture).map((exchange) => [exchange.turn, body(exchange).model]),
+    "PI_RESUME_RUNS_SAVED_MODEL",
+  ).toEqual([
+    [0, "gpt-4o-mini"],
+    [0, "gpt-4o-mini"],
+    [1, "gpt-4o-mini"],
+    [1, "gpt-4o-mini"],
+  ]);
+  expect(capture.gmail!.warnings, "TRAINING_RESUME_NAMES_WHAT_RUNS").toEqual([
+    {
+      recipient: {
+        kind: "model",
+        backend: "pi",
+        origin: capture.receiver,
+        billing: "api",
+        vendor: null,
+      },
+      account: "odysseus@example.com",
+    },
+  ]);
+  expect(capture.gmail!.order, "the resumed turn's read needs no second warning").toEqual([
+    "training",
+    "read",
+    "read",
+  ]);
+  expect(
+    capture.gmail!.confirmations.map((c) => c.recipient),
+    "TRAINING_RESUME_ONE_CONFIRMATION",
+  ).toEqual([capture.gmail!.warnings[0]!.recipient]);
+});
+
+// #5573: pi's own profile classification calls an Anthropic login api, and a resumed session's admission names
+// no profile. Neither is what the relay sends: a login in both, so the recipient is a subscription in both and
+// the session's first confirmation covers its resumed turn.
+test("a Pi login's training recipient is the login the relay sends: an Anthropic login profile and a resumed Codex session (#5573)", () => {
+  for (const [name, model] of [
+    ["gmail_anthropic_login", "claude-haiku-4-5"],
+    ["gmail_codex_resume", "gpt-5.6-luna"],
+  ] as const) {
+    const capture = captures[name]!;
+    expect(
+      capture.sessions,
+      `${name}: the second turn resumed the first one's session`,
+    ).toHaveLength(2);
+    expect(new Set(capture.sessions).size).toBe(1);
+    expect(
+      main(capture).map((exchange) => [exchange.turn, body(exchange).model]),
+      `${name}: the login's model ran every request`,
+    ).toEqual([
+      [0, model],
+      [0, model],
+      [1, model],
+      [1, model],
+    ]);
+    expect(capture.gmail!.warnings, `TRAINING_LOGIN_RECIPIENT_IS_SUBSCRIPTION ${name}`).toEqual([
+      {
+        recipient: {
+          kind: "model",
+          backend: "pi",
+          origin: capture.receiver,
+          billing: "subscription",
+          vendor: null,
+        },
+        account: "odysseus@example.com",
+      },
+    ]);
+    expect(
+      capture.gmail!.order,
+      `${name}: the resumed turn's read needs no second warning`,
+    ).toEqual(["training", "read", "read"]);
+  }
+});
+
+// #5288: real runtime calls carry changing host-only source ids. A denial
+// between successful reads changes only the new result, never the prefix.
+test("Pi Gmail calls keep source ids out of results and preserve provider history", () => {
+  const capture = captures.google!;
+  expect(capture.sessions).toHaveLength(3);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(
+    main(capture).map((exchange) => exchange.turn),
+    "GOOGLE_EVERY_TURN_CALLS",
+  ).toEqual([0, 0, 1, 1, 2, 2]);
+  expect(capture.calls, "GOOGLE_RUNTIME_CALL_CORRELATION").toEqual(
+    [0, 1, 2].map((turn) => ({
+      call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } },
+      sourceToolUseId: expect.stringContaining(`call_odysseus_${turn}`),
+    })),
+  );
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_TOOLS_STABLE");
+    identical(system(a), system(b), "GOOGLE_SYSTEM_STABLE");
+    history(a, b);
+  }
+  for (const exchange of main(capture).filter((_, index) => index % 2 === 1)) {
+    const results = messages(exchange)
+      .filter((item) => item.type === "function_call_output")
+      .map((item) => item.output);
+    // Exact result bytes, including every earlier result on resume: no
+    // sourceToolUseId field or call id may be inserted into the host answer.
+    expect(results, "GOOGLE_RESULTS_UNCHANGED").toEqual(
+      GOOGLE_HISTORY_RESULTS.slice(0, exchange.turn + 1).map((result) => JSON.stringify(result)),
+    );
+  }
 });

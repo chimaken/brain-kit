@@ -1,4 +1,8 @@
-import type { BackendBridge, BrainApplicationPolicy } from "@schlessera/brain-ui-sdk/server";
+import type {
+  BackendBridge,
+  BrainApplicationPolicy,
+  BrainApplicationResult,
+} from "@schlessera/brain-ui-sdk/server";
 import {
   createBrainApplication,
   readBrainApplicationBase,
@@ -133,9 +137,31 @@ export function createApplication(
       // evidence write, bounded, and reserves only for an application that can
       // commit now or after a hold, which then checks recording itself before
       // it commits. Any other application refuses, and records why (#4578).
-      applyBrain: (input) =>
+      // The Google note rule (#5126) runs first, on what the application would write.
+      applyBrain: (input, sourceToolUseId) =>
         afterHolds(
-          () => {
+          async () => {
+            // The Google note rule (#5126), on the text this application would put into the brain, before anything else runs.
+            // Its card names the tool call the application carries out, where the backend names one (review F6).
+            const operation = (input as { operation?: unknown }).operation;
+            const note = await self().googleNoteRule?.({
+              toolUseId: sourceToolUseId || `application-${crypto.randomUUID()}`,
+              toolName:
+                typeof operation === "string" && operation in operationTools
+                  ? operationTools[operation as keyof typeof operationTools]
+                  : "brain_application",
+              input,
+            });
+            if (note) {
+              const refused: BrainApplicationResult = {
+                ok: false,
+                code: "google_note_rule",
+                message: note,
+                changes: [],
+              };
+              recorder?.recordApplication?.(refused);
+              return refused;
+            }
             const execute = () => apply({ principalId, turnId, input });
             return host.inboxTools?.shares && (effectCurrent() || hold.active())
               ? host.inboxTools.shares.apply(

@@ -10,6 +10,7 @@ import {
 import { PROVIDER_RELAY_SOCKET_ENV } from "@schlessera/brain-common/internal/provider-relay";
 import {
   HOST_GIT_CREDENTIAL_ENV,
+  HOST_ONLY_SECRET_ENV,
   WORKER_PROVIDER_CREDENTIAL_ENV,
 } from "@schlessera/brain-ui-sdk/internal";
 import {
@@ -152,4 +153,26 @@ describe("workerEnvironmentArgs", () => {
       [MODULE_GITHUB_SOCKET_ENV, "/run/odysseus-github/github.sock"],
     ]);
   });
+
+  test.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ] as const)(
+    "no worker holds a host-only name its caller passed (turn profile %p, transport %p) (#4206)",
+    (turnProfile, transport) => {
+      const hostOnly = [...HOST_ONLY_SECRET_ENV, "BRAIN_UI_GOOGLE_ODYSSEUS", "BRAIN_GOOGLE_ITHACA"];
+      const env = {
+        PATH: "/usr/bin:/bin",
+        ...Object.fromEntries(hostOnly.map((name) => [name, `odysseus-${name}`])),
+      };
+      const seen = variables({ env, turnProfile, transport });
+      expect(
+        hostOnly.filter((name) => seen.has(name)),
+        "HOST_ONLY_NAMES_DROPPED",
+      ).toEqual([]);
+      // The control: the worker does receive its caller's ordinary environment.
+      expect(seen.get("PATH"), "ORDINARY_ENV_KEPT").toBe("/usr/bin:/bin");
+    },
+  );
 });

@@ -112,6 +112,7 @@ import {
   MicOff,
   Newspaper,
   Paperclip,
+  Star,
   Pause,
   Play,
   Plus,
@@ -142,6 +143,9 @@ import {
   Waypoints,
   Wifi,
   X,
+  EyeOff,
+  Mail,
+  Trash2,
 } from "lucide-react";
 
 import { warnOnce } from "../internal/dev.js";
@@ -186,6 +190,14 @@ export const ICONS = {
   more: Ellipsis, // lucide renames `more-horizontal`; the semantic key is the kit's vocabulary
   menu: EllipsisVertical,
   attach: Paperclip,
+  /** Gmail's starred flag (#4209). */
+  star: Star,
+  /** A mail approval card's head (#4215). */
+  mail: Mail,
+  /** Moving mail to Trash (#4215). */
+  trash: Trash2,
+  /** A blind-copy row: the recipients the others cannot see (#4215, M2). */
+  "hidden-copy": EyeOff,
   mic: Mic,
   send: ArrowUp,
   /** The scroll disc's glyph: back down to the newest message (D52 §7). */

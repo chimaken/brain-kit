@@ -1,5 +1,12 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
-import { ApprovalCard } from "@schlessera/brain-ui-kit";
+import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { googleMailApprovalProps } from "./google-mail-approval.js";
+import {
+  ApprovalCard,
+  GoogleMailApprovalCard,
+  GoogleUnreadableApprovalCard,
+  googleApprovalKeys,
+} from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import {
   awaitsDecision,
@@ -10,25 +17,47 @@ import {
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
+import { RefusedPressFocus, useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "./renderers/index.js";
 import type { ToolRenderer } from "@schlessera/brain-ui-sdk/client";
-import { effectOf, getToolLabel } from "./tool-views.js";
+import { effectOf, getToolLabel, PlainInputView } from "./tool-views.js";
 import { riskHints } from "./risk-hints.js";
 import { APIFY_APPROVAL_TOOLS, apifyApprovalTarget } from "./renderers/apify-tools.js";
 import { githubApproval } from "./renderers/github-tools.js";
+import {
+  GoogleReadApproval,
+  isGoogleReadRequest,
+  type ApprovalHandler,
+} from "./google-read-approval.js";
 
-export function ToolPermissionCard({
+type ToolPermissionCardProps = {
+  toolCall: ToolCall;
+  onApproval?: ApprovalHandler;
+  backendId?: string;
+  /** Skip resolution: the timeline row's boundary caught this tool's renderer throwing. */
+  renderer?: ToolRenderer;
+};
+
+/**
+ * A pending tool's approval card. It owns focus recovery for whatever card it
+ * draws (#5579): a Google read is drawn by `GoogleReadApproval`, which takes
+ * this card's place when the host makes the request a read, and the reverse.
+ * Inside the timeline the row owns it instead (`RefusedPressFocus` defers).
+ */
+export function ToolPermissionCard(props: ToolPermissionCardProps) {
+  return (
+    <RefusedPressFocus>
+      <PermissionCard {...props} />
+    </RefusedPressFocus>
+  );
+}
+
+function PermissionCard({
   toolCall,
   onApproval,
   backendId,
   renderer: forced,
-}: {
-  toolCall: ToolCall;
-  onApproval?: (id: string, approved: boolean, always?: boolean) => boolean | void;
-  backendId?: string;
-  /** Skip resolution: the timeline row's boundary caught this tool's renderer throwing. */
-  renderer?: ToolRenderer;
-}) {
+}: ToolPermissionCardProps) {
   const root = useBrainUiRoot();
   const activeBackend = useChatStore(
     (s) => (s.activeSessionId ? s.backendIds[s.activeSessionId] : undefined) ?? "claude",
@@ -36,6 +65,7 @@ export function ToolPermissionCard({
   const keys = useUIStore((s) => s.singleKeyShortcuts);
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
+  const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
   useEffect(() => {
     if (
@@ -46,9 +76,24 @@ export function ToolPermissionCard({
     }
   }, [toolCall.id, toolCall.approvalRevision]);
   registerBuiltinRenderers(root.renderers);
+  // Google's approval of a read answers with one of Google's choices, on its own card (#5208).
+  if (toolCall.approvalKind === "google" && isGoogleReadRequest(toolCall.input))
+    return awaitsDecision(toolCall) ? (
+      <GoogleReadApproval toolCall={toolCall} onApproval={onApproval} />
+    ) : null;
   const renderer =
     forced ?? root.renderers.resolve(toolCall, backendId ?? activeBackend) ?? GENERIC_RENDERER;
   if (!awaitsDecision(toolCall)) return null;
+  const parsed =
+    toolCall.approvalKind === "google"
+      ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(toolCall.input)
+      : null;
+  const google = parsed?.success ? parsed.data : null;
+  // A Google request that fails the parse has an unknown effect: no single-key allow.
+  const boundKeys =
+    toolCall.approvalKind === "google"
+      ? googleApprovalKeys(google?.effect ?? "irreversible")
+      : { allow: "a", deny: "d" };
   const label =
     typeof renderer.label === "function"
       ? renderer.label(toolCall)
@@ -72,7 +117,7 @@ export function ToolPermissionCard({
       input.target,
     ].find((value): value is string => typeof value === "string" && value.length > 0) ??
     JSON.stringify(input);
-  function decide(approved: boolean, always?: boolean) {
+  function decide(approved: boolean, always?: boolean, forSession?: boolean) {
     if (
       decision.current.id !== toolCall.id ||
       decision.current.revision !== toolCall.approvalRevision
@@ -84,17 +129,23 @@ export function ToolPermissionCard({
     const focused = document.activeElement;
     if (card.current)
       focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
-    if (onApproval(toolCall.id, approved, always) === false) {
+    // The answer names the request this card drew: the reply path sends nothing once the host made it another (#5560).
+    const accepted =
+      forSession === undefined
+        ? onApproval(toolCall, approved, always)
+        : onApproval(toolCall, approved, always, forSession);
+    if (accepted === false) {
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+      keepFocus();
     }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!keys) return;
     const key = singleKey(event);
-    if (key !== "a" && key !== "d") return;
+    if (key !== boundKeys.allow && key !== boundKeys.deny) return;
     event.preventDefault();
-    decide(key === "a");
+    decide(key === boundKeys.allow);
   }
   return (
     <div
@@ -108,28 +159,55 @@ export function ToolPermissionCard({
       className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
       style={{ overflowWrap: "anywhere" }}
     >
-      <ApprovalCard
-        tool={toolCall.name}
-        target={target}
-        toolIcon="approval"
-        badge={`Approval needed${apifyRun ? " · paid run" : ""}${toolCall.restored ? " · restored" : ""}`}
-        {...(apifyApprovalTarget(toolCall) !== null ? { allowLabel: "Allow once" } : {})}
-        {...(github ? { allowLabel: github.allowLabel, denyLabel: github.denyLabel } : {})}
-        wrapHeader
-        diff=""
-        risk={riskHints(toolCall, renderer.semantics).join(" · ")}
-        shortcuts={printKeys ? { allow: "a", deny: "d" } : undefined}
-        onAllow={onApproval ? () => decide(true) : undefined}
-        onDeny={onApproval ? () => decide(false) : undefined}
-        onAlwaysAllow={
-          onApproval && offersAlwaysAllow(toolCall) ? () => decide(true, true) : undefined
-        }
-      >
-        {Input ? <Input tool={toolCall} /> : null}
-        {effectOf(toolCall) ? (
-          <p className="text-[11px] text-muted-foreground">{effectOf(toolCall)}</p>
-        ) : null}
-      </ApprovalCard>
+      {google ? (
+        <GoogleMailApprovalCard
+          {...googleMailApprovalProps(google)}
+          shortcuts={printKeys}
+          onAllow={onApproval ? () => decide(true) : undefined}
+          onDeny={onApproval ? () => decide(false) : undefined}
+          {...(onApproval &&
+          google.effect === "reversible" &&
+          (google.tainted ? google.offers.allow_for_session : google.offers.allow_always)
+            ? {
+                onStanding: () =>
+                  google.tainted ? decide(true, undefined, true) : decide(true, true),
+              }
+            : {})}
+        />
+      ) : // A Google request this client reads as neither a read nor a mail write can only be refused (#5471).
+      // The host refuses any approval of it, so the kit card draws no allow. Its raw input is plain text (#5560).
+      toolCall.approvalKind === "google" ? (
+        <GoogleUnreadableApprovalCard
+          restored={toolCall.restored}
+          {...(printKeys ? { shortcuts: { deny: boundKeys.deny } } : {})}
+          onDeny={onApproval ? () => decide(false) : undefined}
+        >
+          <PlainInputView input={toolCall.input} />
+        </GoogleUnreadableApprovalCard>
+      ) : (
+        <ApprovalCard
+          tool={toolCall.name}
+          target={target}
+          toolIcon="approval"
+          badge={`Approval needed${apifyRun ? " · paid run" : ""}${toolCall.restored ? " · restored" : ""}`}
+          {...(apifyApprovalTarget(toolCall) !== null ? { allowLabel: "Allow once" } : {})}
+          {...(github ? { allowLabel: github.allowLabel, denyLabel: github.denyLabel } : {})}
+          wrapHeader
+          diff=""
+          risk={riskHints(toolCall, renderer.semantics).join(" · ")}
+          shortcuts={printKeys ? boundKeys : undefined}
+          onAllow={onApproval ? () => decide(true) : undefined}
+          onDeny={onApproval ? () => decide(false) : undefined}
+          onAlwaysAllow={
+            onApproval && offersAlwaysAllow(toolCall) ? () => decide(true, true) : undefined
+          }
+        >
+          {Input ? <Input tool={toolCall} /> : null}
+          {effectOf(toolCall) ? (
+            <p className="text-[11px] text-muted-foreground">{effectOf(toolCall)}</p>
+          ) : null}
+        </ApprovalCard>
+      )}
     </div>
   );
 }

@@ -265,12 +265,18 @@ function startBroker(extra: Partial<Parameters<typeof createHostWebTools>[0]> = 
 
 /** The egress directories the turn's model was lent into, to see its relay stop. */
 let lentInto: string[] = [];
-const turnModel = (modelId = MODEL): WebModelAccess => {
+/** What the turn's own relay reported for the Codex login (#5550): the web model is bound to it. */
+const PRIMARY = { origin: "https://chatgpt.com", billing: "subscription" } as const;
+const turnModel = (
+  modelId = MODEL,
+  primary: { origin: string; billing: "subscription" | "api" } = PRIMARY,
+): WebModelAccess => {
   const access = piWebModelAccess({
     provider: "openai-codex",
     modelId,
     agentDir,
     brainPath: brain,
+    primary,
     environment: {},
   });
   return {
@@ -303,6 +309,8 @@ async function search(
     exposures?: unknown[];
     budgets?: unknown;
     signal?: AbortSignal;
+    /** The turn's check for the Google results its conversation holds (#5547), on a host that keeps one. */
+    gate?: { admit(): Promise<string | null>; holds(): string | null };
   } = {},
 ) {
   const controller = new AbortController();
@@ -311,6 +319,7 @@ async function search(
     webTools: broker,
     ...(options.exposures ? { governedTurns: { exposures: async () => options.exposures } } : {}),
     ...(options.budgets ? { budgets: options.budgets } : {}),
+    ...(options.gate ? { googleHistory: {} } : {}),
   };
   const web = createWebAccess(
     {
@@ -326,6 +335,8 @@ async function search(
     } as never,
     { collectedSessionId: "s-ithaca" },
     { policy: { hash: "rev-odyssey", policy: { providers: options.providers ?? [] } } } as never,
+    undefined,
+    options.gate ? () => options.gate : undefined,
   );
   return web.webAccess!({
     tool: "web_search",
@@ -422,6 +433,45 @@ test("a search for another model than the admitted one is refused before anythin
   expect(requests, "WEB_MODEL_MISMATCH_NOTHING_SENT").toEqual([]);
 }, 60_000);
 
+// #5550: the lent model is always bound to what the turn's own relay reported, whatever the provider folders:
+// a configuration that now routes the login to another authorized origin, or a credential of another class,
+// is another recipient than the one the turn's Google training confirmation named.
+test("a web-model search refuses when pi now routes the turn's model to another origin than its relay reported (#5550)", async () => {
+  const previous = process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS;
+  process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = `openai-codex=${upstream.url.origin}`;
+  writeFileSync(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: { "openai-codex": { baseUrl: `${upstream.url.origin}/backend-api` } },
+    }),
+  );
+  try {
+    startBroker();
+    const envelope = await search(turnModel());
+    expect(JSON.stringify(envelope), "WEB_MODEL_BOUND_TO_RELAY_ORIGIN").toContain(
+      `now reaches ${upstream.url.origin}, not https://chatgpt.com`,
+    );
+    expect(envelope.ok).toBe(false);
+    expect(requests, "WEB_MODEL_MOVED_ORIGIN_SENDS_NOTHING").toEqual([]);
+    expect(refreshes, "no credential was read for it").toBe(0);
+  } finally {
+    if (previous === undefined) delete process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS;
+    else process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = previous;
+  }
+}, 60_000);
+
+test("a web-model search refuses a credential of another class than the turn's relay holds (#5550)", async () => {
+  startBroker();
+  const envelope = await search(
+    turnModel(MODEL, { origin: "https://chatgpt.com", billing: "api" }),
+  );
+  expect(JSON.stringify(envelope), "WEB_MODEL_BOUND_TO_RELAY_BILLING").toContain(
+    "not the api credential",
+  );
+  expect(envelope.ok).toBe(false);
+  expect(requests, "WEB_MODEL_OTHER_CLASS_SENDS_NOTHING").toEqual([]);
+}, 60_000);
+
 test("a missing login, or an expired one the host cannot refresh, refuses honestly with nothing sent", async () => {
   startBroker();
   writeLogin(undefined);
@@ -506,3 +556,40 @@ test("review24: web model route carries and exhausts its real remaining allowanc
   expect((await search(model)).ok).toBe(false);
   expect(requests.length, "RECEIVED_OVERFLOW_CANNOT_FINANCE_ANOTHER_REQUEST").toBe(attempts);
 }, 60000);
+
+// #5547 review F3: the search text the lent model receives may quote Google results the conversation holds, so its
+// requests pass the turn's own inference check, as the turn's relayed inference does.
+test("a lent model request the turn's Google check refuses sends nothing (#5547 review F3)", async () => {
+  startBroker();
+  let asked = 0;
+  const envelope = await search(turnModel(), {
+    gate: {
+      admit: async () => {
+        asked++;
+        return "training_unconfirmed";
+      },
+      holds: () => null,
+    },
+  });
+  expect(envelope, "WEB_MODEL_RETAINED_HISTORY_REFUSED").toMatchObject({ ok: false });
+  expect(requests, "WEB_MODEL_RETAINED_HISTORY_SENDS_NOTHING").toEqual([]);
+  expect(asked, "the turn's check was asked for the lent model's request").toBeGreaterThan(0);
+}, 60_000);
+
+test("a lent model request whose check no longer holds at dispatch sends nothing (#5547 review F4)", async () => {
+  startBroker();
+  const envelope = await search(turnModel(), {
+    gate: { admit: async () => null, holds: () => "training_unconfirmed" },
+  });
+  expect(requests, "WEB_MODEL_HOLDS_THROUGH_DISPATCH").toEqual([]);
+  expect(envelope, "the search reports the refusal").toMatchObject({ ok: false });
+}, 60_000);
+
+test("a lent model request the turn's check admits runs as before (#5547)", async () => {
+  startBroker();
+  const envelope = await search(turnModel(), {
+    gate: { admit: async () => null, holds: () => null },
+  });
+  expect(envelope, "WEB_MODEL_ADMITTED_BY_THE_CHECK").toMatchObject({ ok: true });
+  expect(requests.length, "the admitted request reached the provider").toBe(1);
+}, 60_000);

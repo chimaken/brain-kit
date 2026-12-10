@@ -26,6 +26,10 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * descriptor entry, neither the operator escape hatch nor a per-spawn
  * addition can admit one: the host makes every request that needs it.
  *
+ * The Google home, the key its token file is sealed with and the Google
+ * ledger (#4206) are host-only the same way: the host calls Google itself,
+ * and a worker's own `brain google` finds no home, no key and no ledger.
+ *
  * @internal First-party implementation; no compatibility guarantee.
  */
 export const HOST_ONLY_SECRET_ENV: readonly string[] = Object.freeze([
@@ -33,9 +37,36 @@ export const HOST_ONLY_SECRET_ENV: readonly string[] = Object.freeze([
   "BRAIN_APIFY_LEDGER",
   "BRAIN_UI_GITHUB_TOOLS_TOKEN",
   "BRAIN_UI_MODULE_GITHUB_TOKEN",
+  "BRAIN_UI_GOOGLE_HOME",
+  "BRAIN_UI_GOOGLE_TOKEN_KEY",
+  "BRAIN_GOOGLE_LEDGER",
 ]);
+/**
+ * Name prefixes no subprocess may receive (#4206, plan
+ * `docs/plans/google-workspace.md` §10): every `BRAIN_UI_GOOGLE_*` and
+ * `BRAIN_GOOGLE_*` name, so a Google setting the host holds, named or not,
+ * never reaches a worker, whatever the operator extra says.
+ *
+ * @internal First-party implementation; no compatibility guarantee.
+ */
+export const HOST_ONLY_ENV_PREFIXES: readonly string[] = Object.freeze([
+  "BRAIN_UI_GOOGLE_",
+  "BRAIN_GOOGLE_",
+]);
+/**
+ * Whether no subprocess may receive `name`: a host-only secret or a name with
+ * a host-only prefix. Every launch path drops these from what it hands a child.
+ *
+ * @internal First-party implementation; no compatibility guarantee.
+ */
+export function isHostOnlyEnv(name: string): boolean {
+  return (
+    HOST_ONLY_SECRET_ENV.includes(name) ||
+    HOST_ONLY_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
 const admissible = (name: string) =>
-  ENV_NAME.test(name) && name !== SUBPROCESS_ENV_EXTRA_NAME && !HOST_ONLY_SECRET_ENV.includes(name);
+  ENV_NAME.test(name) && name !== SUBPROCESS_ENV_EXTRA_NAME && !isHostOnlyEnv(name);
 
 /**
  * Environment variables known to the UI server and its agent backends,
@@ -114,6 +145,11 @@ export const SUBPROCESS_ENV = Object.freeze({
   // Host-only: the host GitHub tools' own credential (#3797). The host makes
   // every GitHub tool request; no audience or operator extra admits it.
   BRAIN_UI_GITHUB_TOOLS_TOKEN: NONE,
+  // Host-only: the Google home, its token file's key and the Google ledger
+  // (#4206). The host calls Google itself; see HOST_ONLY_SECRET_ENV.
+  BRAIN_UI_GOOGLE_HOME: NONE,
+  BRAIN_UI_GOOGLE_TOKEN_KEY: NONE,
+  BRAIN_GOOGLE_LEDGER: NONE,
 
   // Claude profile overrides built by the backend.
   ANTHROPIC_BASE_URL: AGENT,

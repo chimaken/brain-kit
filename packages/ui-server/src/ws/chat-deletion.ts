@@ -134,6 +134,23 @@ export function createChatDeletion(deps: ChatDeletionDeps) {
       return current?.status === "retired" ? chatDeletionReceipt(current) : null;
     },
     /**
+     * Continues one retirement whose cleanup is unfinished, under its own
+     * operation, as restart reconciliation does: it grants no new authority,
+     * because the retirement already committed it. The current receipt, or
+     * null when no unfinished retirement has that operation. Google
+     * disconnect retries the chats it retired this way (#5124).
+     */
+    async resume(operationId: string): Promise<ChatDeletionReceipt | null> {
+      const pending = ((await deps.catalog.unfinishedChatRetirements?.()) ?? []).find(
+        (retirement) => retirement.operationId === operationId,
+      );
+      if (!pending) return null;
+      deps.retired(pending.principalId, pending);
+      await complete(pending, await deps.backends());
+      const current = await deps.catalog.chatRetirement?.(operationId, pending.principalId);
+      return chatDeletionReceipt((current?.status === "retired" ? current : pending) as Retired);
+    },
+    /**
      * Restart reconciliation: finish every retirement a store has not
      * confirmed, under its original operation. Fences were already durable;
      * live holders of an earlier process are gone with it.

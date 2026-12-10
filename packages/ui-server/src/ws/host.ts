@@ -134,6 +134,32 @@ export interface WsHostOptions {
   webTools?: import("../web-tools/broker.js").WebBroker;
   /** @internal The host GitHub tools (#3797): interactive turns of both backends call them through the bridge. */
   githubTools?: import("../github/host.js").GithubToolsHost;
+  /** @internal The host's Google credential and availability probe (#4206), for the Google tools. */
+  google?: import("../google/credential.js").GoogleCredential;
+  /** @internal Commit-confirmed Google state; no catalog fallback. */
+  googleState?: ReturnType<typeof import("../google/state-writes.js").createGoogleStateWrites>;
+  /** @internal The host Gmail tools: interactive turns call them through the bridge. */
+  googleTools?: import("../google/host.js").GoogleToolsHost;
+  /**
+   * Whether a principal owns the host's Google account, and so may answer a
+   * Google card, a denial included. Absent: the turn's own principal answers
+   * its Google cards, whatever their input parses as (#5479).
+   */
+  googleOwner?: (principal: Principal) => boolean;
+  googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  /** The Google note rule (#5126): every brain write in a chat that read mail passes it. */
+  googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
+  /**
+   * @internal Whether a voice provider may receive a chat's Google results (#5127): the owner's training
+   * confirmation for it and `account`, one the chat's marker names (#5547), or without one the policy's Google
+   * account. Absent or throwing: no, and the text is withheld.
+   */
+  googleVoiceConfirmed?: (providerId: string, account?: string) => boolean;
+  /**
+   * @internal The one check before any model receives a chat's history (#5547): the Google accounts whose data
+   * each chat holds, and whether a turn's recipient may receive them. Absent: no chat is known to hold any.
+   */
+  googleHistory?: import("../google/training.js").GoogleHistoryAdmission;
   maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
@@ -338,6 +364,21 @@ export class WsHost {
   readonly webTools?: import("../web-tools/broker.js").WebBroker;
   /** @internal The host GitHub tools (#3797). */
   readonly githubTools?: import("../github/host.js").GithubToolsHost;
+  /** @internal The host's Google credential and availability probe (#4206). */
+  readonly google?: import("../google/credential.js").GoogleCredential;
+  /** @internal Commit-confirmed Google state; no catalog fallback. */
+  readonly googleState?: ReturnType<
+    typeof import("../google/state-writes.js").createGoogleStateWrites
+  >;
+  /** @internal The host Gmail tools. */
+  readonly googleTools?: import("../google/host.js").GoogleToolsHost;
+  readonly googleOwner?: (principal: Principal) => boolean;
+  readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
+  /** @internal Whether a voice provider may receive a chat's Google results from an account (#5127, #5547). */
+  readonly googleVoiceConfirmed?: (providerId: string, account?: string) => boolean;
+  /** @internal The one check before any model receives a chat's history (#5547). */
+  readonly googleHistory?: import("../google/training.js").GoogleHistoryAdmission;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<
     string,
@@ -459,6 +500,14 @@ export class WsHost {
     this.apify = options.apify;
     this.webTools = options.webTools;
     this.githubTools = options.githubTools;
+    this.google = options.google;
+    this.googleTools = options.googleTools;
+    this.googleState = options.googleState;
+    this.googleOwner = options.googleOwner;
+    this.googleReadGrants = options.googleReadGrants;
+    this.googleNoteGuard = options.googleNoteGuard;
+    this.googleVoiceConfirmed = options.googleVoiceConfirmed;
+    this.googleHistory = options.googleHistory;
     this.maintenance = options.maintenance;
     this.sessionProfiles = options.sessionProfiles;
     this.budgets = options.budgets;

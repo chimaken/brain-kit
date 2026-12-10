@@ -275,6 +275,7 @@ function toolSection(
   webSearch?: WebSearchBrief,
   webTools?: boolean,
   githubTools?: GithubToolsBrief,
+  googleTools?: GoogleToolsBrief,
 ): string {
   const lines = toolBriefLines(
     BRIDGE_TOOL_CONTRACTS,
@@ -282,6 +283,7 @@ function toolSection(
   );
   if (webTools) lines.push(webToolsLine());
   if (githubTools) lines.push(githubToolsLine(githubTools));
+  if (googleTools) lines.push(googleToolsLine(googleTools));
   if (webSearch) lines.push(webSearchLine(webSearch));
   return lines.length ? `\n${lines.join("\n")}` : "";
 }
@@ -330,6 +332,38 @@ function githubToolsLine(tools: GithubToolsBrief): string {
   that outward.github.repositories lists. If these tools answer unavailable or
   policy_denied, tell the user what they said and stop. Do not fall back to
   gh, curl or WebFetch for GitHub.`;
+}
+
+/** The host Gmail tools' names as this backend's model sees them (#4207). */
+export interface GoogleToolsBrief {
+  search: string;
+  read: string;
+  modify: string;
+  trash: string;
+  draft: string;
+  send: string;
+}
+
+/**
+ * Gmail goes through the host tools (#4207): the worker never holds a Google
+ * credential, a structured read keeps the session untainted, and a refusal
+ * is reported, not worked around. Fixed text for a session's fixed roster,
+ * so the system prompt does not move whatever the brain's policy says.
+ */
+function googleToolsLine(tools: GoogleToolsBrief): string {
+  return `- **Gmail goes through the host tools.** This worker holds no Google
+  credential, so \`curl\`, WebFetch and shell commands cannot act as the user on Google.
+  Search and read mail with \`${tools.search}\` and \`${tools.read}\`; ask for
+  view structured when ids, labels and dates are enough to act on, which keeps
+  this session untainted, and content only to read what was written.
+  A read may wait for the owner's approval. Change mail only with \`${tools.modify}\`,
+  \`${tools.trash}\`, \`${tools.draft}\` and \`${tools.send}\`. Save facts, a summary
+  and short quotes from mail into notes; copy a whole mail only when the owner
+  asks for it and approves its card. To name the mail, end the note with
+  \`Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>\`;
+  Gmail ids go only in that line.
+  If these tools answer unavailable, policy_denied or approval_denied, report
+  what they said and stop.`;
 }
 
 /**
@@ -456,10 +490,12 @@ export function buildSystemPromptAppend(
     webTools?: boolean;
     /** The session lists the host GitHub tools (#3797, #3798) under these names; the brief sends GitHub through them. */
     githubTools?: GithubToolsBrief;
+    /** The session lists the host Gmail tools (#4207) under these names; the brief sends Gmail through them. */
+    googleTools?: GoogleToolsBrief;
   } = {},
 ): string {
   const device = opts.client ? describeClient(opts.client) : UNKNOWN_DEVICE;
-  return `${BRAIN_UI_SYSTEM_PROMPT_APPEND}${turnLifecycleSection(opts.turnBudgetMs, opts.execution)}${toolSection(opts.tools ?? {}, opts.webSearch, opts.webTools, opts.githubTools)}
+  return `${BRAIN_UI_SYSTEM_PROMPT_APPEND}${turnLifecycleSection(opts.turnBudgetMs, opts.execution)}${toolSection(opts.tools ?? {}, opts.webSearch, opts.webTools, opts.githubTools, opts.googleTools)}
 
 # Who is reading
 

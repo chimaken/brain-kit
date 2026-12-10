@@ -27,6 +27,10 @@ const RETAINED_CONVERSATIONS = `SELECT d.id,d.created_at FROM dialogue_owners d
 export function createSessionRoutes(deps: {
   registry: BackendRegistry;
   db: Database;
+  googleReadAnswers?: (
+    sessionId: string,
+    principalId: string | undefined,
+  ) => import("@schlessera/brain-ui-sdk/tool-contracts").GoogleReadAnswered[];
   prepareHistory?: (
     sessionId: string,
     messages: SessionHistoryMessage[],
@@ -196,7 +200,13 @@ export function createSessionRoutes(deps: {
         const messages = await backend.getHistory(id);
         await deps.settled?.();
         if (gone()) return absent();
-        return c.json({ id, messages: deps.prepareHistory?.(id, messages) ?? messages });
+        return c.json({
+          id,
+          messages: deps.prepareHistory?.(id, messages) ?? messages,
+          ...(deps.googleReadAnswers
+            ? { googleReadAnswers: deps.googleReadAnswers(id, c.get("principal")?.id) }
+            : {}),
+        });
       } catch (err) {
         if (err instanceof ChatRetiredError || gone()) return absent();
         return c.json({ error: err instanceof Error ? err.message : "Failed to get session" }, 500);

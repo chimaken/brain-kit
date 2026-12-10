@@ -38,6 +38,7 @@ import {
   diagnosticInterval,
   observeDiagnostic,
   HOST_GIT_CREDENTIAL_ENV,
+  isHostOnlyEnv,
   execWrapperSpawnOptions,
   acquireHostCredentialExclusion,
   type HostCredentialDomain,
@@ -71,13 +72,17 @@ import {
   type ProviderRelayReceipt,
   kernelRealpath,
   privateStateRefusalOf,
+  registerWorkerPrivateHomes,
   registerWorkerPrivateState,
   walkForAdmission,
+  type WorkerHomeSetting,
   type WorkerPrivateStateEvent,
   type WorkerPrivateStateProvider,
 } from "@schlessera/brain-host-runtime/internal";
 import {
   createKeyedLock,
+  EXEC_KILLER_ENV,
+  EXEC_WRAPPER_ENV,
   type KeyedLock,
   killWrapped,
   wrapCommand,
@@ -119,6 +124,7 @@ import {
 } from "./operational-state.js";
 import { prepareMaintenanceGit, prepareMaintenanceGitTargets } from "./maintenance-git.js";
 import { createScratchIgnoreQuery } from "./scratch-mask-query.js";
+import type { GoogleMaskedHome } from "../google/home.js";
 
 /** Why `governed` cannot run on this server. */
 
@@ -357,6 +363,55 @@ const real = (path: string) => {
   }
 };
 
+/**
+ * The masked Google home an operator-configured read path would show a
+ * worker, if any (#5350). The launcher binds a read path back over the host
+ * masks and lays again only the masks strictly inside it
+ * (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`),
+ * so a read path that is a home, or lies inside one, puts the home's token
+ * file in view. The path is resolved as the launcher resolves what it binds:
+ * Bun's realpathSync, which collapses `link/..` lexically.
+ */
+function googleHomeRead(
+  path: string,
+  homes: readonly GoogleMaskedHome[],
+): GoogleMaskedHome | undefined {
+  let bound: string;
+  try {
+    bound = realpathSync(path);
+  } catch {
+    return undefined; // Missing: the launcher binds nothing for it either.
+  }
+  return homes.find((home) => within(home.path, bound));
+}
+
+/**
+ * The masked Google home a host-placed directory is, lies inside or holds,
+ * judged against each home's place as boot masked it (#5540): the directory
+ * as it resolves now and as its place is named. A missing directory is no
+ * clearance: one the host creates at a masked home's place is that home to
+ * every later check, and the boot masks do not move until the server
+ * restarts. `path` is the host's own canonical name for the place
+ * (`syncMirrorPath` resolves its directory).
+ */
+function googleHomePlacement(
+  path: string,
+  homes: readonly GoogleMaskedHome[],
+): { home: GoogleMaskedHome; holds: boolean } | undefined {
+  const names = new Set<string>([resolve(path)]);
+  try {
+    names.add(realpathSync(path));
+  } catch {
+    /* Missing: judged by its place alone. */
+  }
+  for (const home of homes)
+    for (const name of names) {
+      if (within(home.path, name)) return { home, holds: false };
+      if (within(name, home.path)) return { home, holds: true };
+    }
+  return undefined;
+}
+
 /** A verdict for one preparation only; never retained across turns. */
 type OperationalStateCheck = { refusal: ReturnType<typeof operationalStateRefusal> };
 
@@ -480,6 +535,20 @@ export interface HostBoundaryOptions {
   privateStatePaths?: OperationalStateLayout["privateStatePaths"];
   /** Exact root-private paths verified by the configured native manager. */
   nativeMaskPaths?: readonly string[];
+  /** Additional exact masks for maintenance using the server identity. */
+  serverMaskPaths?: readonly string[];
+  /**
+   * The Google homes boot masks, named (#5350). A launch whose
+   * operator-configured read path (the exec wrapper, a module repository's
+   * mirror) is one of them, or lies inside one, is refused.
+   */
+  googleHomes?: readonly GoogleMaskedHome[];
+  /**
+   * Operator settings besides the exec helpers whose paths a worker may bind
+   * (`CLAUDE_CODE_PATH`, `PI_CODING_AGENT_DIR`), so the launcher's refusal of
+   * a bind that would show a Google home names the setting (#5540).
+   */
+  boundSettings?: readonly WorkerHomeSetting[];
   /** The writer gate, once the database is open. */
   gate?: () => WriterGate | null;
   /** Whether a governed turn has ever started on this brain: the durable record in the UI database. */
@@ -623,6 +692,17 @@ function retainExecutionAdmission(
   };
 }
 /**
+ * What a child of the boundary is handed: its run's environment without any
+ * host-only secret or BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), on
+ * the host fallback path as in a worker, whatever its caller put in it.
+ */
+function childEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !isHostOnlyEnv(name)));
+}
+
+/**
  * The server's own installation, read-only: this package with the
  * `node_modules` chain it resolves from and the packages linked into it, as
  * the restricted envelope's read paths are built. Where that sits below a
@@ -631,9 +711,11 @@ function retainExecutionAdmission(
  * here. Only the server chooses these paths. Neither an argument (a search
  * query can look like a path) nor a path the brain supplies (a CLI link in
  * its `node_modules`) earns a bind: either would let something other than
- * the server choose what of the host the worker sees.
+ * the server choose what of the host the worker sees. Every maintenance
+ * worker binds these, so the Google home check counts them among the host
+ * paths workers see (#4206).
  */
-function serverInstallation(): string[] {
+export function serverInstallation(): string[] {
   return (serverRuntime ??= restrictedReadPaths([MAINTENANCE_ENTRY]));
 }
 
@@ -837,6 +919,49 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     }),
     ...(options.nativeMaskPaths ?? []),
   ];
+  const serverMaskPaths = options.serverMaskPaths ?? [];
+  const googleHomes = options.googleHomes ?? [];
+  // Every launch in this process, whichever brain, backend, registry or
+  // envelope asks for it, is checked against the named homes: the launcher
+  // refuses a bind that is one or lies inside one, reaches one now behind a
+  // symbolic link (where it now resolves included), or holds one in a Git
+  // transport, naming the setting and the home, and otherwise masks one a
+  // bind holds (#5540, #5565, #5580;
+  // `privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+  const disposePrivateHomes = googleHomes.length
+    ? registerWorkerPrivateHomes(brain, {
+        homes: googleHomes,
+        settings: [
+          ...(exec.wrapper ? [{ setting: EXEC_WRAPPER_ENV, path: exec.wrapper }] : []),
+          ...(exec.killer ? [{ setting: EXEC_KILLER_ENV, path: exec.killer }] : []),
+          ...(options.boundSettings ?? []),
+        ],
+      })
+    : () => {};
+  /**
+   * This brain's sync mirror, for a sync run about to bind it (#5540). A sync
+   * binds the mirror read-only, and its `objects` and `refs` writable, after
+   * `command` has checked the operator's read paths (`runMirrorSync`,
+   * `packages/ui-server/src/brain/sync-mirror.ts`), and its Git transport
+   * binds it writable in a view that masks nothing. The mirror lies in the UI
+   * database's directory, where a masked Google home may lie too; a mirror
+   * that is one, lies inside one or holds one refuses this sync run before it
+   * binds or creates anything. It is judged by where it is placed against the
+   * homes as boot masked them (`googleHomePlacement`), not only by what is
+   * there now: a home moved away leaves its masked place, and a sync that
+   * recreated the mirror there would only be refused again by the next run.
+   * The mirror stays where it is.
+   */
+  const syncMirror = (): string => {
+    mirror ??= syncMirrorPath(brain, options.dbPath);
+    const placed = googleHomePlacement(mirror, googleHomes);
+    if (placed)
+      throw new Error(
+        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), ${placed.holds ? "holds" : "is"} ${placed.home.name}${placed.holds ? "" : ", or a path inside it"}: ` +
+          "a sync worker would see its token file, so nothing ran. Keep every Google home out of the UI database's directory.",
+      );
+    return mirror;
+  };
   // Every launch for this brain is qualified against the same layout, resolved per launch (#4301).
   const stateLayout = {
     brainPath: brain,
@@ -846,7 +971,10 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   // A boundary with no layout and no masks (a temporary CLI-version or planner
   // boundary) declares nothing to qualify; equal layouts are one registry entry (F13).
   const declaresState = Boolean(
-    options.dbPath || options.privateStatePaths?.length || maskPaths.length,
+    options.dbPath ||
+    options.privateStatePaths?.length ||
+    maskPaths.length ||
+    serverMaskPaths.length,
   );
   // Kept: an admission's receipt skips this boundary's own layout, which its prepare walks itself (#4973 r7).
   const ownPrivateState: WorkerPrivateStateProvider = {
@@ -966,9 +1094,11 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     relay?: ProviderRelay,
   ): MaintenanceCommand => {
     const path = brainWorkerPath(brain, execution.env.PATH);
-    const env: Record<string, string | undefined> = execution.credentials
-      ? { ...execution.env }
-      : Object.fromEntries(CREDENTIAL_FREE_ENV.map((name) => [name, execution.env[name]]));
+    const env = childEnv(
+      execution.credentials
+        ? execution.env
+        : Object.fromEntries(CREDENTIAL_FREE_ENV.map((name) => [name, execution.env[name]])),
+    );
     env.PATH = path;
     // Git credentials belong only to fixed host transports and installers,
     // including while provider-credentialed maintenance remains an interim exposure.
@@ -988,6 +1118,24 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     // The wrapper runs inside the worker; one that is not there fails here, as a host spawn of it would.
     if (exec.wrapper && !existsSync(exec.wrapper))
       throw new Error(`The exec wrapper ${exec.wrapper} does not exist`);
+    // An operator-configured read path that is a masked Google home, or lies
+    // inside one, refuses this launch only, checked as it resolves now (#5350).
+    // Re-laying the home's mask over it instead would leave the read path
+    // empty: the launch would still fail, with no cause to show for it.
+    const wrapperHome = exec.wrapper ? googleHomeRead(exec.wrapper, googleHomes) : undefined;
+    if (wrapperHome)
+      throw new Error(
+        `BRAIN_UI_EXEC_WRAPPER is ${wrapperHome.name}, or a path inside it: a maintenance worker would see its token file, so nothing ran. ` +
+          "Point BRAIN_UI_EXEC_WRAPPER at a program outside every Google home.",
+      );
+    for (const repository of execution.repositories ?? []) {
+      const mirrorHome = googleHomeRead(repository.mirror, googleHomes);
+      if (mirrorHome)
+        throw new Error(
+          `The host mirror of module repository ${repository.url} (BRAIN_UI_MODULE_REPOSITORIES) is ${mirrorHome.name}, or a path inside it: ` +
+            "a maintenance worker would see its token file, so nothing ran. Keep every Google home out of the UI database's directory, where the host keeps its mirrors.",
+        );
+    }
     const repositories = execution.repositories?.length
       ? moduleRepositoryWorkerAccess(execution.repositories)
       : undefined;
@@ -1018,6 +1166,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       ],
       ...(repositories ? { gitConfig: repositories.gitConfig } : {}),
       maskPaths,
+      ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
       ...(execution.writeFiles?.length ? { writeFiles: execution.writeFiles } : {}),
     };
   };
@@ -1102,7 +1251,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       stdin: execution.stdin !== undefined ? new TextEncoder().encode(execution.stdin) : "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...execution.env },
+      env: childEnv(execution.env),
       ...(signal && !exec.wrapper ? { signal, killSignal: execution.killSignal ?? "SIGKILL" } : {}),
       ...execWrapperSpawnOptions(exec.wrapper),
     });
@@ -1117,6 +1266,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     maintenance: {
       tempLimits: maintenanceTemp,
       maskPaths,
+      ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
       ...(tempDomain ? { tempDomain } : {}),
       scratchIgnoreQuery: createScratchIgnoreQuery({
         brainPath: brain,
@@ -1125,12 +1275,16 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
         maintenance: {
           tempLimits: maintenanceTemp,
           maskPaths,
+          ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
           ...(tempDomain ? { tempDomain } : {}),
         },
       }),
     },
     isolated,
-    disposePrivateState,
+    disposePrivateState: () => {
+      disposePrivateState();
+      disposePrivateHomes();
+    },
     privateStateStatus: () => ({
       ...boundaryStatus(),
       ...(probeRefusal && !passedMaintenanceProbes.has(maintenanceKey)
@@ -1415,7 +1569,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
                     folderPaths: hold?.folderPaths,
                     command: command(execution),
                     transportEnv: execution.env,
-                    mirror: (mirror ??= syncMirrorPath(brain, options.dbPath)),
+                    mirror: syncMirror(),
                     ...(execution.onPolicyChange
                       ? { onPolicyChange: execution.onPolicyChange }
                       : {}),
@@ -1621,7 +1775,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
           // preparation; attaching a listener alone would miss that event.
           execution.signal?.throwIfAborted();
           const selectedCommand = command(execution);
-          const selectedMirror = (mirror ??= syncMirrorPath(brain, options.dbPath));
+          const selectedMirror = syncMirror();
           const abort = new AbortController();
           const stdout = syncOutput();
           const stderr = syncOutput();
@@ -1852,7 +2006,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
         stillHostFallback();
         const result = Bun.spawnSync([...execution.argv], {
           cwd: brain,
-          env: { ...execution.env },
+          env: childEnv(execution.env),
           stdout: "pipe",
           stderr: "pipe",
           timeout: execution.timeoutMs,

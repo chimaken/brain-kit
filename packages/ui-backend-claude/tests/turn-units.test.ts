@@ -26,7 +26,7 @@ import {
   type WorkerLimitReport,
 } from "@schlessera/brain-host-runtime/internal";
 
-import { DEFAULT_PROFILES, type InferenceProfile } from "../src/profiles";
+import { DEFAULT_PROFILES, defineProfiles, type InferenceProfile } from "../src/profiles";
 import { StreamAdapter } from "../src/stream-adapter";
 import { createTurnInput } from "../src/turn-input";
 import { TurnInferenceRelay, hostLoginFile, sameRoute } from "../src/turn-inference-relay";
@@ -551,6 +551,190 @@ describe("TurnInferenceRelay", () => {
     expect(sameRoute("https://user@gateway.example/v1", "https://gateway.example/v1")).toBe(false);
     expect(sameRoute("https://gateway.example/v2", "https://gateway.example/v1")).toBe(false);
     expect(hostLoginFile(tempDir(), tempDir())).toEqual({ mask: [], inBrain: false });
+  });
+
+  // #5573: the class the relay reports is the class of the credential the profile sends, header by header:
+  // an Anthropic login token is a subscription credential wherever it travels, any other credential is a key.
+  // Fictional values only; each is read from a variable the profile names.
+  /** A turn proxy's operation that admits everything: these tests are about the credential, not the budget. */
+  function admittingEgress() {
+    const operation = {
+      signal: new AbortController().signal,
+      admit: async () => true,
+      charge: () => ({ ok: true }),
+      prepare: () => ({ ok: true }),
+      dispatch: (send: () => void) => {
+        send();
+        return { ok: true };
+      },
+      failure: () => undefined,
+      finish: () => {},
+      mark: () => {},
+      observeUsage: () => {},
+      pendingRecording: () => [],
+      reason: () => undefined,
+    };
+    return { dir: tempDir(), inference: () => operation };
+  }
+  /** A loopback upstream that records the credential headers of each request it receives. */
+  function credentialUpstream() {
+    const seen: { authorization: string | null; apiKey: string | null }[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(incoming) {
+        seen.push({
+          authorization: incoming.headers.get("authorization"),
+          apiKey: incoming.headers.get("x-api-key"),
+        });
+        await incoming.arrayBuffer();
+        return Response.json({ type: "message", usage: { input_tokens: 1, output_tokens: 1 } });
+      },
+    });
+    return { seen, origin: server.url.origin, stop: () => server.stop(true) };
+  }
+  /** What the worker's CLI would do: one Messages request through the relay's socket. Resolves the relay's status. */
+  function sendThrough(dir: string): Promise<number> {
+    const body = Buffer.from(
+      JSON.stringify({
+        model: "claude-haiku-4-5",
+        messages: [{ role: "user", content: "Ithaca?" }],
+      }),
+    );
+    return new Promise((resolve, reject) => {
+      const outgoing = request(
+        {
+          socketPath: join(dir, "inference.sock"),
+          method: "POST",
+          path: "/v1/messages",
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(body.byteLength),
+          },
+        },
+        (incoming) => {
+          incoming.resume();
+          incoming.on("end", () => resolve(incoming.statusCode ?? 0)).on("error", reject);
+        },
+      );
+      outgoing.on("error", reject);
+      outgoing.end(body);
+    });
+  }
+  const PROFILE_LOGIN = "sk-ant-oat01-odysseus-profile-login";
+  function profileRelay(declared: { authToken?: string; apiKey?: string }, upstream: string) {
+    const names = { authToken: "ITHACA_CLAUDE_BEARER", apiKey: "ITHACA_CLAUDE_KEY" } as const;
+    const previous = { authToken: process.env[names.authToken], apiKey: process.env[names.apiKey] };
+    const reports: { origin: string; billing: string | null }[] = [];
+    try {
+      for (const field of ["authToken", "apiKey"] as const) {
+        if (declared[field] === undefined) delete process.env[names[field]];
+        else process.env[names[field]] = declared[field];
+      }
+      const [profile] = defineProfiles([
+        {
+          id: "ithaca-gateway",
+          label: "Ithaca gateway",
+          ...(declared.authToken !== undefined ? { authTokenEnv: names.authToken } : {}),
+          ...(declared.apiKey !== undefined ? { apiKeyEnv: names.apiKey } : {}),
+        },
+      ]);
+      const egress = admittingEgress();
+      const req = {
+        workerSandbox: { egress },
+        inferenceRelayOrigin: (origin: string, billing: string | null) => {
+          reports.push({ origin, billing });
+        },
+      } as unknown as StartTurnRequest;
+      return {
+        reports,
+        egress,
+        relay: new TurnInferenceRelay({
+          req,
+          profile: profile!,
+          turnEnvironment: { CLAUDE_CONFIG_DIR: tempDir(), ANTHROPIC_BASE_URL: upstream },
+          brainPath: tempDir(),
+        }),
+      };
+    } finally {
+      for (const field of ["authToken", "apiKey"] as const) {
+        if (previous[field] === undefined) delete process.env[names[field]];
+        else process.env[names[field]] = previous[field];
+      }
+    }
+  }
+
+  // The relay is asked for its credential by a real request, so what is reported is checked against what is sent.
+  test("a login token a profile sends through ANTHROPIC_AUTH_TOKEN is reported and sent as a subscription, another bearer as API (#5573)", async () => {
+    for (const [token, billing, label, sent] of [
+      [
+        PROFILE_LOGIN,
+        "subscription",
+        "CLAUDE_RELAY_AUTH_TOKEN_LOGIN_IS_SUBSCRIPTION",
+        "CLAUDE_RELAY_SENDS_THE_PROFILE_LOGIN",
+      ],
+      [
+        "ithaca-gateway-bearer",
+        "api",
+        "CLAUDE_RELAY_AUTH_TOKEN_KEY_IS_API",
+        "CLAUDE_RELAY_SENDS_THE_PROFILE_BEARER",
+      ],
+    ] as const) {
+      const upstream = credentialUpstream();
+      const { relay, reports, egress } = profileRelay({ authToken: token }, upstream.origin);
+      try {
+        relay.start();
+        expect(reports, label).toEqual([{ origin: upstream.origin, billing }]);
+        expect(
+          relay.qualify(qualified(relay.baseUrl), true, undefined),
+          "the relay may hand out its credential",
+        ).toBeUndefined();
+        expect(await sendThrough(egress.dir), "the request is forwarded").toBe(200);
+        expect(upstream.seen, sent).toEqual([{ authorization: `Bearer ${token}`, apiKey: null }]);
+      } finally {
+        relay.stop();
+        relay.unlink();
+        upstream.stop();
+      }
+    }
+  });
+
+  // #5573 review F3: no class is no training recipient, not a refused turn. Ordinary inference runs as configured.
+  test("a profile that would send a login token and an API key together has no class: the turn runs and reports none (#5573)", async () => {
+    const upstream = credentialUpstream();
+    try {
+      const outcome = (() => {
+        try {
+          return profileRelay(
+            { authToken: PROFILE_LOGIN, apiKey: "ithaca-gateway-key" },
+            upstream.origin,
+          );
+        } catch (error) {
+          return error;
+        }
+      })();
+      expect(outcome, "CLAUDE_RELAY_MIXED_CLASS_RUNS").not.toBeInstanceOf(Error);
+      const { relay, reports, egress } = outcome as ReturnType<typeof profileRelay>;
+      try {
+        relay.start();
+        expect(reports, "CLAUDE_RELAY_MIXED_CLASS_REPORTS_NO_CLASS").toEqual([
+          { origin: upstream.origin, billing: null },
+        ]);
+        expect(
+          relay.qualify(qualified(relay.baseUrl), true, undefined),
+          "the relay may hand out its credential",
+        ).toBeUndefined();
+        expect(await sendThrough(egress.dir), "CLAUDE_RELAY_MIXED_CLASS_RUNS_INFERENCE").toBe(200);
+        expect(upstream.seen, "the request carries the credential as configured").toEqual([
+          { authorization: `Bearer ${PROFILE_LOGIN}`, apiKey: "ithaca-gateway-key" },
+        ]);
+      } finally {
+        relay.stop();
+        relay.unlink();
+      }
+    } finally {
+      upstream.stop();
+    }
   });
 });
 

@@ -24,6 +24,7 @@ import * as uiDb from "../src/db/client.js";
 import * as indexBatches from "../src/brain/index-batch.js";
 import * as webHost from "../src/web-tools/host.js";
 import * as storageCoordinator from "../src/storage/coordinator.js";
+import * as googleHome from "../src/google/home.js";
 import * as trustSettingsModule from "../src/brain/trust-settings.js";
 
 function fixture(db: "file" | "ephemeral", env: Record<string, string> = {}) {
@@ -205,8 +206,20 @@ test("boot failure after the shared scan starts unwinds the close order: history
   const createHistory = historyStore.createStorageHistory,
     createLeases = nativeLeases.createNativeBrainLeaseManager;
   const createExecution = hostExecution.createHostExecution,
-    createDb = uiDb.createUiDb;
+    createDb = uiDb.createUiDb,
+    createMasks = googleHome.googleWorkerMasks;
   const spies: { mockRestore(): void }[] = [
+    spyOn(googleHome, "googleWorkerMasks").mockImplementation((...args) => {
+      const masks = createMasks(...args),
+        close = masks.close;
+      return {
+        ...masks,
+        close: () => {
+          order.push("google-masks");
+          close();
+        },
+      };
+    }),
     spyOn(historyStore, "createStorageHistory").mockImplementation((...args) => {
       const history = createHistory(...args),
         flush = history.flush,
@@ -270,15 +283,55 @@ test("boot failure after the shared scan starts unwinds the close order: history
       order.filter((step) => step.startsWith("history")),
       "BOOT_FAILURE_FLUSHES_STORAGE_HISTORY_BEFORE_CLOSE",
     ).toEqual(["history-flush", "history-close"]);
+    // The Google masks (#4206) close once, last: no worker can still see under them.
     expect(
       order.filter((step) => !step.startsWith("history")),
-      "BOOT_FAILURE_CLOSES_NATIVE_LEASES_BEFORE_HOST_EXECUTION_AND_DATABASE",
-    ).toEqual(["native-leases", "host-execution", "db"]);
+      "BOOT_FAILURE_CLOSES_NATIVE_LEASES_BEFORE_HOST_EXECUTION_AND_DATABASE_THEN_GOOGLE_MASKS",
+    ).toEqual(["native-leases", "host-execution", "db", "google-masks"]);
     expect(existsSync(journal.root), "BOOT_FAILURE_REMOVES_EPHEMERAL_JOURNAL").toBe(false);
     expect(
       existsSync(`${journal.root}.storage-cache`),
       "BOOT_FAILURE_REMOVES_EPHEMERAL_STORAGE_CACHE",
     ).toBe(false);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    journal.restore();
+    if (journal.root)
+      for (const path of [
+        journal.root,
+        `${journal.root}.storage-cache`,
+        `${journal.root}.web-executor`,
+      ])
+        rmSync(path, { recursive: true, force: true });
+    await f.close();
+  }
+});
+
+test("boot failure before the disposer exists still closes the Google masks, once (#4206)", async () => {
+  const f = fixture("ephemeral"),
+    journal = observeJournalRoot(),
+    closed: string[] = [];
+  const failure = Error("Odysseus lease manager refusal"),
+    createMasks = googleHome.googleWorkerMasks;
+  const spies: { mockRestore(): void }[] = [
+    spyOn(googleHome, "googleWorkerMasks").mockImplementation((...args) => {
+      const masks = createMasks(...args),
+        close = masks.close;
+      return {
+        ...masks,
+        close: () => {
+          closed.push("google-masks");
+          close();
+        },
+      };
+    }),
+    spyOn(nativeLeases, "createNativeBrainLeaseManager").mockImplementation(async () => {
+      throw failure;
+    }),
+  ];
+  try {
+    expect(await rejection(createApp(f)), "BOOT_REFUSAL_IS_THE_LEASE_FAILURE").toBe(failure);
+    expect(closed, "PRE_DISPOSER_FAILURE_CLOSES_GOOGLE_MASKS_ONCE").toEqual(["google-masks"]);
   } finally {
     for (const spy of spies) spy.mockRestore();
     journal.restore();

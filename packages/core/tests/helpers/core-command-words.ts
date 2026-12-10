@@ -1,4 +1,4 @@
-/** The 39 core command words, in the order of the core command table on main before it loaded lazily (#4793). */
+/** The 40 core command words: the lazy table (#4793) plus Google (#4208). */
 export const CORE_COMMAND_WORDS = [
   "search",
   "context",
@@ -39,4 +39,5 @@ export const CORE_COMMAND_WORDS = [
   "policy",
   "compute",
   "apify",
+  "google",
 ];

@@ -105,6 +105,7 @@ const TAINT_SOURCE_WORDING: Readonly<Record<TaintSource, string>> = {
   chat_attachment: "opened a chat attachment",
   apify_result: "received Apify results",
   github_result: "read GitHub issues or pull requests",
+  google_result: "read Gmail content",
   compute_output: "collected an external compute job's output",
 };
 
@@ -270,6 +271,19 @@ export async function prepareTurnEgress(options: {
    * `taint.judge.mode: jev` beside `taint.classifier: heuristics`.
    */
   extractionJudge?: ExtractionJudge;
+  /**
+   * The turn's own check for each inference request its relay would send
+   * (#5547). `admit` is asked ahead of every other admission step, each time
+   * the relay admits the request, and may wait for an owner's card; `holds`
+   * is asked synchronously at the dispatch boundary, so what `admit` allowed
+   * still stands when the request leaves (#5547 review F4). A reason refuses
+   * that request, which sends nothing and is answered as refused; null lets
+   * it go on. A throw refuses.
+   */
+  inferenceAdmission?: {
+    admit(signal: AbortSignal): Promise<string | null>;
+    holds(): string | null;
+  };
 }) {
   const calls = createOutwardCalls();
   let recordingFailure: Error | undefined;
@@ -1445,7 +1459,44 @@ export async function prepareTurnEgress(options: {
     signal: AbortSignal,
   ) => {
     const operation = proxy[kind](method, target, signal);
-    return settleOperation(operation);
+    const settled = settleOperation(operation);
+    const inferenceAdmission = options.inferenceAdmission;
+    if (kind !== "inference" || !inferenceAdmission) return settled;
+    return {
+      ...settled,
+      // The turn's own inference admission first (#5547): a model request that would carry what the host may not
+      // send to this recipient sends nothing, before the operation is admitted or charged.
+      async admit() {
+        if (operation.signal.aborted) return false;
+        let refusal: string | null;
+        try {
+          refusal = await inferenceAdmission.admit(operation.signal);
+        } catch {
+          refusal = "inference_admission_unavailable";
+        }
+        if (refusal !== null) {
+          operation.mark("admitMs");
+          operation.finish("denied", refusal);
+          return false;
+        }
+        return settled.admit();
+      },
+      // The last boundary before the request leaves, with nothing awaited after it (#5547 review F4): a
+      // confirmation withdrawn since the admission above stops the request here.
+      dispatch(send: () => void) {
+        let refusal: string | null;
+        try {
+          refusal = inferenceAdmission.holds();
+        } catch {
+          refusal = "inference_admission_unavailable";
+        }
+        if (refusal !== null) {
+          operation.finish("denied", refusal);
+          return { ok: false as const, reason: "policy_denied" as const };
+        }
+        return settled.dispatch(send);
+      },
+    };
   };
   const settleOperation = (operation: ReturnType<typeof proxy.managedReference>) => {
     return {

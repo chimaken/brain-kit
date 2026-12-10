@@ -74,6 +74,17 @@ export interface BackendRegistry {
   getBackendForSession(backendId: string | null | undefined): Promise<AgentBackend>;
   listAllProviders(options?: { includeHidden?: boolean }): Promise<ProviderInfo[]>;
   /**
+   * The profile a turn on `backendId` runs (#5550): `profileId` when that
+   * backend lists it, else, with none given, the backend's own first roster
+   * entry, which the preferred default never reorders; hidden ones included.
+   * Undefined when the backend lists no such profile or its roster cannot be
+   * read. Reads the same memoized roster as `listAllProviders`.
+   */
+  runProfile?(
+    backendId: string,
+    profileId: string | undefined,
+  ): Promise<{ id: string } | undefined>;
+  /**
    * Profiles the backends are configured with but cannot run now (#1044),
    * apart from the runnable roster and never routed to. Each entry carries
    * only id, label, a closed-enum reason and the reporting backend's id.
@@ -815,6 +826,16 @@ function makeRegistry(
         if (index > 0) providers.unshift(...providers.splice(index, 1));
       }
       return providers;
+    },
+    async runProfile(backendId, profileId) {
+      try {
+        const roster = (await getProfileSnapshot()).byBackend.get(backendId) ?? [];
+        const profile =
+          profileId === undefined ? roster[0] : roster.find((entry) => entry.id === profileId);
+        return profile ? { id: profile.id } : undefined;
+      } catch {
+        return undefined;
+      }
     },
     async listUnavailableProviders() {
       const registry = await getRegistry();

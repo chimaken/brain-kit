@@ -112,6 +112,7 @@ import {
   workerFilesystemFilterRefusal,
 } from "./worker-filesystem-filter.js";
 import { workerEnvironmentArgs } from "./worker-environment.js";
+import { privateHomeMasks, WORKER_BIND_ROLES } from "./worker-private-homes.js";
 import {
   PROVIDER_RELAY_KEYS_NAME,
   PROVIDER_RELAY_SOCKET_NAME,
@@ -392,10 +393,19 @@ export interface MaintenanceEnvelope {
   readPaths: readonly string[];
   /** Private host directories or regular files masked in addition to {@link HOST_MASKS}. */
   maskPaths?: readonly string[];
+  /** Subset of maskPaths that maintenance covers exactly: it runs as the server, not the separate identity. */
+  exactMaskPaths?: readonly string[];
   /** Existing host files bound read-write at their own path, such as a cron job's span sink. */
   writeFiles?: readonly string[];
   /** Host-selected writable storage within an otherwise read-only mirror. */
   writeDirectories?: readonly string[];
+  /**
+   * The launch runs as the separate worker identity, not as the server
+   * (`maintenanceLaunch`). A private home behind a directory that identity
+   * cannot search stays out of its reach inside a bind that keeps that
+   * directory (#5565); absent, the launch runs as the server.
+   */
+  separateIdentity?: boolean;
 }
 
 export interface RestrictedEnvelope {
@@ -423,6 +433,28 @@ const SYSTEM_ETC = [
   "localtime",
   "os-release",
 ];
+/** What a transport worker binds besides the system view: the resolver and the certificate store. */
+const TRANSPORT_ETC = ["/etc/resolv.conf", "/etc/ssl/certs"];
+
+/**
+ * The host paths workers see whatever their masks (#4206): the system
+ * directories and `/etc` entries a restricted or transport worker binds, a
+ * transport's resolver and certificates, and `/proc` and `/dev`, which every
+ * worker mounts its own of. A transport launch lays no host mask, so a
+ * private directory at or under one of these is in its view, and a mask
+ * over one would hide what every worker needs to start.
+ *
+ * @internal First-party implementation; no compatibility guarantee.
+ */
+export function workerSystemPaths(): string[] {
+  return [
+    ...SYSTEM_DIRECTORIES,
+    ...SYSTEM_ETC.map((name) => `/etc/${name}`),
+    ...TRANSPORT_ETC,
+    "/proc",
+    "/dev",
+  ];
+}
 
 /**
  * The restricted envelope hides the brain's `.git` (maintainer ruling 1A on
@@ -498,13 +530,56 @@ function restrictedMounts(envelope: RestrictedEnvelope, brain: string): string[]
   return argv;
 }
 
+/**
+ * Whether a launch runs as the separate worker identity (#5565): an agent
+ * worker does whenever the host configures one, a maintenance worker only
+ * when it says so, and a Git transport never. A malformed configuration
+ * proves nothing, so the launch is judged as the server's.
+ */
+function separateWorkerIdentity(input: WorkerLaunch): boolean {
+  if (input.transport || (input.maintenance && input.maintenance.separateIdentity !== true))
+    return false;
+  try {
+    return Boolean(workerIdentityHelper());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The separate worker identity's uid, as a real probe of this brain verified
+ * it (`verifiedWorkerIdentity`), or nothing: a configured or inferred uid
+ * proves nothing about who may pass a directory (#5565).
+ */
+function verifiedWorkerUid(brain: string): number | undefined {
+  try {
+    return verifiedWorkerIdentity(brain)?.workerUid;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What each of a Git transport's own binds is, by every name it resolves to (#5540). */
+function transportBindRoles(envelope: NonNullable<WorkerLaunch["transport"]>): Map<string, string> {
+  const roles = new Map<string, string>();
+  const name = (paths: readonly string[], role: string) => {
+    for (const path of paths)
+      for (const resolved of [normalize(path), ...(existsSync(path) ? [realpathSync(path)] : [])])
+        if (!roles.has(resolved)) roles.set(resolved, role);
+  };
+  name([envelope.mirror], WORKER_BIND_ROLES.transportMirror);
+  name(envelope.writePaths ?? [], WORKER_BIND_ROLES.transportRemote);
+  name(envelope.readPaths, WORKER_BIND_ROLES.transportRead);
+  return roles;
+}
+
 /** No bind, including a system bind, may expose the brain or an ancestor of it. */
 function transportMounts(
   envelope: NonNullable<WorkerLaunch["transport"]>,
   brain: string,
 ): string[] {
   const argv = systemMounts();
-  for (const requested of ["/etc/resolv.conf", "/etc/ssl/certs", ...envelope.readPaths]) {
+  for (const requested of [...TRANSPORT_ETC, ...envelope.readPaths]) {
     if (existsSync(requested)) argv.push("--ro-bind", realpathSync(requested), requested);
   }
   for (const requested of [envelope.mirror, ...(envelope.writePaths ?? [])]) {
@@ -616,6 +691,41 @@ function serverSocketDirectory(
 }
 
 /**
+ * What a maintenance worker's mask over `path` (canonical) actually covers:
+ * `path` itself, unless a separate worker identity is configured and an
+ * ancestor is one that identity cannot search. Then the highest such ancestor
+ * is covered with an empty tmpfs instead, never its real contents: a worker
+ * of another user could not pass it anyway. The launcher refuses the launch
+ * when that wider cover overlaps the brain or the runtime (#4206 lets the
+ * host's Google masks skip such a path only for the separate identity;
+ * server-identity maintenance uses an exact mask instead).
+ *
+ * Throws {@link WorkerHostError} when an ancestor changed or is linked, or an
+ * unsearchable ancestor is not server-owned.
+ *
+ * @internal First-party implementation; no compatibility guarantee.
+ */
+export function workerMaskCover(path: string): string {
+  if (!workerIdentityHelper()) return path;
+  const serverUid = process.getuid?.(),
+    sharedGid = process.getgid?.();
+  let covered = path;
+  for (let parent = dirname(path); parent !== "/"; parent = dirname(parent)) {
+    const info = lstatSync(parent);
+    if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(parent) !== parent) {
+      throw new WorkerHostError("a private mask ancestor changed or is linked");
+    }
+    // The verified helper keeps only the server's primary shared group.
+    const searchable = info.gid === sharedGid ? info.mode & 0o010 : info.mode & 0o001;
+    if (searchable) continue;
+    if (info.uid !== serverUid)
+      throw new WorkerHostError("a private mask ancestor is not server-owned");
+    covered = parent;
+  }
+  return covered;
+}
+
+/**
  * The mounts of a maintenance worker (#1648), after the read-only host root:
  * the host masks, the runtime bound back below them, the server's home for a
  * credentialed worker, then the brain read-write. A credential-free worker
@@ -630,25 +740,8 @@ function maintenanceMounts(
   const fileMasks = new Set<string>();
   // Every mask as asked, before nested ones fold into an ancestor.
   const resolved: string[] = [];
-  const separateIdentity = Boolean(workerIdentityHelper());
-  const serverUid = process.getuid?.(),
-    sharedGid = process.getgid?.();
   const coverageRoot = (path: string): string => {
-    if (!separateIdentity) return path;
-    let covered = path;
-    for (let parent = dirname(path); parent !== "/"; parent = dirname(parent)) {
-      const info = lstatSync(parent);
-      if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(parent) !== parent) {
-        throw new WorkerHostError("a private mask ancestor changed or is linked");
-      }
-      // The verified helper keeps only the server's primary shared group.
-      // Cover an inaccessible parent with empty tmpfs, never its real contents.
-      const searchable = info.gid === sharedGid ? info.mode & 0o010 : info.mode & 0o001;
-      if (searchable) continue;
-      if (info.uid !== serverUid)
-        throw new WorkerHostError("a private mask ancestor is not server-owned");
-      covered = parent;
-    }
+    const covered = envelope.exactMaskPaths?.includes(path) ? path : workerMaskCover(path);
     if (
       covered !== path &&
       (holds(covered, brain) ||
@@ -1286,6 +1379,24 @@ export function workerCommand(
     argv.push("--size", String(input.stateBytes), "--tmpfs", WORKER_STATE);
   // HOME writes must fail with EROFS without consuming transcript/state space (#2984).
   if (emptyHome) argv.push("--tmpfs", WORKER_EMPTY_HOME, "--remount-ro", WORKER_EMPTY_HOME);
+  // No bind of the finished plan may show a private home any host in this
+  // process named (#5540, #5565), whatever envelope, backend or registry
+  // asked for it: a bind that is one, or reaches one now behind a symbolic
+  // link, at its place or where it now resolves, refuses the launch, whatever
+  // path a caller canonicalized (#5580), as does one that holds one where the
+  // server cannot look at the bind's source or the home (#5589); one that
+  // holds one gets the home's mask after every other mount, unless the table
+  // already hides it there, except in a Git transport, where it refuses: a
+  // mask never changes what the transport does.
+  const separateIdentity = separateWorkerIdentity(input);
+  const workerUid = separateIdentity ? verifiedWorkerUid(brain) : undefined;
+  argv.push(
+    ...privateHomeMasks(brain, argv, {
+      separateIdentity,
+      ...(workerUid === undefined ? {} : { workerUid }),
+      ...(transport ? { transport: true, roles: transportBindRoles(transport) } : {}),
+    }),
+  );
   // The last mount option: once it is read-only in the sandbox's table,
   // bubblewrap has built every bind, mask and HOME of this launch (#4301).
   if (seal) argv.push("--tmpfs", WORKER_NAMESPACE_SEAL, "--remount-ro", WORKER_NAMESPACE_SEAL);

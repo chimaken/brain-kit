@@ -60,7 +60,7 @@ function Approval({
   onApproval,
 }: {
   width: number;
-  onApproval: (id: string, approved: boolean, always?: boolean) => void;
+  onApproval: (drawn: ToolCall, approved: boolean, always?: boolean) => void;
 }) {
   const [root] = useState(() =>
     createBrainUiRoot({
@@ -282,7 +282,11 @@ export const RunApproval320 = approvalMeta.story({
       "This run needs your approval, and there was nowhere to ask. Nothing started.",
     );
     await userEvent.click(view.getByRole("button", { name: /^Deny/ }));
-    await expect(args.onApproval).toHaveBeenCalledWith("apify-run-1", false, undefined);
+    await expect(args.onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "apify-run-1" }),
+      false,
+      undefined,
+    );
   },
 });
 export const RunApproval1280 = RunApproval320.extend(atWidth(1280));

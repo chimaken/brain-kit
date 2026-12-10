@@ -1,0 +1,12 @@
+---
+"@schlessera/brain": minor
+"@schlessera/brain-common": minor
+"@schlessera/brain-ui-server": minor
+"@schlessera/brain-ui-sdk": patch
+---
+
+**A Google disconnect stays in force across restarts and late answers (#5571, additive).** Disconnect now records itself in the Google home before it revokes anything (`disconnect.json`, content-free: the connection marker it closed, the phase, the cause of a step that did not finish, and the time). The purge never removes it; only a completed `brain google connect` does, which refuses `disconnect_record` and stores nothing when it cannot. While it is there, readable or not, the host and `brain google` refuse every Google call `unavailable` / `disconnected` and send Google nothing, after a restart too and even when the token file could not be removed, and `brain google status` and the owner's `GET /api/status` (`google`) report it as `disconnect: { phase, cause, at }`. `brain google` run against the host's home honours the host's disconnect. The host keeps it in the same step as closing admission, so a restart while running calls drain keeps Google closed; the disconnect answer's new `intent` (`kept` or `failed`, and `null` on the CLI when there is no home) says whether it could be written, and a failure is logged rather than promising restart-safe containment.
+
+The host's admission fence lifts only once a connect completed after the disconnect (a new connection marker), never because a grant was put back by hand or became readable again. A call the fence took writes nothing more and returns nothing: its named items, gap retry, audit line and answer each check the fence first, so a write held past the drain bound no longer lands after the purge, and a tool call or message-body read whose audit line was held no longer returns its result.
+
+A revocation record that cannot be read still restricts the grant but is no longer counted as Google's refusal, even after a call loaded it: disconnect revokes the grant rather than answering `already_revoked`. A disconnect's forget now spans the whole access operation, its first load included, and aborts a refresh in flight; `brain google disconnect` also drops its token reader's decrypted record. A chat deletion is continued as a disconnect's own only when the disconnect recorded it before starting it (`google_disconnect_deletions`, in migration `110_google_chat_markers.sql`), never because its caller-chosen operation id starts `google-disconnect:`.

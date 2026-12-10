@@ -400,12 +400,14 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
       // `message_blocks` arrives AFTER the turn's result (D42), and
       // `message_links` may (#1698); neither may reopen a finished session
       // or touch a queued follow-up that may already be running, so they
-      // take no part in run state.
+      // take no part in run state. Nor does a Google answered record (#4207),
+      // which session resume replays for finished turns.
       if (
         msg.type !== "message_blocks" &&
         msg.type !== "message_links" &&
         msg.type !== "turn_journal" &&
         msg.type !== "usage" &&
+        msg.type !== "google_read_answered" &&
         !(msg.type === "error" && msg.requestId && !msg.turnId)
       ) {
         state.setRunState(frameSessionId, runStateForFrame(msg), queueNote);

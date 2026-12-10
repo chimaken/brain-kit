@@ -42,4 +42,5 @@ export const CORE_COMMAND_NAMES = new Set<string>([
   "policy",
   "compute",
   "apify",
+  "google",
 ]);

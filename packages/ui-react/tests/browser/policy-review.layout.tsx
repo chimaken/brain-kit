@@ -241,12 +241,12 @@ async function scene(width = 320, theme = "dark", zoom = 1, mode = "", rejectRec
         <ToolCallTimeline
           live
           toolCalls={calls}
-          onApproval={(id, allow, always) =>
+          onApproval={(drawn, allow, always) =>
             replyToToolApproval(
               sceneUi,
               sceneUi.stores.chat.getState().activeSessionId,
               send,
-              id,
+              drawn,
               allow,
               always,
             )

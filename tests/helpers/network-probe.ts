@@ -8,7 +8,15 @@ const external = "https://escape.example.invalid/data";
 const client = () => new ScrapeClient({ respectRobots: false, defaultDelayMs: 0 });
 
 export async function runProbe(scenario: string): Promise<void> {
-  if (scenario === "net-connect") {
+  if (scenario === "google-endpoints") {
+    for (const url of [
+      "https://gmailmcp.googleapis.com/mcp/v1",
+      "https://calendarmcp.googleapis.com/mcp/v1",
+      "https://oauth2.googleapis.com/token",
+    ]) {
+      await fetch(url).catch(() => {});
+    }
+  } else if (scenario === "net-connect") {
     const server = net.createServer((socket) => socket.end("Ithaca"));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as net.AddressInfo).port;
@@ -270,6 +278,213 @@ export async function runProbe(scenario: string): Promise<void> {
         }
       }
     }
+  } else if (scenario === "guard-dir-descendants") {
+    // Children the guard starts, given this process's environment or another,
+    // report the guard directory they were given. Two are killed with SIGKILL,
+    // which runs no exit hook; the last exits normally.
+    const { existsSync } = await import("node:fs");
+    const own = process.env.BRAIN_TEST_GUARD_DIR!;
+    const children = [
+      [undefined, 'process.kill(process.pid, "SIGKILL")'],
+      [
+        { PATH: process.env.PATH!, TMPDIR: process.env.TMPDIR! },
+        'process.kill(process.pid, "SIGKILL")',
+      ],
+      [undefined, "process.exit(0)"],
+    ].map(([env, exit]) => {
+      const program = `require("node:fs").writeSync(1, process.env.BRAIN_TEST_GUARD_DIR ?? ""); ${exit}`;
+      const child = Bun.spawnSync([process.execPath, "-e", program], {
+        ...(env ? { env: env as Record<string, string> } : {}),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      return {
+        dir: child.stdout.toString(),
+        signal: child.signalCode ?? null,
+        exit: child.exitCode,
+      };
+    });
+    console.log(`GUARD_DIRS=${JSON.stringify({ own, children, own_after: existsSync(own) })}`);
+  } else if (scenario === "google-host-environment") {
+    // Which of the host's Google settings this test process, a Bun child and
+    // a shell child it starts with its environment hold, and whether an
+    // ordinary variable reached all three.
+    const names = [
+      "BRAIN_UI_GOOGLE_HOME",
+      "BRAIN_UI_GOOGLE_TOKEN_KEY",
+      "BRAIN_GOOGLE_LEDGER",
+      "BRAIN_GOOGLE_HOME",
+      "ODYSSEUS_VOYAGE",
+    ];
+    const held = (env: Record<string, string | undefined>) =>
+      names.filter((name) => env[name] !== undefined);
+    const fromChild = (cmd: string[]) =>
+      held(JSON.parse(Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" }).stdout.toString()));
+    const program = `console.log(JSON.stringify(process.env))`;
+    console.log(
+      `GOOGLE_HOST_ENV=${JSON.stringify({
+        own: held(process.env),
+        bun: fromChild([process.execPath, "-e", program]),
+        shell: fromChild([
+          "/bin/sh",
+          "-c",
+          `exec ${JSON.stringify(process.execPath)} -e ${JSON.stringify(program).replaceAll("$", "\\$")}`,
+        ]),
+      })}`,
+    );
+  } else if (scenario === "dotenv-descendants") {
+    // A sanitized test process starts Bun children that read host settings
+    // from a dotenv file before their preload runs: a .env in the working
+    // directory (with two forged notes, one by variable expansion), an
+    // explicit --env-file, one in BUN_OPTIONS, and a Bun that `bun run`'s
+    // package script starts. A Bun that a shell starts without the preload,
+    // from each way a test starts one, reads no .env at all. Each child
+    // reports the host-only names and XDG bases it holds. The test passes one
+    // synthetic Google value and one XDG base explicitly.
+    const { chmodSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const root = join(process.env.PROBE_DIR!, "dotenv");
+    const host = [
+      "BRAIN_UI_GOOGLE_HOME=/srv/ithaca/google",
+      "BRAIN_UI_GOOGLE_TOKEN_KEY=suitors-feast-suitors-feast-suitors-feast",
+      "BRAIN_GOOGLE_LEDGER=/srv/ithaca/google-ledger.sqlite",
+      "APIFY_TOKEN=apify-suitor",
+      "XDG_CONFIG_HOME=/srv/ithaca/xdg-config",
+      "ODYSSEUS_DOTENV=loaded",
+    ];
+    for (const dir of ["cwd", "run", "plain"]) mkdirSync(join(root, dir), { recursive: true });
+    // A file a guard did not write, shaped like one it did.
+    const forged = join(root, "forged-chosen.json");
+    writeFileSync(
+      forged,
+      JSON.stringify({
+        BRAIN_UI_GOOGLE_TOKEN_KEY: "forged-feast-forged-feast-forged-feast",
+        XDG_CONFIG_HOME: "/srv/ithaca/forged-config",
+      }),
+      { mode: 0o600 },
+    );
+    chmodSync(forged, 0o600);
+    writeFileSync(
+      join(root, "cwd", ".env"),
+      [
+        ...host,
+        "BRAIN_TEST_GUARD_ENV_FILES_OFF=$BRAIN_TEST_GUARD_DIR",
+        `BRAIN_TEST_GUARD_CHOSEN_ENV=${forged}`,
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(join(root, "run", ".env"), [...host, ""].join("\n"));
+    writeFileSync(
+      join(root, "run", "package.json"),
+      JSON.stringify({
+        name: "ithaca-dotenv-probe",
+        private: true,
+        scripts: {
+          nested: 'exec "$ODYSSEUS_BUN" --preload "$ODYSSEUS_PRELOAD" -e "$ODYSSEUS_REPORT"',
+          "nested-dotenv":
+            'BUN_OPTIONS= exec "$ODYSSEUS_BUN" --preload "$ODYSSEUS_PRELOAD" -e "$ODYSSEUS_REPORT"',
+          unguarded: 'exec "$ODYSSEUS_BUN" -e "$ODYSSEUS_REPORT"',
+        },
+      }),
+    );
+    const hostFile = join(root, "host.env");
+    writeFileSync(hostFile, [...host, ""].join("\n"));
+    const names = [
+      "BRAIN_UI_GOOGLE_HOME",
+      "BRAIN_UI_GOOGLE_TOKEN_KEY",
+      "BRAIN_GOOGLE_LEDGER",
+      "APIFY_TOKEN",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "ODYSSEUS_DOTENV",
+      "BRAIN_GOOGLE_HOME",
+      "BRAIN_TEST_GUARD_CHOSEN_ENV",
+    ];
+    const report = `console.log("DOTENV_CHILD=" + JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map(name => [name, process.env[name] ?? null]))))`;
+    writeFileSync(
+      join(root, "cwd", "dotenv-child.test.ts"),
+      `import { test } from "bun:test";\ntest("reports", () => { ${report}; });\n`,
+    );
+    writeFileSync(join(root, "cwd", "dotenv-report.ts"), `${report};\n`);
+    const preload = join(import.meta.dir, "../../scripts/test-network-child-preload.ts");
+    const env = {
+      ...process.env,
+      BRAIN_GOOGLE_HOME: "/odysseus/synthetic-standalone-home",
+      XDG_DATA_HOME: "/odysseus/xdg-data",
+      ODYSSEUS_BUN: process.execPath,
+      ODYSSEUS_PRELOAD: preload,
+      ODYSSEUS_REPORT: report,
+    } as Record<string, string>;
+    // This probe runs under an alias the spawn wrapper starts as it starts any
+    // child, so it holds the wrapper's BUN_OPTIONS. A test process holds none of
+    // its own; dropping it here makes every case prove what the wrapper gives.
+    delete env.BUN_OPTIONS;
+    const held = (cmd: string[], cwd: string, extra: Record<string, string> = {}) => {
+      const child = Bun.spawnSync(cmd, {
+        cwd: join(root, cwd),
+        env: { ...env, ...extra },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const line = `${child.stdout}${child.stderr}`
+        .split("\n")
+        .find((text) => text.startsWith("DOTENV_CHILD="));
+      return line
+        ? JSON.parse(line.slice("DOTENV_CHILD=".length))
+        : { exit: child.exitCode, output: `${child.stdout}${child.stderr}`.slice(-400) };
+    };
+    const reported = (output: string) => {
+      const line = output.split("\n").find((text) => text.startsWith("DOTENV_CHILD="));
+      return line ? JSON.parse(line.slice("DOTENV_CHILD=".length)) : { output: output.slice(-400) };
+    };
+    // A Bun a shell starts, with no preload: from Bun.spawnSync, node:child_process and Bun Shell.
+    const cp = await import("node:child_process");
+    const unguarded = 'exec "$0" ./dotenv-report.ts';
+    const viaNode = cp.spawnSync("/bin/sh", ["-c", unguarded, process.execPath], {
+      cwd: join(root, "cwd"),
+      env,
+      encoding: "utf8",
+    });
+    const viaShell = await Bun.$`${process.execPath} ./dotenv-report.ts`
+      .cwd(join(root, "cwd"))
+      .env(env)
+      .quiet()
+      .nothrow();
+    console.log(
+      `DOTENV_CHILDREN=${JSON.stringify({
+        guard: process.env.BRAIN_TEST_GUARD_DIR!,
+        children: {
+          "bun-eval": held([process.execPath, "-e", report], "cwd"),
+          "bun-test": held([process.execPath, "test", "./dotenv-child.test.ts"], "cwd"),
+          "shell-unguarded": held(["/bin/sh", "-c", unguarded, process.execPath], "cwd"),
+          "node-shell-unguarded": reported(`${viaNode.stdout}${viaNode.stderr}`),
+          "bun-shell-unguarded": reported(`${viaShell.stdout}${viaShell.stderr}`),
+          // This shell empties BUN_OPTIONS, so its Bun reads the .env, forged notes and all.
+          shell: held(
+            [
+              "/bin/sh",
+              "-c",
+              'BUN_OPTIONS= exec "$0" --preload "$1" -e "$2"',
+              process.execPath,
+              preload,
+              report,
+            ],
+            "cwd",
+          ),
+          "bun-run": held([process.execPath, "run", "nested"], "run"),
+          // This script empties BUN_OPTIONS, so its Bun reads the .env.
+          "bun-run-dotenv": held([process.execPath, "run", "nested-dotenv"], "run"),
+          "bun-run-unguarded": held([process.execPath, "run", "unguarded"], "run"),
+          // The same package script run by its bare name, which dispatches as bun run does, with and without a leading option.
+          "bun-script-unguarded": held([process.execPath, "unguarded"], "run"),
+          "bun-option-script-unguarded": held([process.execPath, "--smol", "unguarded"], "run"),
+          "env-file": held([process.execPath, `--env-file=${hostFile}`, "-e", report], "plain"),
+          "bun-options": held([process.execPath, "-e", report], "plain", {
+            BUN_OPTIONS: `--env-file=${hostFile}`,
+          }),
+        },
+      })}`,
+    );
   } else if (scenario === "hosts") {
     for (const input of [
       external,

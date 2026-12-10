@@ -176,4 +176,9 @@ export const CORE_COMMANDS: Record<string, CoreCommandEntry> = {
     summary: "Discover, inspect and run Apify Actors under the governance policy",
     load: async () => (await import("./apify.js")).apifyCommand,
   },
+  google: {
+    summary:
+      "Google Workspace: status, connect, disconnect, Gmail reads and reversible writes under the governance policy",
+    load: async () => (await import("./google.js")).googleCommand,
+  },
 };

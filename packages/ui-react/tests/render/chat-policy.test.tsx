@@ -101,6 +101,9 @@ beforeEach(() => {
     storage: null,
     request: async (url, init) => {
       const path = new URL(String(url), "http://fixture.invalid").pathname;
+      // A restricted chat's panel also reads its Gmail allowances (#4212), which
+      // google-standing.test.tsx covers: none here, and not review traffic.
+      if (path.endsWith("/google/allowances")) return Response.json({ allowances: [] });
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ path, body });
       if (path.endsWith("/safety/reviews/prepare") && holdPrepare) await holdPrepare;

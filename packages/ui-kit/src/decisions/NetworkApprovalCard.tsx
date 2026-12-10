@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -44,7 +45,10 @@ export interface NetworkApprovalCardProps {
   deadlineLabel?: string;
   /** Notice displayed when the card updated in place with new untrusted input. */
   updateNotice?: string;
-  /** Optional printed single-key hints (narrowest allow `a`, deny `d`). */
+  /**
+   * Optional printed single-key hints: `allow` on the narrowest allow the card
+   * draws (`networkAllowKeyChoice`), `deny` on Deny.
+   */
   shortcuts?: { allow: string; deny: string };
   /** Hide the per-card session scope button when the stack shows an aggregate "Allow all N sites" bar. */
   hideSessionButton?: boolean;
@@ -54,6 +58,26 @@ export interface NetworkApprovalCardProps {
   /** Unscoped legacy allow callback used when `scopes` is explicitly empty (`[]`). */
   onAllow?: () => void;
   onDeny?: () => void;
+}
+
+/**
+ * The allow choice a card's printed allow key names (#5579): the narrowest the
+ * card draws, once before this site before all sites, or the legacy Allow when
+ * the host advertised no scope; `null` when the card draws no allow, as when
+ * its only scope is all sites and the stack's "Allow all" bar holds that.
+ * A host that binds the allow key makes this same choice, so the key does what
+ * the card prints, whatever scopes the host offered.
+ */
+export function networkAllowKeyChoice(
+  p: Pick<NetworkApprovalCardProps, "scopes" | "managedReference" | "hideSessionButton">,
+): NetworkApprovalScopeChoice | "legacy" | null {
+  if (p.managedReference) return "once";
+  if (p.scopes !== undefined && p.scopes.length === 0) return "legacy";
+  const scopes = p.scopes ?? ["once", "origin", "session"];
+  if (scopes.includes("once")) return "once";
+  if (scopes.includes("origin")) return "origin";
+  if (scopes.includes("session") && !p.hideSessionButton) return "session";
+  return null;
 }
 
 /** Default one-line receipt text for terminal network approval states (#4967). */
@@ -123,6 +147,10 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
   const offersOnce = scopes.includes("once");
   const offersOrigin = !p.managedReference && scopes.includes("origin");
   const offersSession = !p.managedReference && !p.hideSessionButton && scopes.includes("session");
+  // The allow key is printed on the choice it makes, whichever that is (#5579).
+  const allowKey = networkAllowKeyChoice(p);
+  const keyOn = (choice: NetworkApprovalScopeChoice | "legacy") =>
+    p.shortcuts && allowKey === choice ? ` ${p.shortcuts.allow}` : "";
   const count = p.connectionCount ?? 1;
   const armed = state === "armed";
   const sending = state === "sending";
@@ -241,6 +269,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
       data-kit-network-approval-card=""
       data-network-state={state}
       aria-busy={sending || undefined}
+      onKeyDownCapture={guardApprovalActivation}
     >
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
@@ -280,7 +309,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
       <div style={actionsRow} data-kit-network-actions="">
         {offersOnce ? (
           <Button
-            label={sending ? "Sending…" : `Allow once${p.shortcuts ? ` ${p.shortcuts.allow}` : ""}`}
+            label={sending ? "Sending…" : `Allow once${keyOn("once")}`}
             ariaLabel={
               sending ? `Sending approval for ${p.originLabel}` : `Allow once for ${p.originLabel}`
             }
@@ -295,7 +324,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
           />
         ) : legacyUnscoped ? (
           <Button
-            label={sending ? "Sending…" : `Allow${p.shortcuts ? ` ${p.shortcuts.allow}` : ""}`}
+            label={sending ? "Sending…" : `Allow${keyOn("legacy")}`}
             ariaLabel={sending ? `Sending approval for ${p.originLabel}` : `Allow ${p.originLabel}`}
             tone="primary"
             size="md"
@@ -325,7 +354,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
         <div style={scopeRow} data-kit-network-scope-actions="">
           {offersOrigin ? (
             <Button
-              label={`Allow ${p.originLabel} for this chat`}
+              label={`Allow ${p.originLabel} for this chat${keyOn("origin")}`}
               ariaLabel={`Allow ${p.originLabel} for this chat`}
               tone="quiet"
               size="sm"
@@ -339,7 +368,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
           ) : null}
           {offersSession ? (
             <Button
-              label="Allow all sites for this chat"
+              label={`Allow all sites for this chat${keyOn("session")}`}
               ariaLabel="Allow all sites for this chat"
               tone="quiet"
               size="sm"

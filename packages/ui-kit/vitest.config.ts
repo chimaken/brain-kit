@@ -161,6 +161,7 @@ const storyProject = (name: string, theme: string) => ({
 // scenes. The strip's pixel baselines are taken in `rail-mixed` only, so one
 // image covers each case.
 const RAIL_THREE_LANE_SPECS = [
+  "tests/visual/google-targets.visual.tsx",
   "tests/visual/native-buttons.visual.tsx",
   "tests/visual/filter-row-targets.visual.tsx",
   "tests/visual/composer-targets.visual.tsx",
@@ -176,6 +177,8 @@ const RAIL_THREE_LANE_SPECS = [
   "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.app.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.settings.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.google.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.google-mail-approval.pointer.tsx",
   "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
   "../ui-react/tests/browser/composer-mic.pointer.tsx",
 ];
@@ -558,6 +561,7 @@ export default mergeConfig(
             exclude: [
               "tests/visual/native-buttons.visual.tsx",
               "tests/visual/filter-row-targets.visual.tsx",
+              "tests/visual/google-targets.visual.tsx",
               "tests/visual/composer-targets.visual.tsx",
               "tests/visual/rank-footer-touch.visual.tsx",
               "tests/visual/module-settings.visual.tsx",

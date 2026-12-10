@@ -92,6 +92,7 @@ export function testHost(): WsHost {
     }
     host = new WsHost({
       registry,
+      googleOwner: (principal) => principal.kind === "owner",
       catalog: createSessionCatalog(() => getDb()),
       maxConcurrentSessions: () => maxConcurrent,
       ...(toolPermissions ? { toolPermissions } : {}),

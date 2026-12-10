@@ -72,10 +72,11 @@ test("actual installed CLI request preserves eager core reads, deferred remainin
     "mcp__brain__brain_update",
   ]);
   // 24 before the six external compute bridge tools (#3108), the ten fixed Apify bridge tools (#3162), read_attachment (#3154)
-  // the four host GitHub tools, two reads (#3797) and two writes (#3798), request_image_markup (#3975), and immutable reference_read (#3613).
+  // the four host GitHub tools, two reads (#3797) and two writes (#3798), request_image_markup (#3975), immutable reference_read (#3613),
+  // and the six host Gmail tools (#4207).
   expect(
     capture.request.tools.filter((tool) => tool.name.startsWith("mcp__brain-ui__")),
-  ).toHaveLength(47);
+  ).toHaveLength(53);
   for (const name of [
     "inbox_list",
     "inbox_get",
@@ -108,6 +109,12 @@ test("actual installed CLI request preserves eager core reads, deferred remainin
     "brain_github_issue_create",
     "brain_github_issue_comment",
     "request_image_markup",
+    "brain_google_gmail_search",
+    "brain_google_gmail_read",
+    "brain_google_gmail_modify",
+    "brain_google_gmail_trash",
+    "brain_google_gmail_draft",
+    "brain_google_gmail_send",
   ]) {
     const tool = capture.request.tools.find((tool) => tool.name === `mcp__brain-ui__${name}`);
     expect(tool?.input_schema).toBeDefined();

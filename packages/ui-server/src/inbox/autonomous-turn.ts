@@ -32,6 +32,7 @@ import { acquireInboxRunLifetime } from "./lifetime.js";
 import {
   WorkerHostError,
   prepareNativeWorkerStartupView,
+  workerPrivateHomeRefusal,
   type WorkerStartupView,
 } from "@schlessera/brain-host-runtime/internal";
 import { requireWorkerHostRecorded } from "../agent/worker-host.js";
@@ -305,6 +306,30 @@ async function executeAutonomousTurn(
   let outcome: AutonomousTurnResult["outcome"] = "error";
   let terminal = false;
   let failureReason: string | undefined;
+  /**
+   * A launch the launcher refused because it would bind a named Google home
+   * (#5540) is this run's cause, recorded durably as an interactive turn's
+   * is: through the recorder's finish and one structured log line. The
+   * refusal names a setting and a home, never a path. It arrives as an error
+   * frame either way: Claude reports its worker's failed start in one, and a
+   * refusal pi throws is relayed as one below. The frame keeps only the
+   * message, which is recognized only when it is exactly a refusal the host's
+   * own names compose (`workerPrivateHomeRefusal`).
+   */
+  const homeRefused = (refusal: { subject: string; home: string }, message: string): void => {
+    if (failureReason !== undefined) return;
+    failureReason = message;
+    deps.log?.emit({
+      severityText: "ERROR",
+      body: `autonomous turn ${input.turnId} did not start: ${message}`,
+      attributes: {
+        reason: "worker_private_home",
+        turnId: input.turnId,
+        subject: refusal.subject,
+        home: refusal.home,
+      },
+    });
+  };
   const checkPrincipal = (): boolean => {
     if (closed || revoked) return false;
     if (usable()) return true;
@@ -323,6 +348,10 @@ async function executeAutonomousTurn(
     }
     if (frame.type === "text_delta" && !escalated && !controller.signal.aborted) {
       stateMd = clipUtf8(stateMd + frame.text, 4096);
+    }
+    if (frame.type === "error") {
+      const refusal = workerPrivateHomeRefusal(brainPath, frame.message);
+      if (refusal) homeRefused(refusal, frame.message);
     }
     if (frame.type === "tool_use_complete")
       tools.set(

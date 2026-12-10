@@ -1,4 +1,5 @@
 import type {
+  BillingMode,
   ChatImageAttachment,
   ClientEnvironment,
   DraftRef,
@@ -108,6 +109,21 @@ interface TurnHeld {
   referenceTurn: boolean;
   turnEgress?: TurnEgress;
   providerRelay?: ProviderRelay;
+  /**
+   * What the turn's host inference relay reported (#5550), which names its
+   * Google training recipient (#5127): the one origin it forwards to and the
+   * billing class of what it sends (#5573), null when that credential has no
+   * class, such as a login and a key together, and then it names none.
+   * `reported` is undefined until it reports and null once two reports
+   * disagreed, and then it names none either. `generation` changes whenever
+   * `reported` does, so a training admission stands only while it is
+   * unchanged; `listeners` hear each change.
+   */
+  relay?: {
+    reported: { origin: string; billing: BillingMode | null } | null | undefined;
+    generation: number;
+    readonly listeners: Set<() => void>;
+  };
   /** Index updates this turn's applications queued (#2835), flushed once its workers stop. */
   settleIndex?: () => Promise<void>;
   enteredBackend: boolean;
@@ -132,7 +148,13 @@ export interface TurnRun {
   readonly recorder: TurnRecorder | undefined;
   readonly workerIdentity: WorkerNoteFacts["identity"] | undefined;
   readonly origin: "voice" | "interactive";
-  /** The slot's profile and session as this turn started; the slot advances them after it. */
+  /**
+   * The profile this turn runs, resolved once as it started (#5550): the
+   * slot's pinned profile, or with none the backend's own first profile,
+   * named so the backend runs exactly that one. Undefined only when there is
+   * no pin and the roster could not be read. The slot advances its pin after
+   * the turn.
+   */
   readonly profileId: string | undefined;
   readonly resumeId: string | undefined;
   readonly startedAt: number;

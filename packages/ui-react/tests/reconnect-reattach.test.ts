@@ -448,7 +448,7 @@ describe("a reconnect while the turn in view runs", () => {
             root,
             "s1",
             (message) => root.connection.send(message),
-            "wax-1",
+            buffer(root).messages.at(-1)!.toolCalls[0]!,
             approved,
           ),
           `transcript ${approved ? "approval" : "denial"} without a known turn is refused`,
@@ -487,7 +487,13 @@ describe("a reconnect while the turn in view runs", () => {
         description: "Check the wax",
       });
       expect(
-        replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", true),
+        replyToToolApproval(
+          root,
+          "s1",
+          (message) => root.connection.send(message),
+          buffer(root).messages.at(-1)!.toolCalls[0]!,
+          true,
+        ),
         "reply succeeds after host re-announces",
       ).toBe(true);
       expect(replies()).toEqual([
@@ -558,7 +564,13 @@ describe("a reconnect while the turn in view runs", () => {
         `${mode} replay clears pre-reconnect approvalTurnId`,
       ).toBeUndefined();
       expect(
-        replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", true),
+        replyToToolApproval(
+          root,
+          "s1",
+          (message) => root.connection.send(message),
+          buffer(root).messages.at(-1)!.toolCalls[0]!,
+          true,
+        ),
         `${mode} replay refuses reply without a host-confirmed turn`,
       ).toBe(false);
       expect(
@@ -2565,7 +2577,7 @@ describe("an approval answered across a reconnect", () => {
       root,
       "s1",
       (message) => root.connection.send(message),
-      toolUseId,
+      card(root, toolUseId),
       approved,
     );
 

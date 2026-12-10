@@ -15,7 +15,9 @@
  * - every inbound frame goes through `parseServerMessage`. A frame that fails
  *   is DROPPED and reported, never thrown — the protocol is additive, so a
  *   client that hard-fails an unrecognised frame turns every additive server
- *   change into a breaking one.
+ *   change into a breaking one. One exception, when the consumer asks for
+ *   it: a `google` approval request whose input this client cannot read is
+ *   kept for its refusal (`onUnreadableGoogleApproval`, #5478).
  * - `server_hello` is captured, so `protocolRev` and the capability flags are
  *   readable instead of advisory. This is the first client to read it.
  * - the current turn's `turnId` is remembered and stamped onto outbound
@@ -40,8 +42,13 @@ import {
   PROTOCOL_REV,
   PROTOCOL_REV_CLIENT_ECHO,
 } from "../protocol.js";
-import type { ClientMessage, ConsumerServerMessage } from "../protocol.js";
+import type {
+  ClientMessage,
+  ConsumerServerMessage,
+  UnreadableGoogleApproval,
+} from "../protocol.js";
 import { parseServerMessage } from "../schemas.js";
+import { parseUnreadableGoogleApproval } from "../schemas-definitions.js";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -127,6 +134,17 @@ export interface BrainUiClientOptions {
    * routes this wherever its reports go.
    */
   onProtocolError?: (error: ProtocolError) => void;
+  /**
+   * Called for a `google` approval request this client cannot read (#5478):
+   * its `input` parses as neither the read nor the mail schema, so
+   * `parseServerMessage` refuses the frame. With this set, the client keeps
+   * only {@link UnreadableGoogleApproval}'s fields, remembers the request's
+   * turn for the reply as it does for any request, and calls this instead of
+   * dropping the frame and reporting it. Without it, the frame is dropped and
+   * reported as before. The host refuses any approval of such a request; its
+   * one answer is a `tool_denial`.
+   */
+  onUnreadableGoogleApproval?: (approval: UnreadableGoogleApproval) => void;
   /** Called for every socket close, before the disconnected status is reported. */
   onClose?: (close: WebSocketClose) => void;
   /** Called once per connection, when the server's hello arrives. */
@@ -215,7 +233,9 @@ const ASK_ANSWERS: ReadonlySet<string> = new Set([
  * an ask receipt that is `pending` or `refused` leaves the request waiting
  * (#5436).
  */
-function closedRequest(frame: ConsumerServerMessage): { id: string; turnId?: string } | null {
+function closedRequest(
+  frame: ConsumerServerMessage | UnreadableGoogleApproval,
+): { id: string; turnId?: string } | null {
   if (frame.type === "tool_resolution") {
     return frame.outcome === "unknown" ? null : { id: frame.toolUseId, turnId: frame.turnId };
   }
@@ -393,15 +413,24 @@ export class BrainUiClient {
   private receive(raw: unknown): void {
     const parsed = parseServerMessage(raw as string);
     if (!parsed.ok) {
-      this.options.onProtocolError?.({ reason: "parse_error", detail: parsed.error });
+      // A Google approval this client cannot read is kept for its refusal,
+      // when the consumer takes it (#5478). Any other refused frame drops.
+      const onUnreadable = this.options.onUnreadableGoogleApproval;
+      const kept = onUnreadable ? parseUnreadableGoogleApproval(raw as string) : null;
+      if (!onUnreadable || !kept) {
+        this.options.onProtocolError?.({ reason: "parse_error", detail: parsed.error });
+        return;
+      }
+      this.arrived(kept);
+      onUnreadable(kept);
       return;
     }
     const frame = parsed.message;
-    // Any valid frame proves the path is open; the idle clock restarts.
-    this.lastInboundAt = Date.now();
-    this.scheduleIdleCheck();
 
     if (frame.type === "pong") {
+      // Any valid frame proves the path is open; the idle clock restarts.
+      this.lastInboundAt = Date.now();
+      this.scheduleIdleCheck();
       // Liveness is this client's own business, never the consumer's.
       if (this.probe && this.probe.id === frame.probeId) {
         clearTimeout(this.probe.timer);
@@ -415,12 +444,7 @@ export class BrainUiClient {
       return;
     }
 
-    if (this.hello === "pending") {
-      this.reconnectAttempt = 0;
-      this.hello = frame.type === "server_hello" ? "received" : "absent";
-      if (this.connectTimer) clearTimeout(this.connectTimer);
-      this.connectTimer = null;
-    }
+    this.arrived(frame);
 
     if (frame.type === "server_hello") {
       this.protocolRev = frame.protocolRev;
@@ -431,34 +455,6 @@ export class BrainUiClient {
         capabilities: this.capabilities,
         ...(frame.principalKey ? { principalKey: frame.principalKey } : {}),
       });
-    }
-
-    // A request the host closed takes no reply, so its entry stops counting.
-    // Only its own turn's close counts: a frame naming another turn says
-    // nothing about this one (#5436).
-    const closed = closedRequest(frame);
-    if (
-      closed &&
-      (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)
-    ) {
-      this.turnByRequest.delete(closed.id);
-    }
-
-    // Remember which turn raised this request, so its reply echoes THAT turn.
-    const requestKey = REQUEST_KEYS[frame.type];
-    const turnId = (frame as { turnId?: string }).turnId;
-    if (requestKey && typeof turnId === "string" && turnId) {
-      const id = (frame as unknown as Record<string, unknown>)[requestKey];
-      if (typeof id === "string" && id) {
-        if (this.turnByRequest.has(id)) {
-          // Announced again: still open, so it becomes the newest entry.
-          this.turnByRequest.delete(id);
-        } else if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
-          const oldest = this.turnByRequest.keys().next().value;
-          if (oldest !== undefined) this.turnByRequest.delete(oldest);
-        }
-        this.turnByRequest.set(id, turnId);
-      }
     }
 
     const handlers = this.options.handlers;
@@ -504,6 +500,52 @@ export class BrainUiClient {
     // answer's receipt says whether it is (#5436): see closedRequest.
     if (settles && !this.awaitsReceipt(msg)) this.turnByRequest.delete(settles);
     return true;
+  }
+
+  /**
+   * What every frame handed to the consumer does first: it proves the path is
+   * open, settles the handshake, a closed request stops counting, and a request
+   * remembers its own turn.
+   */
+  private arrived(frame: ConsumerServerMessage | UnreadableGoogleApproval): void {
+    // Any valid frame proves the path is open; the idle clock restarts.
+    this.lastInboundAt = Date.now();
+    this.scheduleIdleCheck();
+
+    if (this.hello === "pending") {
+      this.reconnectAttempt = 0;
+      this.hello = frame.type === "server_hello" ? "received" : "absent";
+      if (this.connectTimer) clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+
+    // A request the host closed takes no reply, so its entry stops counting.
+    // Only its own turn's close counts: a frame naming another turn says
+    // nothing about this one (#5436).
+    const closed = closedRequest(frame);
+    if (
+      closed &&
+      (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)
+    ) {
+      this.turnByRequest.delete(closed.id);
+    }
+
+    // Remember which turn raised this request, so its reply echoes THAT turn.
+    const requestKey = REQUEST_KEYS[frame.type];
+    const turnId = (frame as { turnId?: string }).turnId;
+    if (requestKey && typeof turnId === "string" && turnId) {
+      const id = (frame as unknown as Record<string, unknown>)[requestKey];
+      if (typeof id === "string" && id) {
+        if (this.turnByRequest.has(id)) {
+          // Announced again: still open, so it becomes the newest entry.
+          this.turnByRequest.delete(id);
+        } else if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
+          const oldest = this.turnByRequest.keys().next().value;
+          if (oldest !== undefined) this.turnByRequest.delete(oldest);
+        }
+        this.turnByRequest.set(id, turnId);
+      }
+    }
   }
 
   /**

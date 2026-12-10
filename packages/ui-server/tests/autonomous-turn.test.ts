@@ -40,6 +40,10 @@ import { handleChatMessage } from "../src/ws/run-session.js";
 import { testAuthorization } from "./helpers/principal.js";
 import * as nativeStartup from "../../host-runtime/src/server/worker-startup-view.js";
 import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
+import {
+  registerWorkerPrivateHomes,
+  WorkerPrivateHomeError,
+} from "@schlessera/brain-host-runtime/internal";
 
 const { createFixtureHostBoundary } = installNativeHostFixtures();
 
@@ -1418,4 +1422,130 @@ test("an autonomous turn's index outcome commits before the transaction that wri
   } finally {
     f.db.close();
   }
+});
+
+/**
+ * #5540 F4: the launcher refuses a worker launch that would bind a Google
+ * home. An autonomous run so refused records that cause durably, as an
+ * interactive turn does: on its run record through the recorder's finish, and
+ * in one structured log line naming the setting and the home, never a path.
+ * pi throws the refusal out of its turn; Claude reports it in an error frame,
+ * whose message alone is matched against what the host's own names compose.
+ */
+describe("an autonomous run the launcher refused for a Google home", () => {
+  const CONFIGURED = "the Google home BRAIN_UI_GOOGLE_HOME names";
+  function refusedSetup(
+    report: (request: StartTurnRequest, refusal: WorkerPrivateHomeError) => Promise<void>,
+  ) {
+    let refusal!: WorkerPrivateHomeError;
+    const f = setup(async (request) => report(request, refusal));
+    const home = join(f.brainPath, "..", "google-home");
+    mkdirSync(home, { mode: 0o700 });
+    const dispose = registerWorkerPrivateHomes(f.brainPath, {
+      homes: [{ path: home, name: CONFIGURED }],
+      settings: [{ setting: "BRAIN_UI_EXEC_WRAPPER", path: join(home, "token.enc") }],
+    });
+    refusal = new WorkerPrivateHomeError("BRAIN_UI_EXEC_WRAPPER", CONFIGURED, true);
+    const logs: { severityText?: string; body?: unknown; attributes?: Record<string, unknown> }[] =
+      [];
+    return {
+      f,
+      home,
+      dispose,
+      refusal,
+      logs,
+      log: {
+        emit: (record: (typeof logs)[number]) => {
+          logs.push(record);
+        },
+      },
+    };
+  }
+  const recorded = (db: Database) =>
+    db
+      .query(
+        "SELECT outcome, outcome_reason AS reason FROM activity_spans WHERE parent_span_id IS NULL",
+      )
+      .get();
+
+  for (const [via, report] of [
+    [
+      "thrown out of the backend's turn (pi)",
+      async (_request: StartTurnRequest, refusal: WorkerPrivateHomeError) => {
+        throw refusal;
+      },
+    ],
+    [
+      "reported in an error frame (Claude)",
+      async (request: StartTurnRequest, refusal: WorkerPrivateHomeError) => {
+        request.bridge.emit({ type: "error", code: "CLAUDE_ERROR", message: refusal.message });
+      },
+    ],
+  ] as const)
+    test(`a refusal ${via} is the run's recorded cause and one structured log line, naming the setting and the home`, async () => {
+      const { f, home, dispose, refusal, logs, log } = refusedSetup(report);
+      try {
+        const settled = await runAutonomousTurn(
+          { ...f, log: log as never, checkpoint() {} },
+          f.input,
+        ).then(
+          (result) => result.outcome,
+          () => "rejected",
+        );
+        expect(["error", "rejected"], `AUTONOMOUS_HOME_REFUSAL_FAILS_THE_RUN: ${via}`).toContain(
+          settled,
+        );
+        // Before #5540 F4, the run ended in error with no reason: the recorder ignores error frames.
+        expect(recorded(f.db), `AUTONOMOUS_HOME_REFUSAL_RECORDED_ON_THE_RUN: ${via}`).toEqual({
+          outcome: "error",
+          reason: refusal.message,
+        });
+        const lines = logs.filter((line) => line.attributes?.reason === "worker_private_home");
+        expect(
+          lines.map((line) => line.attributes),
+          `AUTONOMOUS_HOME_REFUSAL_LOGGED_ONCE: ${via}`,
+        ).toEqual([
+          {
+            reason: "worker_private_home",
+            turnId: "run",
+            subject: "BRAIN_UI_EXEC_WRAPPER",
+            home: CONFIGURED,
+          },
+        ]);
+        expect(
+          JSON.stringify(logs),
+          `AUTONOMOUS_HOME_REFUSAL_LOG_NEVER_NAMES_A_PATH: ${via}`,
+        ).not.toContain(home);
+      } finally {
+        dispose();
+        f.db.close();
+      }
+    });
+
+  test("an error frame that is not exactly a refusal the host composes is never recorded as the run's cause", async () => {
+    const { f, dispose, refusal, logs, log } = refusedSetup(async (request, composed) => {
+      request.bridge.emit({
+        type: "error",
+        code: "CLAUDE_ERROR",
+        message: `${composed.message} Odysseus adds a line.`,
+      });
+    });
+    try {
+      await runAutonomousTurn({ ...f, log: log as never, checkpoint() {} }, f.input).catch(
+        () => {},
+      );
+      expect(recorded(f.db), "UNRECOGNIZED_ERROR_FRAME_NOT_RECORDED").toEqual({
+        outcome: "error",
+        reason: null,
+      });
+      expect(
+        logs.filter((line) => line.attributes?.reason === "worker_private_home"),
+        "UNRECOGNIZED_ERROR_FRAME_NOT_LOGGED",
+      ).toEqual([]);
+      expect(refusal.message.length).toBeGreaterThan(0);
+    } finally {
+      dispose();
+      f.db.close();
+    }
+  });
 });

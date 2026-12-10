@@ -68,7 +68,7 @@ import {
   takeAdmissionWalk,
   walkUnqualifiedLaunch,
 } from "./worker-private-state.js";
-import { HOST_GIT_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/internal";
+import { HOST_GIT_CREDENTIAL_ENV, isHostOnlyEnv } from "@schlessera/brain-ui-sdk/internal";
 import {
   runWorkerStepsAsync,
   runWorkerStepsSync,
@@ -130,6 +130,8 @@ export interface MaintenanceCommand {
   readPaths?: readonly string[];
   /** More private host directories or regular files to mask, such as the server's database directory. */
   maskPaths?: readonly string[];
+  /** Exact private paths needed when running as the server, even when the separate identity cannot reach them. */
+  serverMaskPaths?: readonly string[];
   /** Existing host files the command may append to, such as a span sink. */
   writeFiles?: readonly string[];
   /** Host-selected storage only: writable object/ref directories of a private sync mirror. */
@@ -248,12 +250,22 @@ export async function prepareMaintenanceWorker(
   preparedMaintenanceCommands.set(input, launch);
 }
 
+/** Identity used by the asynchronous launcher; synchronous maintenance always uses the server. */
+function maintenanceIdentity(input: MaintenanceCommand): "server" | "separate" {
+  return workerIdentityHelper() && !input.credentials && !input.transport ? "separate" : "server";
+}
+
 /** The launch for one maintenance command: the worker sees the Bun that runs this server, and nothing else of its runtime. */
-export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
+export function maintenanceLaunch(
+  input: MaintenanceCommand,
+  identity: "server" | "separate" = maintenanceIdentity(input),
+): WorkerLaunch {
   const bun = realpathSync(process.execPath);
   const env: Record<string, string> = {};
   // A credential-free command gets plain settings only, whatever its caller passed.
   for (const [key, value] of Object.entries(input.env)) {
+    // Host-only secrets and every BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name never, transports included (#4206).
+    if (isHostOnlyEnv(key)) continue;
     if (!input.transport && HOST_GIT_CREDENTIAL_ENV.includes(key)) continue;
     if (
       value !== undefined &&
@@ -298,6 +310,9 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
     env.BRAIN_AGENT_RUNNER_UNAVAILABLE = "1";
   }
   const home = input.credentials && input.home ? realpathSync(input.home) : undefined;
+  // Credentials do not determine identity: synchronous maintenance always
+  // runs as the server. Transports use an explicit view without the host root.
+  const serverMaskPaths = identity === "server" ? (input.serverMaskPaths ?? []) : [];
   return {
     brainPath: input.brainPath,
     ...(input.startupView ? { startupView: input.startupView } : {}),
@@ -328,11 +343,15 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
             ...(input.githubRelay ? { githubRelay: input.githubRelay } : {}),
             ...(home ? { home: { path: home } } : {}),
             readPaths: [process.execPath, ...(input.readPaths ?? [])],
-            ...(input.maskPaths ? { maskPaths: input.maskPaths } : {}),
+            ...(input.maskPaths || serverMaskPaths.length
+              ? { maskPaths: [...new Set([...(input.maskPaths ?? []), ...serverMaskPaths])] }
+              : {}),
+            ...(serverMaskPaths.length ? { exactMaskPaths: serverMaskPaths } : {}),
             ...(input.writeFiles ? { writeFiles: input.writeFiles } : {}),
             ...(input.writeDirectories ? { writeDirectories: input.writeDirectories } : {}),
             ...(input.output ? { output: input.output } : {}),
             ...(input.git ? { git: input.git } : {}),
+            ...(identity === "separate" ? { separateIdentity: true } : {}),
           },
         }),
   };
@@ -410,15 +429,16 @@ function* launchMaintenanceWorkerSteps(input: MaintenanceCommand): WorkerSteps<M
     startupView =
       input.startupView ??
       (input.transport ? undefined : createWorkerStartupView(realpathSync(input.brainPath)));
+    const identity = maintenanceIdentity(input);
     const launch = {
-      ...maintenanceLaunch({ ...input, startupView, tempLimits: limits }),
+      ...maintenanceLaunch({ ...input, startupView, tempLimits: limits }, identity),
       maintenanceReservation: reservation,
     };
     const prepared = preparedMaintenanceCommands.get(input);
     preparedMaintenanceCommands.delete(input);
     maintenanceGitWriters.delete(input);
     if (prepared) transferNativeMaintenanceMasks(prepared, launch);
-    if (workerIdentityHelper() && !input.credentials && !input.transport) {
+    if (identity === "separate") {
       // launchAgentWorker consumes one execution reference. The maintenance
       // owner keeps its stage and immutable checkpoint across later commands.
       executionView = retainWorkerStartupView(startupView!);
@@ -852,7 +872,7 @@ function* runMaintenanceWorkerSteps(
       input.startupView ??
       (input.transport ? undefined : createWorkerStartupView(realpathSync(input.brainPath)));
     const launch = {
-      ...maintenanceLaunch({ ...input, startupView, tempLimits: limits }),
+      ...maintenanceLaunch({ ...input, startupView, tempLimits: limits }, "server"),
       maintenanceReservation: reservation,
     };
     // Synchronous callers cannot prepare an unreadable protected stage.

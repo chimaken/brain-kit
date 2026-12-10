@@ -879,6 +879,43 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
     default: null,
     required: false,
   },
+  // Google (#4206): the host's own Google home and the key its token file is sealed with.
+  {
+    name: "BRAIN_UI_GOOGLE_HOME",
+    description:
+      "Absolute path of the Google home the host's Google tools use: it holds token.enc, the connected account's refresh token, OAuth client and identity, encrypted with BRAIN_UI_GOOGLE_TOKEN_KEY. " +
+      "`brain google connect` writes it from the host's shell, run with the same BRAIN_UI_GOOGLE_TOKEN_KEY as the server; connect never creates the home. " +
+      "It must exist before the server starts, as a directory with mode 0700 owned by the user the server runs as, neither inside nor holding the brain, the database directory, a host path workers see " +
+      "(the server's HOME, the Bun runtime, the system directories and the /etc files workers bind, /proc, /dev) or a temp area (/tmp, /var/tmp, /dev/shm, TMPDIR). " +
+      "It is checked at first use and on every later use, never at boot: a home that fails a check makes Google reads answer unavailable with the reason, and the server boots and serves chats as usual. " +
+      "Every worker's view covers it as it resolved at boot, a cron job's included (the cron runner reads it from the emitted environment for that alone), but only where a mask is safe for every launcher to lay: " +
+      "an existing directory neither inside nor holding the brain, holding none of the other areas, inside no host path workers see except the server's HOME, and below none of /tmp, /proc and /dev, so a misplaced setting never stops a worker from starting. " +
+      "A home strictly inside the server's HOME (but not inside what the SSH sync transport binds, which no mask reaches), the database directory or another temp area is still covered while its check refuses it; " +
+      "with a separate worker identity (BRAIN_UI_WORKER_IDENTITY_HELPER), a home behind a directory that identity cannot search gets no mask, because no worker can reach it. " +
+      "A home created, replaced or moved after the server started is refused until a restart. " +
+      "The standalone `brain google` default home under the server's HOME (~/.local/share/brain/google) is covered by the same rules, where it exists at boot. Never passed to any subprocess or worker.",
+    default: "(unset — Google reads answer unavailable)",
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_GOOGLE_TOKEN_KEY",
+    description:
+      "The secret the token file in BRAIN_UI_GOOGLE_HOME is encrypted with (scrypt, then AES-256-GCM), used verbatim; at least 32 characters. Generate one with `openssl rand -base64 32`, " +
+      "and keep it: a token file sealed with another key does not open, and the account must be connected again. " +
+      "Read once at boot and handed only to the host's Google credential; never passed to any subprocess, worker, prompt, log or response. " +
+      "Unset or shorter than 32 characters, while BRAIN_UI_GOOGLE_HOME is set, Google reads answer unavailable with the reason and the server boots as usual.",
+    default: "(unset — Google reads answer unavailable)",
+    required: false,
+  },
+  {
+    name: "BRAIN_GOOGLE_LEDGER",
+    description:
+      "Absolute path of the shared Google ledger, private to the host user and outside every brain. " +
+      "Read once at boot and kept host-only. It retains remembered Google approvals and the Gmail send digests: a sent or pending digest refuses to send the same input again, so deleting or restoring it changes which sends refuse. Standalone approval management (`brain google approvals` / `revoke`) " +
+      "requires this same absolute path explicitly. The file is private (0600) in a host-owned directory that is not group- or other-writable. An in-memory database requires an explicit absolute BRAIN_GOOGLE_LEDGER, otherwise remembered approvals are unavailable. Never passed to a worker.",
+    default: "DB_PATH.google-ledger.sqlite; unset with an in-memory database",
+    required: false,
+  },
   // voice
   {
     name: "DEEPGRAM_API_KEY",
@@ -1192,6 +1229,8 @@ export interface CronConfig {
     writes: Map<string, Set<ModuleGitHubWrite>>;
     invalid: string[];
   };
+  /** BRAIN_UI_GOOGLE_HOME (#4206): covered in every job's worker view, as in the server's; never forwarded to a job. */
+  googleHome?: string;
 }
 
 function scheduleInferenceOrigins(raw: string | undefined): string[] | null {
@@ -1701,6 +1740,7 @@ export function resolveCronConfig(
       token: moduleGitHubTokenSource(env),
       ...parseModuleGitHubWrites(env.BRAIN_UI_MODULE_GITHUB_WRITES),
     },
+    ...(env.BRAIN_UI_GOOGLE_HOME?.trim() ? { googleHome: env.BRAIN_UI_GOOGLE_HOME.trim() } : {}),
   };
 }
 
@@ -1798,6 +1838,33 @@ export function githubToolsTokenSource(
 ): () => string | undefined {
   const token = env.BRAIN_UI_GITHUB_TOOLS_TOKEN?.trim() || undefined;
   return () => token;
+}
+
+/**
+ * The host's Google configuration (#4206), read once at the edge. The token
+ * key stays in a closure, as the GitHub tools' token does, so it is in no
+ * configuration object a caller can print; the home and ledger are paths.
+ * Blank values are unset. Nothing here checks the home or the key: that
+ * happens at first use, and a failure there never fails the boot.
+ */
+export interface GoogleHostEnv {
+  /** BRAIN_UI_GOOGLE_HOME, trimmed. */
+  home: string | undefined;
+  /** BRAIN_GOOGLE_LEDGER, trimmed, or beside the UI database. */
+  ledgerPath: string | undefined;
+  /** BRAIN_UI_GOOGLE_TOKEN_KEY, verbatim. */
+  tokenKey: () => string | undefined;
+}
+
+export function googleHostEnv(dbPath: string, env: NodeJS.ProcessEnv = process.env): GoogleHostEnv {
+  const key = env.BRAIN_UI_GOOGLE_TOKEN_KEY || undefined;
+  return {
+    home: env.BRAIN_UI_GOOGLE_HOME?.trim() || undefined,
+    ledgerPath:
+      env.BRAIN_GOOGLE_LEDGER?.trim() ||
+      (dbPath && dbPath !== ":memory:" ? resolve(`${dbPath}.google-ledger.sqlite`) : undefined),
+    tokenKey: () => key,
+  };
 }
 
 /**

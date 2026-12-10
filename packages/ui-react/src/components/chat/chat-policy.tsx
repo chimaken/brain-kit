@@ -1,3 +1,4 @@
+import { GoogleAllowancesPanel } from "./google-allowances.js";
 import type {
   SafetyFuturePrepared,
   SafetyHistoryProjection,
@@ -57,6 +58,7 @@ const SOURCES: Record<SafetyEvidence["occurrence"]["source"], string> = {
   compute_output: "Compute output",
   apify_result: "Apify result",
   github_result: "GitHub result",
+  google_result: "Gmail content",
   egress_connection: "Network input",
   legacy_unknown: "Input with an unknown source",
 };
@@ -389,6 +391,16 @@ function useChatPolicyFacts() {
   return { facts, entries, projection, state, allowed, auth, scope };
 }
 
+/**
+ * The open chat is restricted (#5208): the host's own taint predicate
+ * (`sessionTaint`), read from the last projection this client holds, which
+ * a refresh or a disconnect keeps. A card shown in it carries the banner.
+ * With no projection at all, nothing is claimed.
+ */
+export function useActiveChatTainted(): boolean {
+  return useChatPolicyFacts().facts.restricted;
+}
+
 const byObserved = (a: SafetyEvidence, b: SafetyEvidence) =>
   a.occurrence.observedAt - b.occurrence.observedAt ||
   (BigInt(a.occurrence.sequence) < BigInt(b.occurrence.sequence) ? -1 : 1);
@@ -410,6 +422,7 @@ const EMPTY_OUTCOMES: Readonly<Record<string, SafetyReviewProgress>> = {};
 export function ChatPolicyControl(p: ChatPolicyControlProps) {
   const root = useBrainUiRoot();
   const { facts, entries, projection, state, allowed, auth, scope } = useChatPolicyFacts();
+  const sessionId = useChatStore((s) => s.activeSessionId);
   // Review results outlive their rows: closing the panel or a live verdict
   // unmounts a row while its review is still in flight. Keying by scope ensures
   // a settling reviewer from a previous chat never overwrites the active chat's
@@ -655,14 +668,18 @@ export function ChatPolicyControl(p: ChatPolicyControlProps) {
         }
         effects={
           facts.restricted ? (
-            <ul
-              className="m-0 list-disc space-y-1 py-0 pl-7 pr-2 text-xs text-foreground"
-              data-policy-effects=""
-            >
-              {CHAT_RESTRICTION_EFFECTS.map((effect) => (
-                <li key={effect}>{effect}</li>
-              ))}
-            </ul>
+            <>
+              <ul
+                className="m-0 list-disc space-y-1 py-0 pl-7 pr-2 text-xs text-foreground"
+                data-policy-effects=""
+              >
+                {CHAT_RESTRICTION_EFFECTS.map((effect) => (
+                  <li key={effect}>{effect}</li>
+                ))}
+              </ul>
+              {/* What the owner still allowed while restricted: the chat's Gmail allowances (#4212), remounted per chat, owner and restricted interval. */}
+              {sessionId && <GoogleAllowancesPanel key={scope} sessionId={sessionId} />}
+            </>
           ) : undefined
         }
         review={

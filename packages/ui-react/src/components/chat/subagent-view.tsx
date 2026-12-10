@@ -19,6 +19,7 @@ import { formatDuration } from "../../lib/duration.js";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
 import { GENERIC_RENDERER } from "./renderers/index.js";
+import type { ApprovalHandler } from "./google-read-approval.js";
 import { SpanPayload, SpanStatusDot, spanToolLabel } from "../activity/span-bits.js";
 
 /**
@@ -41,7 +42,7 @@ export function SubagentView({
 }: {
   spanId: string;
   backRef?: Ref<HTMLButtonElement>;
-  onApproval?: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval?: ApprovalHandler;
 }) {
   const popSubagentView = useUIStore((s) => s.popSubagentView);
   const pushSubagentView = useUIStore((s) => s.pushSubagentView);
@@ -76,7 +77,10 @@ export function SubagentView({
   const duration =
     span.endedAt !== undefined ? formatDuration(span.endedAt - span.startedAt) : null;
   const hasTranscript = events.some((e) => e.eventType.startsWith("transcript_"));
-  const approvalsHere = pendingApprovals.filter((t) => children.some((c) => c.spanId === t.id));
+  // Host-raised cards retain their own answer id and name the causing step separately.
+  const approvalsHere = pendingApprovals.filter((t) =>
+    children.some((c) => c.spanId === t.id || c.spanId === t.approvalSourceToolUseId),
+  );
 
   return (
     <div className="flex h-full flex-col">

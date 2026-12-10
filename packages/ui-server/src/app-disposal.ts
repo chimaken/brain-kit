@@ -56,9 +56,13 @@ const APP_DISPOSAL_ORDER = [
   "host-execution",
   "unqualified-log",
   // Consumers have drained; the shared write connection closes before its reader.
+  "google-tools",
+  "google-startup",
   "writer",
   "db",
   "owner-continuity",
+  // The Google masks (#4206) close once no worker can still see under them.
+  "google-masks",
   "grace",
 ] as const;
 

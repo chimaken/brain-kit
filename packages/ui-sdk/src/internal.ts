@@ -20,6 +20,8 @@ export { archivesDocument, bashCommand } from "./server/confirm-patterns.js";
 export {
   SUBPROCESS_ENV,
   HOST_ONLY_SECRET_ENV,
+  HOST_ONLY_ENV_PREFIXES,
+  isHostOnlyEnv,
   HOST_GIT_CREDENTIAL_ENV,
   WORKER_PROVIDER_CREDENTIAL_ENV,
 } from "./server/subprocess-env.js";
@@ -71,6 +73,7 @@ export { DIRECTORY, at as noFollowAt, noFollowParent } from "./server/no-follow-
 export { rewriteInstalledRtk } from "./server/rtk.js";
 export { rewriteLinkDestinations } from "./markdown-links.js";
 export { safetySnapshotRefusal } from "./server/admission-safety.js";
+export { decodeCharacterReferences } from "./server/character-references.js";
 export {
   at,
   directoryPath,

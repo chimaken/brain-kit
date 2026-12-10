@@ -13,13 +13,13 @@ import {
   ConversationTaskContext,
   conversationEndLabel,
 } from "../voice/conversation-outputs.js";
-import { replyToToolApproval } from "../../lib/tool-approval.js";
+import { replyToToolApproval, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import type { AskUserFormAnswers } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { TranscriptReadingScope } from "@schlessera/brain-ui-kit/internal";
 import { Button, ConversationEndDivider } from "@schlessera/brain-ui-kit";
-import { useChatStore, activeChat, restorationOf } from "../../stores/chat-store.js";
+import { useChatStore, activeChat, restorationOf, type ToolCall } from "../../stores/chat-store.js";
 import type { AskUserAnnotation } from "@schlessera/brain-ui-sdk/protocol";
 import type { AnswerPayload } from "../../lib/answer-delivery/types.js";
 import { useActivityStore, spanForTool } from "../../stores/activity-store.js";
@@ -39,6 +39,7 @@ import {
 import { ChatApprovalStack } from "./approval-stack.js";
 import { NetworkApprovalReceipts } from "./network-receipts.js";
 import { NetworkGrantsBar } from "./network-grants-bar.js";
+import { GoogleReadAnsweredOrphans, GoogleReadGrantsPanel } from "./google-read-answered.js";
 import { useWorkRestore } from "../../hooks/use-local-work.js";
 import { messageFingerprint } from "../../lib/local-work.js";
 
@@ -644,8 +645,8 @@ export function ChatPage() {
   };
 
   const handleToolApproval = useCallback(
-    (toolUseId: string, approved: boolean, always?: boolean) => {
-      return replyToToolApproval(root, sessionId, send, toolUseId, approved, always);
+    (drawn: ToolCall, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => {
+      return replyToToolApproval(root, sessionId, send, drawn, approved, always, google);
     },
     [send, sessionId, root],
   );
@@ -1111,6 +1112,7 @@ export function ChatPage() {
                         </p>
                       )}
                       <NetworkGrantsBar />
+                      <GoogleReadGrantsPanel />
                       {dialoguePage?.coverage === "legacy" && (
                         <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>
                       )}
@@ -1290,6 +1292,7 @@ export function ChatPage() {
                       </TranscriptReadingScope>
                       <ConversationPermissionOutcomes sessionId={sessionId} />
                       <NetworkApprovalReceipts />
+                      <GoogleReadAnsweredOrphans />
                       {unlinked && <MarkAsSeen onMark={markSeen} />}
                       {/* Live frames drawn before the history arrived (#1328). */}
                       {restoring && <RestorationState onNewChat={clearMessages} />}

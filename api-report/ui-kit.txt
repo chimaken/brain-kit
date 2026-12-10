@@ -142,6 +142,9 @@ export "." (./src/index.ts)
   type FormNode
   type FormNodeBase
   type FormOption
+  GOOGLE_SEND_RECIPIENT_REFUSAL
+  GOOGLE_SETTINGS_CLASS_MODES
+  GOOGLE_UNDO_WORDS
   type GhostRole
   type GhostSpec
   GitHubComment
@@ -178,6 +181,104 @@ export "." (./src/index.ts)
   type GitHubThreadProps
   GitHubWriteNotice
   type GitHubWriteNoticeProps
+  type GmailAttachment
+  type GmailBodyDetail
+  type GmailContentMessage
+  type GmailContentThread
+  type GmailDate
+  type GmailDetailState
+  type GmailFlags
+  type GmailLabel
+  GmailLabels
+  type GmailLabelsProps
+  GmailMessage
+  type GmailMessageProps
+  GmailResultList
+  type GmailResultListProps
+  type GmailSizeBucket
+  type GmailStructuredMessage
+  type GmailStructuredThread
+  GmailThread
+  type GmailThreadProps
+  type GoogleAccountView
+  GoogleAllowanceList
+  type GoogleAllowanceListProps
+  GoogleApprovalList
+  type GoogleApprovalListProps
+  type GoogleCallUndo
+  type GoogleDisconnectAnswer
+  type GoogleDisconnectChoice
+  GoogleDisconnectFlow
+  type GoogleDisconnectFlowProps
+  type GoogleDisconnectPreview
+  type GoogleEffect
+  type GoogleEffectClassView
+  type GoogleEndpointView
+  type GoogleHostTime
+  type GoogleJournalCall
+  GoogleJournalCalls
+  type GoogleJournalCallsProps
+  GoogleMailApprovalCard
+  type GoogleMailApprovalCardProps
+  type GoogleMailDraftSaveProps
+  type GoogleMailMessage
+  type GoogleMailModifyProps
+  type GoogleMailSendMessage
+  type GoogleMailSendProps
+  type GoogleMailTarget
+  type GoogleMailThread
+  type GoogleMailTrashProps
+  type GoogleMailbox
+  type GoogleMarkedChatView
+  type GoogleNoteBodyAnswer
+  GoogleNoteBodyCard
+  type GoogleNoteBodyCardProps
+  type GoogleOperationOverrideView
+  GooglePolicyControls
+  type GooglePolicyControlsProps
+  type GooglePolicyEdit
+  type GooglePolicyField
+  type GooglePolicyModeView
+  type GooglePolicyModesView
+  type GooglePolicyView
+  type GoogleQuotedOriginal
+  type GoogleReadAnswer
+  type GoogleReadAnsweredBy
+  type GoogleReadAnsweredEntry
+  GoogleReadAnsweredLine
+  type GoogleReadAnsweredLineProps
+  GoogleReadApprovalCard
+  type GoogleReadApprovalCardProps
+  type GoogleReadClosure
+  type GoogleReadGrant
+  GoogleReadGrantList
+  type GoogleReadGrantListProps
+  type GoogleReadGrantState
+  type GoogleReadItem
+  type GoogleReadOperation
+  type GoogleReadRequest
+  type GoogleRecipientMatch
+  type GoogleRevocationView
+  type GoogleScopeView
+  GoogleSettingsSection
+  type GoogleSettingsSectionProps
+  type GoogleStandingAction
+  type GoogleStandingOffers
+  type GoogleTrainingAnswer
+  type GoogleTrainingConfirmation
+  type GoogleTrainingConfirmationRecipientView
+  GoogleTrainingConfirmations
+  type GoogleTrainingConfirmationsProps
+  type GoogleTrainingRecipientView
+  GoogleTrainingWarningCard
+  type GoogleTrainingWarningCardProps
+  type GoogleUndoReason
+  type GoogleUndoUnavailable
+  type GoogleUnknownChange
+  GoogleUnknownChanges
+  type GoogleUnknownChangesProps
+  GoogleUnreadableApprovalCard
+  type GoogleUnreadableApprovalCardProps
   type GraphEdge
   type GraphLegendItem
   type GraphNode
@@ -207,6 +308,7 @@ export "." (./src/index.ts)
   type InkTone
   InlineToast
   type InlineToastProps
+  type InvisibleSegment
   ItemCard
   type ItemCardAction
   type ItemCardProps
@@ -503,6 +605,11 @@ export "." (./src/index.ts)
   followUpLabel
   font
   githubHref
+  googleActionWords
+  googleApprovalKeys
+  googleOperationWords
+  googleUnknownCount
+  invisibleSegments
   markupBytesLabel
   markupNotes
   markupReceiptRows
@@ -511,9 +618,11 @@ export "." (./src/index.ts)
   percentLabel
   projectionReasonText
   registrableDomain
+  revealInvisibles
   storageUnknownReason
   thresholdsValid
   tickLayout
+  trainingRecipientName
   z
 
 export "./brand" (./src/brand.ts)
@@ -542,7 +651,11 @@ export "./internal" (./src/internal.ts)
   TranscriptReadingScope
   TranscriptSymbols
   canvas
+  googleReadCardName
+  googleReadSettledName
+  guardApprovalActivation
   mapViewBounds
+  networkAllowKeyChoice
   printThemeCss
   watchCloseRequests
 
@@ -652,11 +765,14 @@ signatures (every public export and the types it is made of)
         onAllow?: () => void;
         onDeny?: () => void;
         onAlwaysAllow?: () => void;
+        alwaysLabel?: string;
+        alwaysNote?: ReactNode;
+        top?: ReactNode;
         children?: ReactNode;
         wrapHeader?: boolean;
         wrapActions?: boolean;
         shortcuts?: {
-            allow: string;
+            allow?: string;
             deny: string;
         };
     }
@@ -1418,6 +1534,14 @@ signatures (every public export and the types it is made of)
         events: readonly HistoryMarker[];
         label?: string;
     }
+  FIELD_WORDS (packages/ui-kit/src/google/mail-approval.ts)
+    const FIELD_WORDS: {
+        readonly bcc: "Bcc";
+        readonly body: "body";
+        readonly cc: "Cc";
+        readonly subject: "subject";
+        readonly to: "To";
+    };
   FeedbackRow (packages/ui-kit/src/blocks/FeedbackRow.tsx)
     export function FeedbackRow(p: FeedbackRowProps): import("react").JSX.Element;
   FeedbackRowProps (packages/ui-kit/src/blocks/FeedbackRow.tsx)
@@ -1516,6 +1640,12 @@ signatures (every public export and the types it is made of)
         description?: string;
         preview?: string;
     }
+  GOOGLE_SEND_RECIPIENT_REFUSAL (packages/ui-kit/src/google/mail-approval.ts)
+    const GOOGLE_SEND_RECIPIENT_REFUSAL: "Not sent: one recipient isn't on your send list.";
+  GOOGLE_SETTINGS_CLASS_MODES (packages/ui-kit/src/google/google-settings.ts)
+    const GOOGLE_SETTINGS_CLASS_MODES: Readonly<Record<GoogleEffectClassView, readonly GooglePolicyModeView[]>>;
+  GOOGLE_UNDO_WORDS (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>>;
   GhostRole (packages/ui-kit/src/internal/GhostText.tsx)
     export type GhostRole = "sans" | "mono" | "title";
   GhostSpec (packages/ui-kit/src/internal/GhostText.tsx)
@@ -1763,6 +1893,669 @@ signatures (every public export and the types it is made of)
     export interface GitHubWriteNoticeProps {
         outcome: "declined" | "changed" | "unknown";
     }
+  GmailAttachment (packages/ui-kit/src/google/GmailMessage.tsx)
+    export interface GmailAttachment {
+        filename: string | null;
+        mimeType: string | null;
+        size: number | null;
+    }
+  GmailBodyDetail (packages/ui-kit/src/google/GmailMessage.tsx)
+    export interface GmailBodyDetail {
+        state: GmailDetailState;
+        rest?: string | null;
+        restTruncated?: boolean;
+        errorStatus?: number | string;
+        resetAt?: string;
+        resetIn?: string;
+        onLoad?: () => void;
+        onRetry?: () => void;
+    }
+  GmailContentMessage (packages/ui-kit/src/google/GmailMessage.tsx)
+    export interface GmailContentMessage extends GmailStructuredMessage {
+        untrusted: {
+            from: string | null;
+            to: string | null;
+            cc: string | null;
+            bcc?: string | null;
+            subject: string | null;
+            snippet: string | null;
+            body: string | null;
+            bodyTruncated: boolean;
+            bodyLength: number | null;
+            attachments: readonly GmailAttachment[];
+        };
+        detail?: GmailBodyDetail;
+    }
+  GmailContentThread (packages/ui-kit/src/google/GmailResultList.tsx)
+    export interface GmailContentThread extends GmailStructuredThread {
+        untrusted: {
+            from: string | null;
+            to: string | null;
+            cc: string | null;
+            subject: string | null;
+            snippet: string | null;
+        };
+    }
+  GmailDate (packages/ui-kit/src/google/shared.tsx)
+    export interface GmailDate {
+        short: string;
+        full: string;
+        iso?: string;
+    }
+  GmailDetailState (packages/ui-kit/src/google/GmailMessage.tsx)
+    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone" | "needs-grant";
+  GmailFlags (packages/ui-kit/src/google/shared.tsx)
+    export interface GmailFlags {
+        unread?: boolean | null;
+        starred?: boolean | null;
+        hasAttachment?: boolean | null;
+    }
+  GmailLabel (packages/ui-kit/src/google/shared.tsx)
+    export interface GmailLabel {
+        id: string;
+        name: string | null;
+    }
+  GmailLabels (packages/ui-kit/src/google/GmailLabels.tsx)
+    export function GmailLabels(p: GmailLabelsProps): import("react").JSX.Element | null;
+  GmailLabelsProps (packages/ui-kit/src/google/GmailLabels.tsx)
+    export interface GmailLabelsProps {
+        labels: readonly GmailLabel[];
+        limit?: number;
+        static?: boolean;
+    }
+  GmailMessage (packages/ui-kit/src/google/GmailMessage.tsx)
+    export function GmailMessage(p: GmailMessageProps): import("react").JSX.Element;
+  GmailMessageProps (packages/ui-kit/src/google/GmailMessage.tsx)
+    export type GmailMessageProps = {
+        view: "content";
+        message: GmailContentMessage;
+    } | {
+        view: "structured";
+        message: GmailStructuredMessage;
+    };
+  GmailResultList (packages/ui-kit/src/google/GmailResultList.tsx)
+    export function GmailResultList(p: GmailResultListProps): import("react").JSX.Element;
+  GmailResultListProps (packages/ui-kit/src/google/GmailResultList.tsx)
+    export type GmailResultListProps = {
+        query?: string | null;
+        nextPage?: boolean;
+        initial?: number;
+    } & ({
+        view: "structured";
+        threads: readonly GmailStructuredThread[];
+    } | {
+        view: "content";
+        threads: readonly GmailContentThread[];
+    });
+  GmailSizeBucket (packages/ui-kit/src/google/shared.tsx)
+    export type GmailSizeBucket = "under_10kb" | "under_100kb" | "under_1mb" | "1mb_or_more";
+  GmailStructuredMessage (packages/ui-kit/src/google/GmailMessage.tsx)
+    export interface GmailStructuredMessage extends GmailFlags {
+        messageId: string;
+        date?: GmailDate | null;
+        labels: readonly GmailLabel[];
+        sizeBucket?: GmailSizeBucket | null;
+        attachmentCount?: number | null;
+    }
+  GmailStructuredThread (packages/ui-kit/src/google/GmailResultList.tsx)
+    export interface GmailStructuredThread extends GmailFlags {
+        threadId: string;
+        date?: GmailDate | null;
+        messageCount?: number | null;
+        labels: readonly GmailLabel[];
+        sizeBucket?: GmailSizeBucket | null;
+    }
+  GmailThread (packages/ui-kit/src/google/GmailThread.tsx)
+    export function GmailThread(p: GmailThreadProps): import("react").JSX.Element;
+  GmailThreadProps (packages/ui-kit/src/google/GmailThread.tsx)
+    export type GmailThreadProps = {
+        view: "content";
+        messages: readonly GmailContentMessage[];
+    } | {
+        view: "structured";
+        messages: readonly GmailStructuredMessage[];
+    };
+  GoogleAccountView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleAccountView {
+        state: "available" | "unavailable";
+        reason: string | null;
+        detail: string | null;
+        email: string | null;
+        connectedAt: GoogleHostTime | null;
+        scopes: readonly GoogleScopeView[] | null;
+        write: boolean | null;
+        policyWrites: boolean;
+        revocation: GoogleRevocationView | null;
+    }
+  GoogleAllowanceList (packages/ui-kit/src/google/GoogleAllowanceList.tsx)
+    export function GoogleAllowanceList(p: GoogleAllowanceListProps): import("react").JSX.Element;
+  GoogleAllowanceListProps (packages/ui-kit/src/google/GoogleAllowanceList.tsx)
+    export interface GoogleAllowanceListProps {
+        state: "ready" | "loading" | "unavailable" | "failed";
+        grants: {
+            id: string;
+            address: string;
+            actions: GoogleStandingAction[];
+            remaining: number;
+            limit: number;
+            until: GoogleHostTime;
+        }[];
+        unshown?: number;
+        busy?: string | null;
+        error?: string | null;
+        onRevoke(id: string): Promise<void>;
+        onRetry?: () => void;
+    }
+  GoogleApprovalList (packages/ui-kit/src/google/GoogleApprovalList.tsx)
+    export function GoogleApprovalList(p: GoogleApprovalListProps): import("react").JSX.Element;
+  GoogleApprovalListProps (packages/ui-kit/src/google/GoogleApprovalList.tsx)
+    export interface GoogleApprovalListProps {
+        state: "ready" | "loading" | "unavailable" | "failed";
+        accounts: {
+            address: string;
+            approvals: {
+                id: string;
+                action: GoogleStandingAction;
+                since: GoogleHostTime;
+            }[];
+        }[];
+        unshown?: number;
+        busy?: string | null;
+        error?: string | null;
+        onRevoke(id: string): Promise<void>;
+        onRetry?: () => void;
+    }
+  GoogleCallUndo (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export interface GoogleCallUndo {
+        inverseId: string;
+        available: boolean;
+        reason: GoogleUndoReason | null;
+        refusal?: string | null;
+    }
+  GoogleDisconnectAnswer (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleDisconnectAnswer {
+        status: "complete" | "revocation_failed" | "partial";
+        revocation: {
+            state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed";
+            reason: string | null;
+            manualStep: string | null;
+        };
+        token: "removed" | "absent" | "failed";
+        home: {
+            removed: readonly string[];
+            failed: readonly {
+                name: string;
+                code: string;
+            }[];
+        };
+        stores: readonly {
+            store: string;
+            outcome: "purged" | "failed";
+        }[];
+        chats: {
+            deleted: readonly string[];
+            kept: readonly {
+                sessionId: string;
+                holdsGoogleData: true;
+            }[];
+            failed: readonly {
+                sessionId: string;
+                reason: string;
+            }[];
+        };
+    }
+  GoogleDisconnectChoice (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleDisconnectChoice {
+        reviewed: string[];
+        keep: string[];
+    }
+  GoogleDisconnectFlow (packages/ui-kit/src/google/GoogleDisconnectFlow.tsx)
+    export function GoogleDisconnectFlow(p: GoogleDisconnectFlowProps): import("react").JSX.Element;
+  GoogleDisconnectFlowProps (packages/ui-kit/src/google/GoogleDisconnectFlow.tsx)
+    export interface GoogleDisconnectFlowProps {
+        state: "loading" | "preview" | "running" | "done" | "failed";
+        preview?: GoogleDisconnectPreview | null;
+        answer?: GoogleDisconnectAnswer | null;
+        error?: string | null;
+        onConfirm(choice: GoogleDisconnectChoice): Promise<void>;
+        onCancel?: () => void;
+        onRetry?: () => void;
+        onClose?: () => void;
+    }
+  GoogleDisconnectPreview (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleDisconnectPreview {
+        account: string | null;
+        revoked: boolean;
+        chats: readonly GoogleMarkedChatView[];
+        purges: readonly string[];
+        unreachable: readonly string[];
+    }
+  GoogleEffect (packages/ui-kit/src/google/mail-approval.ts)
+    export type GoogleEffect = "reversible" | "irreversible";
+  GoogleEffectClassView (packages/ui-kit/src/google/google-settings.ts)
+    export type GoogleEffectClassView = "read" | "reversible" | "irreversible";
+  GoogleEndpointView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleEndpointView {
+        service: string;
+        url: string;
+        state: "answering" | "not_answering" | "unchecked";
+        checkedAt?: GoogleHostTime | null;
+    }
+  GoogleHostTime (packages/ui-kit/src/google/shared.tsx)
+    export interface GoogleHostTime {
+        short: string;
+        full: string;
+    }
+  GoogleJournalCall (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export interface GoogleJournalCall {
+        id: number | string;
+        operation: string;
+        target: string | null;
+        tainted: boolean;
+        decision: "allowed" | "approved" | "declined" | "refused";
+        admission: "policy" | "remembered_approval" | "session_allowance" | null;
+        undo?: GoogleCallUndo;
+    }
+  GoogleJournalCalls (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo, }: GoogleJournalCallsProps): import("react").JSX.Element | null;
+  GoogleJournalCallsProps (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export interface GoogleJournalCallsProps {
+        calls: readonly GoogleJournalCall[];
+        truncated?: boolean;
+        headingLevel?: 2 | 3 | 4;
+        onUndo?: (inverseId: string) => Promise<void>;
+    }
+  GoogleMailApprovalCard (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export function GoogleMailApprovalCard(p: GoogleMailApprovalCardProps): import("react").JSX.Element;
+  GoogleMailApprovalCardProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export type GoogleMailApprovalCardProps = GoogleMailSendProps | GoogleMailDraftSaveProps | GoogleMailTrashProps | GoogleMailModifyProps;
+  GoogleMailDraftSaveProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailDraftSaveProps extends Shared, Standing {
+        operation: "gmail.draft.save";
+        effect: GoogleEffect;
+        action: "create" | "reply" | "update";
+        draftId: string | null;
+        threadId: string | null;
+        message: GoogleMailMessage;
+        thread?: GoogleMailThread | null;
+        previousBody?: string | null;
+        replacedAt?: GoogleHostTime | null;
+        quotedOriginal?: GoogleQuotedOriginal | null;
+        undoUnavailable?: GoogleUndoUnavailable | null;
+    }
+  GoogleMailMessage (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailMessage {
+        from: GoogleMailbox;
+        to: readonly GoogleMailbox[];
+        cc: readonly GoogleMailbox[];
+        bcc: readonly GoogleMailbox[];
+        replyTo: readonly GoogleMailbox[];
+        subject: string | null;
+        inReplyTo: readonly string[];
+        body: string;
+    }
+  GoogleMailModifyProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailModifyProps extends Shared, Standing {
+        operation: "gmail.modify";
+        effect: GoogleEffect;
+        messages: readonly GoogleMailTarget[];
+        addLabels: readonly GmailLabel[];
+        removeLabels: readonly GmailLabel[];
+        threads?: number | null;
+    }
+  GoogleMailSendMessage (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export type GoogleMailSendMessage = Omit<GoogleMailMessage, "replyTo" | "inReplyTo">;
+  GoogleMailSendProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailSendProps extends Shared {
+        operation: "gmail.draft.send";
+        effect?: "irreversible";
+        message: GoogleMailSendMessage;
+        threadId: string | null;
+        thread?: GoogleMailThread | null;
+        recipientMatches?: readonly GoogleRecipientMatch[];
+    }
+  GoogleMailTarget (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailTarget {
+        messageId: string;
+        date?: GmailDate | null;
+        labels?: readonly GmailLabel[];
+        from?: string | null;
+        subject?: string | null;
+    }
+  GoogleMailThread (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailThread {
+        subject: string | null;
+        date: GmailDate | null;
+    }
+  GoogleMailTrashProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailTrashProps extends Shared {
+        operation: "gmail.trash";
+        effect?: "irreversible";
+        messages: readonly GoogleMailTarget[];
+        threads?: number | null;
+    }
+  GoogleMailbox (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleMailbox {
+        address: string;
+        displayName: string | null;
+    }
+  GoogleMarkedChatView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleMarkedChatView {
+        sessionId: string;
+        title: string;
+        markedAt: GoogleHostTime;
+    }
+  GoogleNoteBodyAnswer (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteBodyAnswer = "write" | "decline";
+  GoogleNoteBodyCard (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps): import("react").JSX.Element;
+  GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNoteBodyCardProps {
+        check: GoogleNoteCheck;
+        path: string | null;
+        words: number;
+        preview: readonly GoogleNotePreviewPart[];
+        omitted: number;
+        answer?: GoogleNoteBodyAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleNoteBodyAnswer) => void;
+    }
+  GoogleNoteCheck (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteCheck = "copy" | "unverified";
+  GoogleNotePreviewPart (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNotePreviewPart {
+        field: string;
+        text: string;
+    }
+  GoogleOperationOverrideView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleOperationOverrideView {
+        id: string;
+        base: GoogleEffectClassView;
+        override: GooglePolicyModeView | null;
+    }
+  GooglePolicyControls (packages/ui-kit/src/google/GooglePolicyControls.tsx)
+    export function GooglePolicyControls(p: GooglePolicyControlsProps): import("react").JSX.Element;
+  GooglePolicyControlsProps (packages/ui-kit/src/google/GooglePolicyControls.tsx)
+    export interface GooglePolicyControlsProps {
+        policy: GooglePolicyView;
+        editable?: boolean;
+        readOnlyReason?: string;
+        pending?: GooglePolicyField | null;
+        review?: ReactNode;
+        checkSendTo(entry: string, list: readonly string[]): string | null;
+        checkHiddenLabel(id: string, list: readonly string[]): string | null;
+        onPropose(edit: GooglePolicyEdit): Promise<void>;
+    }
+  GooglePolicyEdit (packages/ui-kit/src/google/google-settings.ts)
+    export type GooglePolicyEdit = {
+        modes: GooglePolicyModesView;
+    } | {
+        operations: Record<string, GooglePolicyModeView>;
+    } | {
+        send_to: string[];
+    } | {
+        hidden_labels: string[];
+    };
+  GooglePolicyField (packages/ui-kit/src/google/google-settings.ts)
+    export type GooglePolicyField = "modes" | "operations" | "send_to" | "hidden_labels";
+  GooglePolicyModeView (packages/ui-kit/src/google/google-settings.ts)
+    export type GooglePolicyModeView = "deny" | "ask" | "allow";
+  GooglePolicyModesView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GooglePolicyModesView {
+        read: "deny" | "allow";
+        reversible: "deny" | "ask" | "allow";
+        irreversible: "deny" | "ask";
+    }
+  GooglePolicyView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GooglePolicyView {
+        modes: GooglePolicyModesView;
+        operations: readonly GoogleOperationOverrideView[];
+        sendTo: readonly string[];
+        hiddenLabels: readonly string[];
+    }
+  GoogleQuotedOriginal (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleQuotedOriginal {
+        messageId: string;
+        body: string;
+    }
+  GoogleReadAnswer (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadAnswer {
+        choice: string;
+        forSession?: boolean;
+    }
+  GoogleReadAnsweredBy (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export type GoogleReadAnsweredBy = {
+        kind: "grant";
+        grant: GoogleReadGrantState;
+    } | {
+        kind: "search";
+    } | {
+        kind: "write";
+    };
+  GoogleReadAnsweredEntry (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export interface GoogleReadAnsweredEntry {
+        id: string;
+        request: GoogleReadRequest;
+        choice: string;
+        withheld?: {
+            reason: string;
+        };
+    }
+  GoogleReadAnsweredLine (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps): import("react").JSX.Element | null;
+  GoogleReadAnsweredLineProps (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export interface GoogleReadAnsweredLineProps {
+        entries: readonly GoogleReadAnsweredEntry[];
+        answeredBy: GoogleReadAnsweredBy;
+        onEndGrant?: () => void;
+    }
+  GoogleReadApprovalCard (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps): import("react").JSX.Element;
+  GoogleReadApprovalCardProps (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadApprovalCardProps {
+        request: GoogleReadRequest;
+        item?: GoogleReadItem;
+        tainted?: boolean;
+        answer?: GoogleReadAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleReadAnswer) => void;
+    }
+  GoogleReadClosure (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadClosure = "answered" | "expired" | "ended" | "revoked" | "unlisted";
+  GoogleReadGrant (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export interface GoogleReadGrant {
+        id: string;
+        operation: GoogleReadOperation;
+        grantedAt: GmailDate;
+        expiresAt: GmailDate;
+        answeredCount: number;
+        limit: number;
+        state?: "live" | "ending" | "ended" | "unverified";
+    }
+  GoogleReadGrantList (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export function GoogleReadGrantList(p: GoogleReadGrantListProps): import("react").JSX.Element;
+  GoogleReadGrantListProps (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export interface GoogleReadGrantListProps {
+        grants: readonly GoogleReadGrant[];
+        onEnd?: (id: string) => Promise<void>;
+    }
+  GoogleReadGrantState (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
+  GoogleReadItem (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadItem = {
+        known: true;
+        subject: string | null;
+        subjectTruncated?: boolean;
+        sender: string | null;
+        senderTruncated?: boolean;
+        date: GmailDate | null;
+    } | {
+        known: false;
+        reason: "not_returned" | "unavailable";
+    };
+  GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
+  GoogleReadRequest (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadRequest {
+        operation: GoogleReadOperation;
+        tool: string;
+        arguments: {
+            query?: string;
+            pageSize?: number;
+            threadId?: string;
+            messageId?: string;
+            draftId?: string;
+            messageFormat?: string;
+        };
+        argumentsTruncated?: boolean;
+        choices: readonly string[];
+        labels?: readonly string[];
+        labelsTruncated?: readonly boolean[];
+        message?: string;
+        messageTruncated?: boolean;
+        question?: string;
+        questionTruncated?: boolean;
+        sessionGrant: boolean;
+    }
+  GoogleRecipientMatch (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleRecipientMatch {
+        field: "to" | "cc" | "bcc";
+        address: string;
+        entry: string | null;
+    }
+  GoogleRevocationView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleRevocationView {
+        cause: "refresh_refused" | "record_unreadable";
+        at: GoogleHostTime | null;
+        kept: boolean;
+    }
+  GoogleScopeView (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleScopeView {
+        scope: string;
+        granted: boolean;
+        needed: boolean;
+    }
+  GoogleSettingsSection (packages/ui-kit/src/google/GoogleSettingsSection.tsx)
+    export function GoogleSettingsSection(p: GoogleSettingsSectionProps): import("react").JSX.Element;
+  GoogleSettingsSectionProps (packages/ui-kit/src/google/GoogleSettingsSection.tsx)
+    export interface GoogleSettingsSectionProps {
+        state: "ready" | "loading" | "failed";
+        account?: GoogleAccountView | null;
+        endpoints?: readonly GoogleEndpointView[];
+        onCheckEndpoints?: () => void;
+        checking?: boolean;
+        onOpenDisconnect?: () => void;
+        onRetry?: () => void;
+        headingLevel?: 2 | 3 | 4;
+        children?: ReactNode;
+        disconnect?: ReactNode;
+    }
+  GoogleStandingAction (packages/ui-kit/src/google/shared.tsx)
+    export type GoogleStandingAction = {
+        kind: "archive" | "unarchive" | "mark_read" | "mark_unread" | "star" | "unstar" | "drafts";
+    } | {
+        kind: "label" | "unlabel";
+        labelId: string;
+        labelName: string | null;
+    };
+  GoogleStandingOffers (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleStandingOffers {
+        allowAlways: boolean;
+        allowForSession: boolean;
+    }
+  GoogleTrainingAnswer (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export type GoogleTrainingAnswer = "proceed" | "decline";
+  GoogleTrainingConfirmation (packages/ui-kit/src/google/google-settings.ts)
+    export interface GoogleTrainingConfirmation {
+        id: string;
+        recipient: GoogleTrainingRecipientView;
+        account: string;
+        confirmedAt: GoogleHostTime;
+    }
+  GoogleTrainingConfirmationRecipientView (packages/ui-kit/src/google/google-settings.ts) exported name of GoogleTrainingRecipientView
+  GoogleTrainingConfirmations (packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx)
+    export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps): import("react").JSX.Element;
+  GoogleTrainingConfirmationsProps (packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx)
+    export interface GoogleTrainingConfirmationsProps {
+        state: "ready" | "loading" | "failed";
+        confirmations: readonly GoogleTrainingConfirmation[];
+        busy?: string | null;
+        error?: string | null;
+        onWithdraw(id: string): Promise<void>;
+        onRetry?: () => void;
+        voice?: {
+            account: string;
+            providers: readonly string[];
+        } | null;
+        giving?: string | null;
+        onGiveVoice?: (choice: {
+            provider: string;
+            account: string;
+        }) => Promise<void>;
+    }
+  GoogleTrainingRecipientView (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingRecipientView {
+        backend: string;
+        vendor: string | null;
+        origin: string;
+        billing: "subscription" | "api" | "unknown";
+    }
+  GoogleTrainingRecipientView (packages/ui-kit/src/google/google-settings.ts)
+    export type GoogleTrainingRecipientView = {
+        kind: "model";
+        backend: string;
+        origin: string;
+        billing: "subscription" | "api" | "unknown";
+        vendor: string | null;
+    } | {
+        kind: "voice";
+        provider: string;
+    };
+  GoogleTrainingWarningCard (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function GoogleTrainingWarningCard(p: GoogleTrainingWarningCardProps): import("react").JSX.Element;
+  GoogleTrainingWarningCardProps (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingWarningCardProps {
+        recipient: GoogleTrainingRecipientView;
+        account: string;
+        answer?: GoogleTrainingAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleTrainingAnswer) => void;
+    }
+  GoogleUndoReason (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export type GoogleUndoReason = "undo_running" | "undone" | "undone_partly" | "outcome_unknown" | "undo_outcome_unknown" | "expired" | "write_in_progress" | "draft_cannot_be_deleted" | "undo_would_clear" | "snapshot_not_restorable" | "nothing_to_undo" | "record_unreadable";
+  GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
+    export interface GoogleUndoUnavailable {
+        reason: "undo_would_clear" | "snapshot_not_restorable";
+        fields: readonly (keyof typeof FIELD_WORDS)[];
+    }
+  GoogleUnknownChange (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export interface GoogleUnknownChange {
+        id: string;
+        operation: string;
+        cause: "write" | "undo";
+        expired: boolean;
+        messageIds: readonly string[];
+        draftIds: readonly string[];
+        unnamedDraft: boolean;
+    }
+  GoogleUnknownChanges (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export function GoogleUnknownChanges({ changes, headingLevel = 3 }: GoogleUnknownChangesProps): import("react").JSX.Element | null;
+  GoogleUnknownChangesProps (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export interface GoogleUnknownChangesProps {
+        changes: readonly GoogleUnknownChange[];
+        headingLevel?: 2 | 3 | 4;
+    }
+  GoogleUnreadableApprovalCard (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
+    export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProps): import("react").JSX.Element;
+  GoogleUnreadableApprovalCardProps (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
+    export interface GoogleUnreadableApprovalCardProps {
+        children?: ReactNode;
+        restored?: boolean;
+        shortcuts?: {
+            deny: string;
+        };
+        onDeny?: () => void;
+    }
   GraphEdge (packages/ui-kit/src/agents/GraphView.tsx)
     export type GraphEdge = [
         number,
@@ -1930,6 +2723,7 @@ signatures (every public export and the types it is made of)
         readonly "calendar-ok": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "changes-requested": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "folder-open": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly "hidden-copy": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "issue-closed": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "issue-open": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "mic-off": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
@@ -1999,6 +2793,7 @@ signatures (every public export and the types it is made of)
         readonly ledger: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly link: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly loading: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly mail: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly menu: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly mic: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly model: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
@@ -2024,12 +2819,14 @@ signatures (every public export and the types it is made of)
         readonly settings: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly share: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly speaker: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly star: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly steps: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly stopped: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly suggestion: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly sunrise: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly text: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly thread: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly trash: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly trust: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly undo: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly unheard: import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
@@ -2108,6 +2905,17 @@ signatures (every public export and the types it is made of)
         onUndo?: () => void;
         announce?: boolean;
     }
+  InvisibleSegment (packages/ui-kit/src/google/reveal-invisibles.ts)
+    export type InvisibleSegment = {
+        kind: "text";
+        text: string;
+    } | {
+        kind: "hidden";
+        code: number;
+        count: number;
+        marker: string;
+        spoken: string;
+    };
   ItemCard (packages/ui-kit/src/rows/ItemCard.tsx)
     const ItemCard: import("react").ForwardRefExoticComponent<ItemCardProps & import("react").RefAttributes<HTMLDivElement>>;
   ItemCardAction (packages/ui-kit/src/rows/ItemCard.tsx)
@@ -3052,6 +3860,13 @@ signatures (every public export and the types it is made of)
         keyboardOpen?: boolean;
         formatClock?: (ms: number) => string;
     }
+  Shared (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    interface Shared {
+        tainted: boolean;
+        onAllow?: () => void;
+        onDeny?: () => void;
+        shortcuts?: boolean;
+    }
   SideRail (packages/ui-kit/src/desktop/SideRail.tsx)
     export function SideRail(p: SideRailProps): import("react").JSX.Element;
   SideRailProps (packages/ui-kit/src/desktop/SideRail.tsx)
@@ -3099,6 +3914,11 @@ signatures (every public export and the types it is made of)
         cutOff?: boolean;
         details?: SpokenTurnDetails;
         children?: ReactNode;
+    }
+  Standing (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    interface Standing {
+        offers?: GoogleStandingOffers;
+        onStanding?: () => void;
     }
   StartCard (packages/ui-kit/src/voice/StartCard.tsx)
     export function StartCard(p: StartCardProps): import("react").JSX.Element;
@@ -3937,7 +4757,26 @@ signatures (every public export and the types it is made of)
     };
   githubHref (packages/ui-kit/src/github/shared.tsx)
     export function githubHref(raw: string | null | undefined): string | null;
+  googleActionWords (packages/ui-kit/src/google/shared.tsx)
+    export function googleActionWords(action: GoogleStandingAction): {
+        text: string;
+        mono?: string;
+    };
+  googleApprovalKeys (packages/ui-kit/src/google/mail-approval.ts)
+    export function googleApprovalKeys(effect: GoogleEffect): {
+        allow?: "a";
+        deny: "d";
+    };
+  googleOperationWords (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export function googleOperationWords(operation: string): {
+        text: string;
+        mono?: string;
+    };
+  googleUnknownCount (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    const googleUnknownCount: (change: GoogleUnknownChange) => number;
   highlyRestrictive (packages/render-template/src/links.ts) recorded in api-report/render-template.txt
+  invisibleSegments (packages/ui-kit/src/google/reveal-invisibles.ts)
+    export function invisibleSegments(text: string): InvisibleSegment[];
   markupBytesLabel (packages/ui-kit/src/images/markup.ts)
     export function markupBytesLabel(bytes: number): string;
   markupNotes (packages/ui-kit/src/images/markup.ts)
@@ -3955,6 +4794,8 @@ signatures (every public export and the types it is made of)
   refusalSentence (packages/render-template/src/links.ts) recorded in api-report/render-template.txt
   registrableDomain (packages/ui-kit/src/evidence/UntrustedText.tsx)
     export function registrableDomain(host: string): string;
+  revealInvisibles (packages/ui-kit/src/google/reveal-invisibles.ts)
+    export function revealInvisibles(text: string): string;
   storageUnknownReason (packages/ui-kit/src/storage/storage-copy.ts)
     export function storageUnknownReason(reason: string | null | undefined): string;
   thresholdsValid (packages/ui-kit/src/storage/capacity-geometry.ts)
@@ -3964,6 +4805,8 @@ signatures (every public export and the types it is made of)
         low: string;
         veryLow: string;
     }): TickLayout;
+  trainingRecipientName (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function trainingRecipientName(recipient: GoogleTrainingRecipientView): string;
   z (packages/ui-kit/src/tokens.ts)
     const z: {
         readonly banner: "var(--bk-z-banner)";

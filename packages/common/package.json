@@ -86,6 +86,21 @@
       "types": "./dist/provider-relay.d.ts",
       "default": "./dist/provider-relay.js"
     },
+    "./internal/google-operations": {
+      "bun": "./src/google/index.ts",
+      "types": "./dist/google/index.d.ts",
+      "default": "./dist/google/index.js"
+    },
+    "./internal/google-mcp": {
+      "bun": "./src/google/mcp/index.ts",
+      "types": "./dist/google/mcp/index.d.ts",
+      "default": "./dist/google/mcp/index.js"
+    },
+    "./internal/google-token": {
+      "bun": "./src/google/token/index.ts",
+      "types": "./dist/google/token/index.d.ts",
+      "default": "./dist/google/token/index.js"
+    },
     "./internal/claude-subscription": {
       "bun": "./src/claude-subscription.ts",
       "types": "./dist/claude-subscription.d.ts",
@@ -100,6 +115,11 @@
       "bun": "./src/taint-trust.ts",
       "types": "./dist/taint-trust.d.ts",
       "default": "./dist/taint-trust.js"
+    },
+    "./internal/google-ledger": {
+      "bun": "./src/google/ledger.ts",
+      "types": "./dist/google/ledger.d.ts",
+      "default": "./dist/google/ledger.js"
     },
     "./internal/module-settings-fields": {
       "bun": "./src/module-settings-fields.ts",

@@ -1,3 +1,8 @@
+import {
+  GOOGLE_NOTE_BODY_SCHEMA,
+  GOOGLE_READ_APPROVAL_SCHEMA,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 /**
  * Approvals (#1361, #4966, #3595, #4967): tool-permission cards, the open
  * chat's network approval stack (with in-place revision updates and host-owned
@@ -20,6 +25,12 @@ type ApprovalsSliceSlice = Pick<
   ChatState,
   | "networkGrants"
   | "setNetworkGrants"
+  | "addGoogleReadAnswer"
+  | "googleReadGrants"
+  | "setGoogleReadGrants"
+  | "markGoogleReadGrantsUnverified"
+  | "noteGoogleGrantCallResult"
+  | "markGoogleReadGrant"
   | "markNetworkApprovalSending"
   | "resetNetworkApprovalSending"
   | "applyToolResolution"
@@ -30,6 +41,21 @@ type ApprovalsSliceSlice = Pick<
   | "reopenRestoredApprovals"
   | "revokeRestoredApprovals"
 >;
+
+/**
+ * How a Google read card closed without an answer from this screen (#5208):
+ * a decision elsewhere, an expiry nobody answered, or an outcome the host
+ * does not know.
+ */
+function googleClosure(
+  outcome: ServerToolResolution["outcome"],
+): "answered" | "expired" | "unlisted" {
+  return outcome === "granted" || outcome === "denied"
+    ? "answered"
+    : outcome === "expired"
+      ? "expired"
+      : "unlisted";
+}
 
 /** Human-readable short origin label (distinguishes non-default ports & CONNECT tunnels). */
 export function formatNetworkOriginLabel(
@@ -109,6 +135,15 @@ function appendReceipt(
   return [...list.slice(-99), receipt];
 }
 
+/** The answered Google read records a chat keeps: the host's own replay bound (`GOOGLE_READ_ANSWER_REPLAY_LIMIT`). */
+const GOOGLE_READ_ANSWERS_KEPT = 500;
+const NO_GOOGLE_READ_GRANTS = {
+  grants: null,
+  verified: false,
+  ending: [],
+  ended: [],
+} as const satisfies ChatState["googleReadGrants"][string];
+
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
   const { set, get, nextId, mutateBuffer, mutateToolHolder } = ctx;
   return {
@@ -117,6 +152,105 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       set((state) => ({
         networkGrants: { ...state.networkGrants, [sessionId]: grants },
       })),
+
+    // Once per record id: live delivery and every resume replay carry the same
+    // id (#4207). The host replays at most its newest 500 per chat; so does this.
+    // A record the host later marks withheld (#5576), because its answer never
+    // left, comes again under its id and takes its place; nothing unmarks one.
+    addGoogleReadAnswer: (key, answer) =>
+      mutateBuffer(key, (chat) => {
+        const list = chat.googleReadAnswers ?? [];
+        const kept = list.findIndex((item) => item.id === answer.id);
+        if (kept !== -1) {
+          if (!answer.withheld || list[kept]!.withheld) return {};
+          return { googleReadAnswers: list.map((item, i) => (i === kept ? answer : item)) };
+        }
+        const next = [...list, answer]
+          .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+          .slice(-GOOGLE_READ_ANSWERS_KEPT);
+        // A replayed record older than every kept one changes nothing, so a new array means a new record.
+        return next.includes(answer) ? { googleReadAnswers: next } : {};
+      }),
+    googleReadGrants: {},
+    setGoogleReadGrants: (sessionId, grants) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        // An ended grant is never listed live again, even by a list that was on its way before the end.
+        const ended = new Set(current.ended.map((row) => row.id));
+        return {
+          googleReadGrants: {
+            ...state.googleReadGrants,
+            [sessionId]: {
+              ...current,
+              verified: true,
+              grants: grants.filter((g) => !ended.has(g.id)),
+            },
+          },
+        };
+      }),
+    // A subagent's step is not a flat tool call, so its result changes no
+    // message: it is kept here, once, only when it settles the call that
+    // caused a card answered "Allow for this session" (#5288's source id).
+    // No cap: an id is kept only for such a card's cause, so the chat's own
+    // answered cards bound the list (one id per card at most), and evicting
+    // one would make a later cause look already seen.
+    noteGoogleGrantCallResult: (key, toolUseId) =>
+      mutateBuffer(key, (chat) => {
+        if (chat.googleGrantCallsSettled?.includes(toolUseId)) return {};
+        const calls = chat.messages.flatMap((m) => m.toolCalls);
+        if (calls.some((t) => t.id === toolUseId)) return {};
+        if (
+          !calls.some(
+            (t) =>
+              t.approvalKind === "google" &&
+              t.googleAnswer?.forSession &&
+              (t.approvalSourceToolUseId ?? t.id) === toolUseId,
+          )
+        )
+          return {};
+        return { googleGrantCallsSettled: [...(chat.googleGrantCallsSettled ?? []), toolUseId] };
+      }),
+    markGoogleReadGrantsUnverified: (sessionId) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        if (!current.verified) return state;
+        return {
+          googleReadGrants: {
+            ...state.googleReadGrants,
+            [sessionId]: { ...current, verified: false },
+          },
+        };
+      }),
+    markGoogleReadGrant: (sessionId, grantId, mark) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        const ending = current.ending.filter((id) => id !== grantId);
+        if (mark === "ending") ending.push(grantId);
+        let { grants, ended } = current;
+        if (mark === "ended") {
+          // A grant ended from a line before any list answered has no row: only its lines say so.
+          const row = grants?.find((g) => g.id === grantId);
+          if (!ended.some((r) => r.id === grantId))
+            ended = [
+              ...ended,
+              row ?? {
+                id: grantId,
+                operation: null,
+                grantedAt: 0,
+                expiresAt: 0,
+                answeredCount: 0,
+                limit: 0,
+              },
+            ];
+          grants = grants ? grants.filter((g) => g.id !== grantId) : grants;
+        }
+        return {
+          googleReadGrants: {
+            ...state.googleReadGrants,
+            [sessionId]: { ...current, grants, ending, ended },
+          },
+        };
+      }),
 
     markNetworkApprovalSending: (key, toolUseId, scope) =>
       mutateBuffer(key, (chat) => {
@@ -209,13 +343,17 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         }
       }
       // Also settle ordinary tool cards if the host resolved them (e.g. expired/unknown) without a tool_result.
+      // A Google read card answered here is reconciled too (#5208): an answer the host never took is not claimed.
       for (const k of candidateKeys) {
         const buf = k === null ? state.draft : state.buffers[k];
         if (
           !buf?.messages.some((m) =>
             m.toolCalls.some(
               (t) =>
-                t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending),
+                t.id === msg.toolUseId &&
+                (t.status === "pending_approval" ||
+                  t.approvalSending ||
+                  (t.approvalKind === "google" && t.googleAnswer)),
             ),
           )
         ) {
@@ -225,6 +363,32 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           ...holder,
           toolCalls: holder.toolCalls.map((t) => {
             if (t.id !== msg.toolUseId) return t;
+            if (t.approvalKind === "google" && t.googleAnswer) {
+              // A card choice reaches the host as an allow, so granted and denied both mean it was answered.
+              if (msg.outcome === "granted" || msg.outcome === "denied") return t;
+              const { googleAnswer: _dropped, ...rest } = t;
+              return {
+                ...rest,
+                status: "denied" as const,
+                googleClosed: googleClosure(msg.outcome),
+              };
+            }
+            // A Google read card or one of Brain's own cards, the training warning (#5127) or the note card (#5126), live or
+            // restored, closes in its own words; a recovery closure that already says more is kept.
+            if (
+              t.approvalKind === "google" &&
+              (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(t.input).success ||
+                GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(t.input).success ||
+                GOOGLE_NOTE_BODY_SCHEMA.safeParse(t.input).success)
+            ) {
+              if (t.readOnly && t.readOnly !== "unlisted") return t;
+              return {
+                ...t,
+                status: msg.outcome === "granted" ? ("approved" as const) : ("denied" as const),
+                approvalSending: false,
+                googleClosed: googleClosure(msg.outcome),
+              };
+            }
             // A restored card not answered from this page keeps its D52 §4 R3
             // closure semantics (`answered on another device` / `ended with the turn`).
             if (t.restored && !t.approvalSending) {
@@ -324,6 +488,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           ...(rememberable === false ? { approvalRememberable: false } : {}),
           ...(description ? { approvalDescription: description } : {}),
           ...(display ? { approvalDisplay: display } : {}),
+          ...(meta?.sourceToolUseId ? { approvalSourceToolUseId: meta.sourceToolUseId } : {}),
           ...(meta?.revision ? { approvalRevision: meta.revision } : {}),
           ...(meta?.origin ? { approvalOrigin: meta.origin } : {}),
           ...(meta?.network ? { approvalNetwork: meta.network } : {}),
@@ -419,7 +584,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       }));
     },
 
-    resolveToolApproval: (key, toolUseId, approved) =>
+    resolveToolApproval: (key, toolUseId, approved, googleAnswer) =>
       mutateToolHolder(key, toolUseId, (last) => ({
         ...last,
         toolCalls: last.toolCalls.map((t) =>
@@ -428,6 +593,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
                 ...t,
                 status: approved ? ("approved" as const) : ("denied" as const),
                 ...(approved ? { startedAt: Date.now() } : {}),
+                ...(googleAnswer ? { googleAnswer } : {}),
               }
             : t,
         ),

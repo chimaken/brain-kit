@@ -481,7 +481,8 @@ async function apply(
   executed(msg).host = true;
   // applyBrain binds the principal and turn on the server, validates exact
   // membership/approvals/aliases and rechecks revocation under its write lock.
-  const pending = bridge.applyBrain(input);
+  // The call's own id, so a card the host raises for this application names it (#5126).
+  const pending = bridge.applyBrain(input, msg.toolCallId || undefined);
   turnContext.pendingMutations?.add(pending);
   try {
     const result = await pending;

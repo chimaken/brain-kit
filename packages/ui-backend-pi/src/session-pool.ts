@@ -72,13 +72,16 @@ export function createSessionPool(
       ...(req.workerStartupView ? { workerStartupView: req.workerStartupView } : {}),
       ...(req.workerStarted ? { workerStarted: req.workerStarted } : {}),
       ...(req.toolExecution ? { toolExecution: req.toolExecution } : {}),
+      ...(req.inferenceRelayOrigin && !req.autonomous
+        ? { inferenceRelayOrigin: req.inferenceRelayOrigin }
+        : {}),
       ...(req.workerSandbox ? { workerSandbox: req.workerSandbox } : {}),
       ...(req.workerProviderMasks ? { workerProviderMasks: req.workerProviderMasks } : {}),
       ...(req.workerDataTree ? { workerDataTree: req.workerDataTree } : {}),
       ...(req.workerLock ? { workerLock: req.workerLock } : {}),
       ...(req.autonomous ? { autonomous: req.autonomous } : {}),
       ...(req.client ? { client: req.client } : {}),
-      // An autonomous roster never lists compute (#3108), Apify (#3162), attachment reads (#3154), the web tools (#3685) or GitHub (#3797).
+      // An autonomous roster never lists compute (#3108), Apify (#3162), attachment reads (#3154), the web tools (#3685), GitHub (#3797) or Gmail (#4207).
       caps: req.autonomous
         ? {
             ...capsOf(req.bridge),
@@ -89,6 +92,7 @@ export function createSessionPool(
             attachments: false,
             web: false,
             github: false,
+            google: false,
           }
         : { ...INTERACTIVE_SESSION_CAPS },
       currentSurface: req.autonomous
@@ -124,6 +128,7 @@ export function createSessionPool(
             attachments: available("read_attachment"),
             web: available("web_search"),
             github: available("brain_github_issue_read"),
+            google: available("brain_google_gmail_search"),
           },
       ...(req.turnBudgetMs ? { turnBudgetMs: req.turnBudgetMs } : {}),
     };

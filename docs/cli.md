@@ -219,7 +219,7 @@ preserved without checking whether the heading exists.
 | `setup` | Idempotent: install git hooks (`.githooks/` + `core.hooksPath`), sync skills, bin links | run explicitly with `bun run setup` in the template |
 | `init --check` | Preflight JSON: bun/git/hooks/config/content dirs/key presence (booleans, never values) | consumed by `/brain-init` Stage 0 |
 | `init --default` | Non-interactive minimal brain: `brain.config.json` (dependency-free), core dirs, root `_index.md`, empty sidecars, index + validate | the keyless Tier-0 path; idempotent |
-| `doctor` ⚖ | Health battery: runtime, git-hooks (also warns when an installed hook differs from the one the package ships, as after an upgrade; `--fix` or `brain setup` reinstalls them), symlinks, shadowed-commands (a `.claude/commands` file a same-named skill overrides), instructions-weight (always-loaded tokens against `instructions.maxTokens`), config, db (the index in `.brain-index/`), legacy-index (a root-level `brain.db` an earlier release left; `--fix` deletes it after rebuilding the index), legacy-caches (a root-level `.context-cache.jsonl` or `.asset-cache.jsonl` an earlier release left; `--fix`, like any index run, moves every line into `.brain-cache/` and deletes it), embeddings, reranker (activation is off by default; when enabled, the configured provider resolves, its key is present and its model is pinned), mcp, deps, version, privacy (public-remote = loud fail), git-storage (loose objects over 100 MB; a `refs/original/` filter-branch backup, whose removal command is shown as text and never run), tracked-leftovers (committed OS, editor or LaTeX leftovers; the `git rm --cached` command is shown as text and never run), tracked-media (the five largest tracked binaries; warns on a tracked file over `media.maxTrackedBytes`), scratch, cache-merge (the sidecar caches in `.brain-cache/` and `.stats-history.jsonl` carry `merge=union` in `.gitattributes`; `--fix` appends the lines), eval-baseline (a reminder when `evals/baseline.json` was recorded with another version; never fails), search-language (`search.language` against the tokenizer the index was built with), macOS sqlite-vec | `{checks:[{id,status,detail,fix?}]}`; `--fix` applies auto-fixables |
+| `doctor` ⚖ | Health battery: runtime, git-hooks (also warns when an installed hook differs from the one the package ships, as after an upgrade; `--fix` or `brain setup` reinstalls them), symlinks, shadowed-commands (a `.claude/commands` file a same-named skill overrides), instructions-weight (always-loaded tokens against `instructions.maxTokens`), config, db (the index in `.brain-index/`), legacy-index (a root-level `brain.db` an earlier release left; `--fix` deletes it after rebuilding the index), legacy-caches (a root-level `.context-cache.jsonl` or `.asset-cache.jsonl` an earlier release left; `--fix`, like any index run, moves every line into `.brain-cache/` and deletes it), embeddings, reranker (activation is off by default; when enabled, the configured provider resolves, its key is present and its model is pinned), mcp, deps, version, privacy (public-remote = loud fail), git-storage (loose objects over 100 MB; a `refs/original/` filter-branch backup, whose removal command is shown as text and never run), tracked-leftovers (committed OS, editor or LaTeX leftovers; the `git rm --cached` command is shown as text and never run), tracked-media (the five largest tracked binaries; warns on a tracked file over `media.maxTrackedBytes`), scratch, cache-merge (the sidecar caches in `.brain-cache/` and `.stats-history.jsonl` carry `merge=union` in `.gitattributes`; `--fix` appends the lines), eval-baseline (a reminder when `evals/baseline.json` was recorded with another version; never fails), search-language (`search.language` against the tokenizer the index was built with), macOS sqlite-vec, google-home (fails when the standalone `brain google` home lies inside or holds a brain repository) | `{checks:[{id,status,detail,fix?}]}`; `--fix` applies auto-fixables |
 | `import --stamp <dir>` | Mechanical frontmatter stamping for imports (type note, status draft, title from H1/filename, dates from mtime) | skips files that already have frontmatter |
 | `mcp` | Start the stdio MCP server in-process | register this command with an MCP client; see [mcp.md](mcp.md) |
 
@@ -399,6 +399,173 @@ only two fit) and waits for your choice. The comparison explains identity,
 fit, available pricing and limitations. Picking one does not approve its
 execution; the normal Actor approval follows in chat. A suitable remembered
 approval can be reused across sessions, subject to current policy and budgets.
+
+## Google
+
+`brain google` connects one Google account and reads Gmail through the same
+policy, hidden-label checks and projections as the hosted tools. Under the
+policy's `google.standalone.reversible: allow` it also archives, marks, stars
+and labels messages and creates plain-text drafts, card-less, with each
+change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
+
+| Command | Behavior |
+|---|---|
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes, and whether they hold the Gmail write scope; warns on broader scopes; reports a definite revocation's cause |
+| `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect, read-only; `--write` also asks for the Gmail write scope every Gmail write needs |
+| `google disconnect [--yes]` | Revokes the grant at Google and deletes the home's Google files, after confirmation; refuses a host home |
+| `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
+| `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
+| `google gmail labels` | Structured labels, with hidden labels omitted |
+| `google gmail modify <message-id…> [--add LABELS] [--remove LABELS]` | Changes INBOX, UNREAD, STARRED or user labels by id, one message at a time; a run that stops at a failed message says which changed |
+| `google gmail draft create --to ADDRESS --subject TEXT --body TEXT` | Creates a plain-text draft and prints its id and fingerprint |
+| `google gmail draft update\|reply …`, `google gmail send`, `trash` | Refuse: a draft update and a reply need a hosted conversation, and send and trash always need the owner's card there, so each refuses before any credential, ledger or request |
+
+With `--json`, each command prints one `{ ok, operation, data }` or
+`{ ok: false, operation, error }` envelope; a Gmail write's refusal may add
+`partial` (the messages a modify changed before it stopped) or `draft_id` (a
+draft Google created that could not be verified). Without it, successes print their
+data and refusals print their message on stderr. Commands exit `0` or `1`
+([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
+Human and JSON output escape terminal controls, including C1, formatting and
+Unicode line separators. JSON escapes preserve the values after parsing.
+
+**Connect.** Bring your own Desktop OAuth client JSON from Google Cloud,
+created in personal mode and flagged “Use this client for an AI-powered agent”.
+Pass it with `--credentials FILE`; a reconnect can reuse the client from an
+existing token record that opens. The address defaults to `google.account` in
+the governance policy. Connect prints an authorization URL on stderr without
+launching a browser. Open it to consent to Gmail read-only plus `openid` and
+`email`. With `--write` it also asks for
+`https://www.googleapis.com/auth/gmail.modify`, the one scope every Gmail write
+tool accepts; it allows no permanent delete. An invalid address answers `invalid_input` / `account_invalid`. The returned identity must match the requested address; a refusal names both addresses so the policy can be corrected. A grant
+missing a requested scope (`scopes_missing`, naming it) or broader than the
+requested set (`scopes_broader`) refuses without storing a token, so a
+`--write` grant without the write scope stores nothing. Calendar's three read
+scopes join when the Calendar increment enables its policy service.
+
+A Gmail write needs a connection made with `--write`. On a read-only
+connection, `brain google gmail modify` and `gmail draft create`, and every
+hosted Gmail write tool, refuse `unavailable` / `write_scope_missing` before
+any ledger entry, card or Google request; the message says to run
+`brain google connect --write`. `brain google` checks the scope when the write
+starts, so a reconnect while it runs does not stop it; the host reads the
+account again after recording and before sending (see the integration
+contract).
+Reads work on either connection, and status reports the grant's state as
+`scopes.write`.
+
+For a remote shell, `connect --remote` prints the URL and saves an encrypted,
+mode-0600 attempt for ten minutes. Finish with the same command plus
+`--auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
+the redirected URL even if the browser could not reach that loopback address.
+A URL pasted with shell escapes, such as the backslash zsh's paste helpers put
+before `?`, `=` and `&`, is accepted. Reading the URL with `read -r url` and
+passing `--auth-url "$url"` avoids the escaping altogether.
+An attempt started with `--write` must be finished with `--write`: a finish
+that asks for another scope set refuses `pending_changed`. An attempt is
+single-use, including refusals.
+
+A completed connect publishes a new connection generation beside the sealed
+token, including when reconnecting the same account. A running host reads that
+generation and the token's stored identity on its next call: cached label names
+are reloaded and earlier search cursors refuse `unavailable` /
+`connection_changed`, telling the model to search again without the cursor.
+Starting a pending remote attempt does not change the generation. Before token
+publication, connect replaces the old generation with an invalid `connecting`
+marker; a failed token or generation publication leaves it there, so the host
+cannot reuse earlier cache state, and Google stays closed: until a connect
+completes, `brain google status` and the host report `connect_incomplete` and
+no read reaches Google, whichever token the home holds. A missing marker uses
+a stable legacy generation: homes connected before this change retain caching
+and pagination, bound to the token's stored identity, until their next
+completed connect. Any other unreadable, malformed, symlinked or oversized
+marker keeps fresh reads available but reloads the MCP catalog and labels on
+every call and offers no cursor. The host warns once on entering that state,
+naming `brain google connect` as the repair. Completing connect restores caching and pagination without a
+server restart. When the host observes changed keys or a missing token, it drops
+the previous account's page tokens immediately.
+The host never writes the generation file; only the owner's disconnect removes it. Replacing a token file by hand is
+unsupported: restart the server or wait for the five-minute label cache and
+30-minute cursor lifetime to expire.
+
+**Disconnect.** `brain google disconnect` asks Google to revoke the stored
+grant, then deletes the token file and every other Google file in the home:
+the connection generation, a pending remote attempt, a recorded revocation and
+leftovers of interrupted writes. It deletes them even when Google cannot be
+reached or refuses; the answer then says `revocation_failed` and names the
+page where you remove brain-kit's access by hand. Before it runs, it lists the
+account and those files on the controlling terminal and asks you to type
+`yes`. `--yes` skips the question for scripts; without a terminal and without
+`--yes` it refuses and changes nothing. Before it revokes, it records the
+disconnect in the home (`disconnect.json`, content-free), which it keeps:
+until you connect again, `brain google status` reports `disconnected` and
+every read refuses without contacting Google, even if the token file could
+not be deleted. Connect removes it last, once the new token and connection
+generation are in place, so a connect that fails part-way leaves Google closed
+until the next one completes. The answer's `intent` says whether that record
+was written; when it was not, the disconnect is `partial`.
+It cannot reach copies a model provider holds, backups, exports, notes and
+their git history, or output you saved from `brain google`. It exits `1`
+unless everything finished.
+
+A host home (`BRAIN_UI_GOOGLE_HOME` set) is refused with `host_home`: the
+server holds chats and stores this command cannot reach. Disconnect the host
+through the server's disconnect action (`POST /api/google/disconnect`, after
+`GET /api/google/disconnect` lists what it will do), which also deletes every
+chat marked as holding Google data unless you keep it; a kept chat still holds
+its Google data ([the action](integration-contract/http.md#google-disconnect)).
+The server records its disconnect in its home the same way, so `brain google`
+run against the host's home refuses `disconnected` too, and the server stays
+disconnected across restarts until `brain google connect` completes.
+
+**Revocation.** When Google refuses to refresh the stored grant because access
+was revoked, including the refresh an expired or revoked token's HTTP 401 sets
+off, the account is restricted: no Google call runs with that grant, and the
+data stays until you disconnect. The refusal is recorded beside the token file,
+so it survives a restart, and `brain google status` and the host's status
+report it as `revoked` with its cause. Connecting again clears it. A kept
+record that cannot be read restricts too, but it proves nothing about the grant
+at Google, so `brain google disconnect` still revokes the grant then.
+
+**Reads.** The default view is `content`; `structured` withholds mail text.
+Google's approval requests and display choices appear on the controlling
+terminal; without one the CLI declines, without retry. Prompts are serialized
+and decline after five minutes without an answer. Message lines are preserved
+and untrusted terminal controls are escaped. A search's own thread reads are
+answered Allow once and each prints an answered line on the controlling
+terminal only. Without a terminal, these automatic answers print nothing.
+Standalone has no session taint or remembered grants. Search returns one page
+with `next_cursor: null`; `--cursor` refuses because host cursors belong to a
+conversation in server memory. Narrow the query or change `--limit`.
+
+**Standalone boundary.** A local agent with shell access runs as you and can
+read your token store and its key. Policy applies only to calls through
+`brain google`. The home is `BRAIN_GOOGLE_HOME`, by default
+`$XDG_DATA_HOME/brain/google` or `~/.local/share/brain/google`.
+`BRAIN_UI_GOOGLE_HOME`, when set, takes precedence for all commands. Set
+`BRAIN_GOOGLE_TOKEN_KEY` for standalone, or `BRAIN_UI_GOOGLE_TOKEN_KEY` for the
+host home: at least 32 characters. For a standalone home, generate a key with
+`openssl rand -base64 32`. For a host home, run connect with the same
+`BRAIN_UI_GOOGLE_TOKEN_KEY` the server runs with; a different key makes the
+server report `token_key_mismatch`. Connect creates a missing standalone home
+with mode 0700. A host home must already exist before the server boots; connect
+refuses to create it. Connect writes an encrypted,
+mode-0600 token file. No OS keyring is used. Status never contacts Google;
+it reports an identity mismatch as `account_mismatch`, and reads refuse it.
+For a host home, status explicitly reports `hostCheck: "not_checked"`: the CLI
+checks placement and permissions, while only the server can check its worker
+masks, mounts, temp areas and boot-time home identity. The server fixes its
+worker masks and the home's identity at boot and checks the home's placement on
+every use, so its own status is authoritative for a host home.
+
+The home must lie outside every brain repository (`brain doctor` fails
+otherwise), be private to you, and sit below directories only you or root can
+change (a sticky directory such as `/tmp` counts). In a user namespace that
+does not map root, root's directories show the kernel's overflow uid, which
+also stands for other unmapped users. The placement check refuses this
+uncertain ownership and reports the uid. Set `BRAIN_GOOGLE_ROOT_UID` to that
+uid only where you know it is root; directories it owns above the home then
+count as root's.
 
 ## Queue intake on a UI server
 

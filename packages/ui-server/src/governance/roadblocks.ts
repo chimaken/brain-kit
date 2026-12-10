@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 
+import { isGoogleActivityTool } from "../activity/google-spans.js";
 import {
   queryGovernanceEvents,
   recordGovernanceEvent,
@@ -49,6 +50,8 @@ export interface TracedCall {
   denied: { reason: string | null } | null;
   /** Automatic expiry of a pending approval (timeout, cancellation, host stop, withdrawal). */
   expired?: { cause: string; reason: string } | null;
+  /** A Google host tool call by either of its frames' names (#5537): its output is never read. */
+  google?: boolean;
 }
 
 /** Cumulative usage of the turn's completed responses at a point in time. */
@@ -94,6 +97,7 @@ const CONTRIBUTING_KINDS = [
   "policy_block",
   "policy_confirm",
   "outward_action",
+  "google_reversible_action",
   "read_only_refusal",
   "egress_denial",
   "budget_block",
@@ -531,6 +535,10 @@ function failureCause(call: TracedCall): Cause | null {
   if (call.expired) return null;
   if (call.denied) return { category: "permission_denied", detail: "denied" };
   if (call.output === null) return null;
+  // A Google tool's output is Google content (#5537): it names no area and no
+  // cause, so the roadblock's detail and signature hold none of its text.
+  if (call.google || isGoogleActivityTool(call.tool))
+    return call.isError ? { category: "tool_error", detail: "error" } : null;
   const output = call.output;
   const shell = FAMILY_BY_TOOL[bareTool(call.tool).name.toLowerCase()] === "shell";
   const exit = shell ? exitCodeOf(output) : null;
@@ -640,6 +648,17 @@ function governanceCause(
         cause: { category: "permission_denied", detail: `confirm ${String(p.decision)}` },
         tool,
         family: toolFamily ?? "policy",
+        attach: true,
+      };
+    case "google_reversible_action":
+      if (p.decision !== "declined" && p.decision !== "refused") return null;
+      return {
+        cause: {
+          category: "permission_denied",
+          detail: `google ${String(p.operation)} ${String(p.decision)}`,
+        },
+        tool,
+        family: toolFamily ?? "google",
         attach: true,
       };
     case "outward_action":

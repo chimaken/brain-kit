@@ -42,6 +42,7 @@ import {
   APIFY_TOOL_NAMES,
   GITHUB_TOOL_NAMES,
   GITHUB_TOOL_NAME_LIST,
+  GOOGLE_TOOL_NAMES,
   WEB_TOOL_NAME_LIST,
   admitToolDispatch,
   checkEditedApproval,
@@ -134,6 +135,8 @@ export function piToolAvailabilityRefusal(turn: TurnContext, name: string): stri
     read_attachment: "readAttachment",
     ...Object.fromEntries(WEB_TOOL_NAME_LIST.map((name) => [name, "webAccess"])),
     ...Object.fromEntries(GITHUB_TOOL_NAME_LIST.map((name) => [name, "github"])),
+    // Gmail (#4207): the host decides posture per call (ruling 6), so no membership here beyond its handler.
+    ...Object.fromEntries(GOOGLE_TOOL_NAMES.map((name) => [name, "google"])),
   };
   const handler = handlers[name];
   if (
@@ -468,6 +471,15 @@ async function decidePiToolPermissionUnchecked(
       }
       effective = decision.updatedInput;
     }
+  }
+  // The Google note rule (#5126), on the input that will run: a write that
+  // would put a copied mail into the brain waits for the owner's card, and
+  // what never enters a note is refused. Routed brain writes meet it on the
+  // server's application route instead.
+  const note = await turn.bridge?.googleNoteRule?.({ toolUseId, toolName, input: effective });
+  if (note) {
+    observe(effective, "refused");
+    return { behavior: "deny", message: note };
   }
   // pi's readers query the index directly, in the worker or in process: an
   // admitted one runs only once the host indexed every application committed

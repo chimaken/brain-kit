@@ -100,14 +100,85 @@ const details: TurnJournalDetails = {
     revertible: false,
   })),
 };
+// #4216: the journal's two Google classes, reversible calls in their own section
+// and irreversible ones with the outward receipts, in the operation's words.
+const draft = "r-8f2c41d9e0b7a6c5";
+// The longest draft id Gmail's pattern admits: a letter, a hyphen and 24 digits.
+const longestDraft = `r-${"12072026".repeat(3)}`;
+const google = (
+  id: number,
+  operation: string,
+  decision: "allowed" | "approved" | "declined",
+  target: string,
+  tainted: boolean,
+  admission: "session_allowance" | null,
+) => ({
+  id,
+  at: summary.observedAt!,
+  callId: `call-${id}`,
+  tool: "brain_google_gmail",
+  operation,
+  effect: "reversible" as const,
+  target,
+  tainted,
+  decision,
+  admission,
+  revertible: false as const,
+  undoAvailable: false as const,
+});
+const googleDetails: TurnJournalDetails = {
+  ...details,
+  googleActions: [
+    google(11, "gmail.modify", "allowed", "gmail.modify", true, "session_allowance"),
+    google(12, "gmail.draft.save", "approved", draft, true, null),
+    google(13, "gmail.modify", "declined", "gmail.modify", true, null),
+  ],
+  outwardActions: [
+    ...(["approved", "refused"] as const).map((decision, i) => ({
+      id: 21 + i,
+      at: summary.observedAt!,
+      tool: "brain_google_gmail",
+      action: "google_write" as const,
+      target: i ? "gmail.trash" : draft,
+      decision,
+      historyRewrite: false,
+      revertible: false as const,
+      google: {
+        callId: `call-${21 + i}`,
+        operation: i ? "gmail.trash" : "gmail.draft.send",
+        effect: "irreversible" as const,
+      },
+    })),
+    {
+      id: 24,
+      at: summary.observedAt!,
+      tool: "brain_google_gmail",
+      action: "google_write" as const,
+      target: longestDraft,
+      decision: "approved" as const,
+      historyRewrite: false,
+      revertible: false as const,
+      google: { callId: "call-24", operation: "gmail.draft.save", effect: "irreversible" as const },
+    },
+    ...details.outwardActions!,
+  ],
+};
 
-function JournalTheme({ onOperation }: { width: number; onOperation: (body: unknown) => void }) {
+function JournalTheme({
+  onOperation,
+  withGoogle = false,
+}: {
+  width: number;
+  onOperation: (body: unknown) => void;
+  withGoogle?: boolean;
+}) {
   const [root] = useState(() => {
     const root = createBrainUiRoot({
       storage: null,
       request: async (input, init) => {
         const url = new URL(String(input), location.href);
-        if (url.pathname.endsWith("/journal")) return Response.json(details);
+        if (url.pathname.endsWith("/journal"))
+          return Response.json(withGoogle ? googleDetails : details);
         if (url.pathname.endsWith("/preview"))
           return Response.json({
             inline: true,
@@ -325,3 +396,56 @@ export const Phone = meta.story({
   },
 });
 export const Desktop = Phone.extend(atWidth(1280));
+
+export const GooglePhone = meta.story({
+  args: { withGoogle: true },
+  play: async ({ args, userEvent, globals }) => {
+    await painted(args.width, globals.theme);
+    const screen = within(document.body);
+    const disclosure = screen.getByRole("button", { name: /3 changed files/ });
+    disclosure.focus();
+    await userEvent.keyboard("{Enter}");
+    const reversible = await screen.findByRole("heading", { name: "Reversible Google calls" });
+    const outward = screen.getByRole("heading", { name: "Outward actions" });
+    await expect(
+      reversible.compareDocumentPosition(outward) & Node.DOCUMENT_POSITION_FOLLOWING,
+      "reversible calls sit ahead of the outward receipts",
+    ).toBeTruthy();
+    const section = reversible.closest<HTMLElement>("[data-google-journal-calls]")!;
+    await expect([...section.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Gmail label change · Allowed for this chatReview recommended: the chat had read text other people wrote.",
+      `Gmail draft save · Approved on its card · ${draft}Review recommended: the chat had read text other people wrote.`,
+      "Gmail label change · Declined",
+    ]);
+    const receipts = [...outward.closest("section")!.querySelectorAll("li")].map((li) =>
+      li.textContent?.trim(),
+    );
+    await expect(receipts.slice(0, 3)).toEqual([
+      `Gmail send · Approved · ${draft}`,
+      "Gmail trash · Refused",
+      `Gmail draft save · Approved · ${longestDraft}`,
+    ]);
+    const ids = [
+      ...outward.closest("section")!.querySelectorAll<HTMLElement>("[data-google-journal-target]"),
+    ];
+    await expect(ids.map((id) => id.textContent)).toEqual([draft, longestDraft]);
+    for (const id of ids) {
+      await expect(
+        getComputedStyle(id).fontFamily,
+        "outward draft ids take the reversible list's mono",
+      ).toMatch(/JetBrains Mono/);
+      await expect(getComputedStyle(id).fontSize).toBe("11.5px");
+      const range = document.createRange();
+      range.selectNodeContents(id);
+      await expect(
+        new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        `${id.textContent} stays whole on one line`,
+      ).toBe(1);
+    }
+    await expect(screen.queryByRole("button", { name: /Revert.*(Gmail|Google)|Undo/ })).toBeNull();
+    await bounds(section, "reversible Google calls");
+    await bounds(outward.closest<HTMLElement>("section")!, "outward receipts");
+    await accessible(document.querySelector<HTMLElement>("[data-turn-journal]")!);
+  },
+});
+export const GoogleDesktop = GooglePhone.extend(atWidth(1280));

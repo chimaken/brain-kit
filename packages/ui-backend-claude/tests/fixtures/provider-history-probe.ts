@@ -21,7 +21,7 @@ import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createClaudeBackend } from "../../src/backend.js";
 import { DEFAULT_PROFILES } from "../../src/profiles.js";
 import { createTurnLockBinding } from "../../src/turn-lock.js";
-import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
+import { GMAIL_POLICY, historyHost } from "../../../../tests/fixtures/provider-history-host.js";
 import {
   createFixtureWorkerStartupView,
   prepareFixtureWorkerSandbox,
@@ -30,10 +30,13 @@ import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/te
 import {
   changeRepository,
   fixtureBrain,
+  git,
   turnDataTree,
 } from "../../../../tests/fixtures/provider-history-brain.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";
 import {
+  GMAIL_CALLS,
+  GMAIL_SCENARIOS,
   REFERENCE_ACTIONS,
   REFERENCE_SCENARIOS,
   TOOL_SCENARIOS,
@@ -65,6 +68,10 @@ const CLAUDE_BINARY = [
     }
   })
   .find((path): path is string => path !== undefined)!;
+/** #4207: the brief a session retained before the host Gmail tools existed; it names no Gmail tool. */
+const RETAINED_BRIEF = "Retained brief from before the host Gmail tools: GitHub goes through the host tools.";
+/** The exact prior Gmail guidance is retained while new sessions get read approval guidance. */
+const RETAINED_READ_BRIEF = "- **Gmail goes through the host tools.** This worker holds no Google\n  credential, so `gog`, `curl` and WebFetch cannot act as the user on Google.\n  Search and read mail with `mcp__brain-ui__brain_google_gmail_search` and `mcp__brain-ui__brain_google_gmail_read`; ask for\n  view structured when ids, labels and dates are enough to act on, which keeps\n  this session untainted, and content only to read what was written. Change\n  mail only with `mcp__brain-ui__brain_google_gmail_modify`, `mcp__brain-ui__brain_google_gmail_trash`, `mcp__brain-ui__brain_google_gmail_draft` and\n  `mcp__brain-ui__brain_google_gmail_send`. If these tools answer unavailable or policy_denied, tell the\n  user what they said and stop.";
 
 function createScenarioServer(scenario: string, brain: string, capture: HistoryCapture) {
   let turnIndex = 0;
@@ -84,8 +91,12 @@ function createScenarioServer(scenario: string, brain: string, capture: HistoryC
       const tool =
         scenario === "discovery"
           ? discoveryStep !== undefined
-          : main && (TOOL_SCENARIOS.includes(scenario) ? turnOpen : sequence++ === 0);
+          : main &&
+            (TOOL_SCENARIOS.includes(scenario) || GMAIL_SCENARIOS.includes(scenario)
+              ? turnOpen
+              : sequence++ === 0);
       if (main) turnOpen = false;
+      const gmail = GMAIL_SCENARIOS.includes(scenario) ? GMAIL_CALLS[turnIndex]! : null;
       const content = discoveryStep
         ? [
             {
@@ -94,6 +105,15 @@ function createScenarioServer(scenario: string, brain: string, capture: HistoryC
               ...discoveryStep,
             },
           ]
+        : tool && gmail
+          ? [
+              {
+                type: "tool_use",
+                id: `toolu_odysseus_${turnIndex}`,
+                name: `mcp__brain-ui__${gmail.tool}`,
+                input: gmail.input,
+              },
+            ]
         : tool
           ? [
               scenario === "compute"
@@ -102,6 +122,13 @@ function createScenarioServer(scenario: string, brain: string, capture: HistoryC
                     id: `toolu_odysseus_${turnIndex}`,
                     name: "mcp__brain-ui__brain_compute_status",
                     input: { job: "cj_ithaca" },
+                  }
+                : scenario === "google"
+                ? {
+                    type: "tool_use",
+                    id: `toolu_odysseus_${turnIndex}`,
+                    name: "mcp__brain-ui__brain_google_gmail_search",
+                    input: { query: "loom", view: "structured" },
                   }
                 : scenario === "immutable"
                   ? {
@@ -237,6 +264,7 @@ async function runStandardScenario(scenario: string): Promise<HistoryCapture> {
             : { areas: [] }),
       });
       const view = createFixtureWorkerStartupView(brain);
+      // #4207: `retained` opens its session under a brief from before the Gmail tools, then resumes under the current one.
       const turn = createClaudeSdkTurn({
         backend: {
           brainPath: brain,
@@ -247,7 +275,11 @@ async function runStandardScenario(scenario: string): Promise<HistoryCapture> {
                     ? "Legacy safety policy: this session stays restricted."
                     : "Reviewed safety policy: finalized individual verdicts may restore normal.",
               }
-            : {}),
+            : scenario === "retained_read" && turnIndex === 0
+              ? { systemPromptAppend: RETAINED_READ_BRIEF }
+              : scenario === "retained" && turnIndex === 0
+                ? { systemPromptAppend: RETAINED_BRIEF }
+                : {}),
         },
         req: {
           prompt: `Odysseus checks voyage step ${turnIndex}.`,
@@ -425,6 +457,89 @@ async function runBudgetScenario(): Promise<HistoryCapture> {
   } finally {
     server.stop();
   }
+}
+
+/**
+ * #5268: the same hosted search-then-read turns on one Gmail-enabled brain, with and without the
+ * naming record. Both scenarios share the brain, so they run one after the other in one shard.
+ */
+async function runGmailScenarios(): Promise<Captures> {
+  const brain = fixtureBrain(scratch, "gmail");
+  mkdirSync(join(brain, "context/policies"), { recursive: true });
+  writeFileSync(join(brain, "context/policies/governance.md"), GMAIL_POLICY);
+  git(brain, "add", ".");
+  git(brain, "commit", "-m", "Odysseus lets Brain read the mail");
+  const gmailHome = join(scratch, "home-gmail");
+  mkdirSync(join(gmailHome, ".claude"), { recursive: true });
+  const gmailCaptures: Captures = {};
+  for (const scenario of GMAIL_SCENARIOS) {
+    const capture: HistoryCapture = { sessions: [], exchanges: [], appends: [] };
+    const server = createScenarioServer(scenario, brain, capture);
+    capture.receiver = server.origin;
+    try {
+      const gmailBackend = createClaudeBackend({
+        brainPath: brain,
+        allowedTools: ["Read", "Bash"],
+        confirmBashPatterns: [],
+        profiles: [
+          {
+            id: "fixture",
+            label: "Fixture",
+            model: PRODUCTION_MODEL,
+            billing: "api",
+            requiredEnvKeys: [],
+            buildEnv: () => ({
+              HOME: gmailHome,
+              CLAUDE_CONFIG_DIR: join(gmailHome, ".claude"),
+              ANTHROPIC_BASE_URL: server.origin,
+              ANTHROPIC_API_KEY: "offline-odysseus",
+              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+            }),
+          },
+        ],
+        log() {},
+      });
+      const gmailHost = historyHost(
+        brain,
+        {
+          ...gmailBackend,
+          async startTurn(req) {
+            return gmailBackend.startTurn({
+              ...req,
+              bridge: {
+                ...req.bridge,
+                activity(event) {
+                  if (event.kind === "prompt_prefix") capture.appends.push(event.prefix.system);
+                  req.bridge.activity?.(event);
+                },
+              },
+            });
+          },
+        },
+        { gmail: { record: scenario === "gmail_named" } },
+      );
+      try {
+        for (let turnIndex = 0; turnIndex < 3; turnIndex++) {
+          server.beginTurn(turnIndex);
+          capture.sessions.push(
+            await gmailHost.turn(
+              `Odysseus checks the mail, step ${turnIndex}.`,
+              { formFactor: "tablet", viewportWidth: 800, camera: true },
+              capture.sessions.at(-1),
+            ),
+          );
+        }
+        capture.gmail = gmailHost.gmail();
+      } finally {
+        await gmailHost.close();
+      }
+      gmailCaptures[scenario] = capture;
+    } finally {
+      server.stop();
+    }
+  }
+  return gmailCaptures;
 }
 
 async function runDiscoveryScenario(): Promise<HistoryCapture> {
@@ -614,10 +729,13 @@ const STANDARD_SCENARIOS = [
   "immutable",
   "datatree",
   "compute",
+  "google",
   "safety",
+  "retained",
+  "retained_read",
 ] as const;
 
-const ALL_SCENARIOS = [...STANDARD_SCENARIOS, "budget", "discovery"] as const;
+const ALL_SCENARIOS = [...STANDARD_SCENARIOS, "budget", ...GMAIL_SCENARIOS, "discovery"];
 
 if (process.argv[3] === "--shard") {
   const outFile = process.argv[4]!;
@@ -626,12 +744,15 @@ if (process.argv[3] === "--shard") {
   try {
     const shardCaptures: Captures = {};
     for (const scenario of shardScenarios) {
-      shardCaptures[scenario] =
-        scenario === "budget"
-          ? await runBudgetScenario()
-          : scenario === "discovery"
-            ? await runDiscoveryScenario()
-            : await runStandardScenario(scenario);
+      // `gmail` names the shard unit that runs every GMAIL_SCENARIOS entry on one brain.
+      if (scenario === "gmail") Object.assign(shardCaptures, await runGmailScenarios());
+      else
+        shardCaptures[scenario] =
+          scenario === "budget"
+            ? await runBudgetScenario()
+            : scenario === "discovery"
+              ? await runDiscoveryScenario()
+              : await runStandardScenario(scenario);
     }
     writeFileSync(outFile, JSON.stringify(shardCaptures));
   } finally {
@@ -645,8 +766,8 @@ if (process.argv[3] === "--shard") {
   const preload = join(root, "scripts/test-network-child-preload.ts");
   const workers = Math.min(6, Math.max(2, availableParallelism()), ALL_SCENARIOS.length);
   const buckets: string[][] = Array.from({ length: workers }, () => []);
-  // Place heavier scenarios (discovery, budget) first so buckets finish evenly.
-  const ordered = ["discovery", "budget", ...STANDARD_SCENARIOS];
+  // Place heavier scenarios (discovery, budget, gmail) first so buckets finish evenly.
+  const ordered = ["discovery", "budget", "gmail", ...STANDARD_SCENARIOS];
   ordered.forEach((name, index) => buckets[index % workers]!.push(name));
   const shardOutputs = buckets.map((_, index) => join(scratch, `requests-shard-${index}.json`));
   await Promise.all(

@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { DiffBlock } from "../primitives/DiffBlock.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
@@ -72,14 +73,21 @@ export interface ApprovalCardProps {
   onDeny?: () => void;
   /** Offered only when the host says this request can create a remembered grant. */
   onAlwaysAllow?: () => void;
+  /** The standing choice's own words (#4215, M1). Defaults to "Always allow". */
+  alwaysLabel?: string;
+  /** One line under the standing choice: what it keeps and where to revoke it (#4215, M1). */
+  alwaysNote?: ReactNode;
+  /** Between the head and the payload, read before it: a provenance banner (#4215, M1). */
+  top?: ReactNode;
   /** Real renderer input or other permission details, without demo content. */
   children?: ReactNode;
   /** Let full runtime tool names and targets occupy separate header lines. */
   wrapHeader?: boolean;
   /** Long decision labels wrap onto separate rows when the available width requires it. */
   wrapActions?: boolean;
-  /** Printed keys are hints; they do not change the decision's accessible name. */
-  shortcuts?: { allow: string; deny: string };
+  /** Printed keys are hints; they do not change the decision's accessible name.
+   * A card with no allow key prints none on Allow (#4215, M4). */
+  shortcuts?: { allow?: string; deny: string };
 }
 
 export function ApprovalCard(p: ApprovalCardProps) {
@@ -115,6 +123,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
   };
   const badgeWrap: CSSProperties = { flex: "none", display: "flex" };
   const diffWrap: CSSProperties = { margin: "9px 0 8px" };
+  const topWrap: CSSProperties = { marginTop: 9 };
   const riskRow: CSSProperties = {
     display: "flex",
     alignItems: "center",
@@ -139,13 +148,18 @@ export function ApprovalCard(p: ApprovalCardProps) {
     minHeight: p.wrapActions ? 44 : undefined,
   };
   const denyMount: CSSProperties = { flex: "0 0 auto", minWidth: 96, minHeight: 44, width: "auto" };
+  const alwaysNoteStyle: CSSProperties = {
+    marginTop: 5,
+    font: `400 11px/1.5 ${font.body}`,
+    color: color.inkMute,
+  };
 
   const diff =
     p.diff ?? "- seats: 40\n+ seats: 24\n- format: talk (45 min)\n+ format: workshop (90 min)";
   const risk = p.risk ?? "overwrites a field referenced by 2 other docs";
 
   return (
-    <div style={box} data-kit-approval-card>
+    <div style={box} data-kit-approval-card onKeyDownCapture={guardApprovalActivation}>
       <div style={head}>
         <Icon icon={p.toolIcon || "edit"} size={14} color={accent.amber.ink} />
         <span style={toolStyle}>{p.tool ?? "Edit"}</span>
@@ -154,6 +168,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
           <Chip label={p.badge || "Approval needed"} tone="amber" variant="soft" mono={false} />
         </span>
       </div>
+      {p.top ? (
+        <div style={topWrap} data-kit-approval-top="">
+          {p.top}
+        </div>
+      ) : null}
       {diff ? (
         <div style={diffWrap}>
           <DiffBlock text={diff} variant="inset" />
@@ -168,7 +187,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
       ) : null}
       <div style={actions} data-kit-approval-actions>
         <Button
-          label={`${p.allowLabel || "Allow"}${p.shortcuts ? ` ${p.shortcuts.allow}` : ""}`}
+          label={`${p.allowLabel || "Allow"}${p.shortcuts?.allow ? ` ${p.shortcuts.allow}` : ""}`}
           ariaLabel={
             p.shortcuts
               ? [p.allowLabel || "Allow", p.allowEffect].filter(Boolean).join(", ")
@@ -192,15 +211,22 @@ export function ApprovalCard(p: ApprovalCardProps) {
         />
       </div>
       {p.onAlwaysAllow ? (
-        <Button
-          label="Always allow"
-          effect="write_policy"
-          tone="quiet"
-          size="md"
-          center
-          style={{ marginTop: 8, minHeight: 44 }}
-          onClick={p.onAlwaysAllow}
-        />
+        <div style={{ marginTop: 8 }} data-kit-approval-always="">
+          <Button
+            label={p.alwaysLabel || "Always allow"}
+            effect="write_policy"
+            tone="quiet"
+            size="md"
+            center
+            style={{ minHeight: 44 }}
+            onClick={p.onAlwaysAllow}
+          />
+          {p.alwaysNote ? (
+            <div style={alwaysNoteStyle} data-kit-approval-always-note="">
+              {p.alwaysNote}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

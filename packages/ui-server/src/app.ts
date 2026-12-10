@@ -1,3 +1,10 @@
+import { createGoogleApprovalRoutes } from "./routes/google-approvals.js";
+import {
+  googleBrainId,
+  googleLedgerPath,
+  openGoogleLedger,
+} from "@schlessera/brain-common/internal/google-ledger";
+import { createGoogleAllowances } from "./google/allowances.js";
 import { credentialedIndexRefresh } from "./brain/credentialed-index-refresh.js";
 import { indexFailureLog } from "./brain/index-failure.js";
 import {
@@ -53,7 +60,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Database } from "bun:sqlite";
 import { cors } from "hono/cors";
 import { serveStatic } from "hono/bun";
-import { dirname, join, resolve } from "path";
+import { dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createTurnScope } from "./brain/turn-scope.js";
@@ -68,12 +75,41 @@ import { createTurnJournal } from "./brain/turn-journal.js";
 import { createJournalRoutes } from "./routes/journal.js";
 import { createTurnReverts } from "./brain/turn-revert.js";
 import { createTurnRevertRoutes } from "./routes/turn-revert.js";
+import { createGoogleCredential } from "./google/credential.js";
+import { createGoogleStateWrites, isDraftSendLocked } from "./google/state-writes.js";
+import { initializeGoogleWrites } from "./google/startup.js";
+import { createGoogleToolsHost, googlePrincipalKind } from "./google/host.js";
+import { createGmailWriteFactories } from "./google/gmail-writes.js";
+import { governancePolicyReaderFor } from "./brain/governance-policy.js";
+import { createGoogleReadGrants } from "./google/read-grants.js";
+import {
+  createGoogleReadApprovals,
+  type GoogleReadApprovalStorage,
+} from "./google/read-approvals.js";
+import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
+import { createGoogleDisconnectRoutes } from "./routes/google-disconnect.js";
+import { createGoogleDisconnect } from "./google/disconnect.js";
+import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
+import { createGoogleNotePrints } from "./google/note-prints.js";
+import { createGoogleNoteGuard } from "./google/note-guard.js";
+import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
+import {
+  createGoogleHistoryAdmission,
+  createGoogleTrainingGate,
+  googleVoiceConfirmed,
+} from "./google/training.js";
+import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
+import { createGoogleDetailRoutes } from "./routes/google-details.js";
+import { createGoogleUndoRoutes } from "./routes/google-undo.js";
+import { createGoogleInverseReader } from "./google/undo.js";
+import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
 import {
   ambientExecConfig,
   apifyLedgerPath,
   apifyTokenSource,
   computeConfigForDbPath,
   githubToolsTokenSource,
+  googleHostEnv,
   referenceCredentialValues,
   resolveComputeConfig,
   resolveServerConfig,
@@ -199,7 +235,12 @@ import { createHygieneReview } from "./inbox/hygiene-review.js";
 import { createMediaEffects } from "./inbox/media-effects.js";
 import { createHygieneReviewRoutes } from "./routes/hygiene-review.js";
 import { createInboxStream } from "./inbox/stream.js";
-import { isUsablePrincipal, prunePrincipals, resolvePrincipal } from "./db/principals.js";
+import {
+  isUsablePrincipal,
+  prunePrincipals,
+  resolvePrincipal,
+  type Principal,
+} from "./db/principals.js";
 import {
   getAutoAllowedTools,
   getBillingOverrides,
@@ -310,10 +351,19 @@ export interface CreateAppOptions {
       | "workerEnvExtra"
     >
   >;
+  /**
+   * @internal Test overrides for the host's Google credential (#4206): the
+   * OAuth token endpoint's transport. Production calls Google's endpoint.
+   */
+  googleOverrides?: Pick<import("./google/credential.js").GoogleCredentialOptions, "fetch">;
   /** Tighten ordinary hosted turns to the read-only brain profile. Default: governed. */
   workerProfile?: "governed" | "strict";
   /** @internal `false` starts no host web executor even where pi is configured (#3686). */
   webTools?: false;
+  /** @internal A test's loopback MCP server; production uses Google's fixed endpoint. */
+  googleMcpFetch?: import("@schlessera/brain-common/internal/google-mcp").McpFetch;
+  /** @internal Prepared writes for offline tests; production uses the MCP write factories for modify and draft save (#4213). */
+  googlePreparedWrites?: import("./google/write-engine.js").GoogleWriteFactories;
   /** Full SemVer minima composed with package requirements; unknown explicit identities refuse startup. */
   versionRequirements?: HostVersionRequirements;
   /**
@@ -553,7 +603,31 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   if (layout.computeStateDir) mkdirSync(layout.computeStateDir, { recursive: true, mode: 0o700 });
   // The manager verifies its fixed topology and root-private state. These are
   // exact masks, not app-owned directories to enumerate or mask by parent.
-  const nativeMaskPaths = nativeReady.privatePaths;
+  // The Google home (#4206) is one too: the configured home as it resolves at
+  // boot, held open so a directory put in its place is told from it, and the
+  // default homes under the server's HOME, each only where a mask is safe for
+  // every launcher and a worker can reach it; never a reason to refuse the boot or a launch.
+  const googleEnv = googleHostEnv(config.dbPath);
+  const googleBrain = googleBrainId(config.brainPath);
+  if (googleEnv.ledgerPath && isAbsolute(googleEnv.ledgerPath)) {
+    privateStatePaths.push({ setting: "BRAIN_GOOGLE_LEDGER", path: googleEnv.ledgerPath });
+    privateStatePaths.push(
+      { setting: "Google ledger WAL", path: googleEnv.ledgerPath + "-wal" },
+      { setting: "Google ledger SHM", path: googleEnv.ledgerPath + "-shm" },
+    );
+  }
+  // The CLI's environment is the one a hosted sync's SSH transport gets: its HOME and agent socket.
+  const cliEnv = subprocessEnv("brainCli");
+  const googleLayout = googleHostLayout({
+    brainPath: config.brainPath,
+    dbPath: config.dbPath,
+    serverHome: cliEnv.HOME,
+    transportEnv: cliEnv,
+  });
+  const googleMasks = googleWorkerMasks(googleEnv.home, googleLayout, { hold: true });
+  const nativeMaskPaths = [...nativeReady.privatePaths, ...googleMasks.paths];
+  // Pi's agent directory, as the pi backend reads it, holds the npm resources a pi worker binds (#5540).
+  const piAgentDir = resolveWebSearchEnv().PI_CODING_AGENT_DIR;
   try {
     assertOperationalStateOutsideBrain({
       brainPath: config.brainPath,
@@ -561,6 +635,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       privateStatePaths,
     });
   } catch (error) {
+    googleMasks.close();
     if (ephemeralJournal) rmSync(journalRoot, { recursive: true, force: true });
     observability.logger("brain").emit({
       severityText: "ERROR",
@@ -575,11 +650,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     fsid: nativeReady.fsid,
     brainUuid: nativeReady.brainUuid,
   }).catch((error) => {
+    googleMasks.close();
     if (ephemeralJournal) rmSync(journalRoot, { recursive: true, force: true });
     throw error;
   });
   // One disposer stack for a failed start and close() (#2514).
   const disposal = createAppDisposal();
+  // The Google masks (#4206) are released last, once every worker that could see under them has ended.
+  disposal.own("google-masks", () => googleMasks.close());
   disposal.own("native-leases", () => nativeLeases.close());
   // An ephemeral journal's siblings go with it, once their users have drained.
   if (ephemeralJournal)
@@ -735,6 +813,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     const hostExecution = createHostExecution({
       nativeManager,
       nativeMaskPaths,
+      serverMaskPaths: googleMasks.serverPaths,
+      googleHomes: googleMasks.homes,
+      // The settings an agent worker binds besides the exec helpers, named in a refusal of a bind that would show a Google home (#5540).
+      boundSettings: [
+        ...(config.agent.claudeCodePath
+          ? [{ setting: "CLAUDE_CODE_PATH", path: config.agent.claudeCodePath }]
+          : []),
+        ...(piAgentDir ? [{ setting: "PI_CODING_AGENT_DIR", path: piAgentDir }] : []),
+      ],
       ...(providerRelay ? { providerRelay } : {}),
       profile: options.workerProfile,
       brainPath: config.brainPath,
@@ -1358,6 +1445,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
             ? { tempDomain: { statePath: resolve(config.dbPath) } }
             : {}),
           maskPaths: turnMaskPaths,
+          serverMaskPaths: googleMasks.serverPaths,
         },
       },
       nativeManager,
@@ -1454,6 +1542,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
           ? { tempDomain: { statePath: resolve(config.dbPath) } }
           : {}),
         maskPaths: turnMaskPaths,
+        serverMaskPaths: googleMasks.serverPaths,
       },
       ...(referenceWorktrees ? { worktrees: referenceWorktrees } : {}),
       isAuthorized(id) {
@@ -1609,6 +1698,231 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       apifyLedger?.close();
       apifyLedger = undefined;
     });
+    // The host's Google credential (#4206): the home, the key and the token
+    // file are checked at first use, and one that fails a check makes Google
+    // unavailable with its reason, never this boot. Its masks are in
+    // nativeMaskPaths and the maintenance-only serverMaskPaths above.
+    const google = createGoogleCredential({
+      env: googleEnv,
+      layout: googleLayout,
+      masks: googleMasks,
+      ...options.googleOverrides,
+      report: (message, { severity, state, reason }) =>
+        brainLog.emit({
+          severityText: severity,
+          body: message,
+          attributes: { "google.state": state, ...(reason ? { "google.reason": reason } : {}) },
+        }),
+    });
+    // Host Gmail tools (#4207): the owner only, under the turn's frozen policy.
+    // The owner is the owner account as the account partition knows it: an
+    // owner login, or the ambient principal where the auth mode makes it the
+    // owner (no auth, Tailscale); a proxy's upstream users are each their own
+    // account and never the owner of the host's Google credential. The
+    // session's G6 taint commits before any content view reaches a turn, and a
+    // record that is not made withholds it; a structured view records nothing.
+    const googleEpoch = crypto.randomUUID();
+    const googleState = createGoogleStateWrites(db, writer);
+    const googleAllowances = createGoogleAllowances(db, writer);
+    const googleStartup = await initializeGoogleWrites(
+      googleState,
+      (message) => brainLog.emit({ severityText: "WARN", body: message }),
+      () => googleAllowances.clearOldEpochs(googleEpoch),
+    );
+    disposal.own("google-startup", () => googleStartup.close());
+    const openCurrentGoogleLedger = () => {
+      if (!googleEnv.ledgerPath)
+        throw new Error(
+          "Google standing approvals require an explicit absolute ledger path with an in-memory database",
+        );
+      return openGoogleLedger(googleLedgerPath(googleEnv.ledgerPath, config.brainPath));
+    };
+    const googleReadGrants = createGoogleReadGrants(db, writer, (body) =>
+      brainLog.emit({ severityText: "WARN", body }),
+    );
+    // The admitted policy's `google` block and hash from one read, so a grant is checked against the policy a read decides with.
+    const googlePolicy = () => {
+      const loaded = governancePolicyReaderFor(config.brainPath).load();
+      return { google: loaded.policy.google, hash: loaded.hash ?? "missing" };
+    };
+    const googlePolicyHash = () => googlePolicy().hash;
+    const googleOwner = (principal: Principal) =>
+      googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner";
+    // Old epochs are unusable even if cleanup fails; the next read reconciles again.
+    await googleReadGrants.clearOldEpochs(googleEpoch).catch(() =>
+      brainLog.emit({
+        severityText: "WARN",
+        body: "Old Google read grants could not be removed; old epochs remain unusable.",
+      }),
+    );
+    const googleReadStorage: GoogleReadApprovalStorage = {
+      store: googleReadGrants,
+      brainId: googleBrain,
+      hostEpoch: googleEpoch,
+      policyHash: googlePolicyHash,
+      answered: (answer) =>
+        host.clients.broadcast(
+          {
+            type: "google_read_answered",
+            sessionId: answer.sessionId,
+            turnId: answer.turnId,
+            answer,
+          },
+          undefined,
+          undefined,
+          (principalId) => {
+            const principal = resolvePrincipal(db, principalId),
+              chat = resolveChat(db, { sessionId: answer.sessionId });
+            return (
+              !!principal &&
+              googleOwner(principal) &&
+              !("refused" in chat) &&
+              chatOwnedBy(db, chat, principalId)
+            );
+          },
+        ),
+    };
+    const googleReadContext = createGoogleReadApprovals({
+      credential: google,
+      principal: (id) => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+      storage: googleReadStorage,
+      now: Date.now,
+      report: (body) => brainLog.emit({ severityText: "WARN", body }),
+    });
+    // The owner's "does not train on my data" confirmations (#5127): a Google result reaches a turn's model
+    // provider, or a voice provider, only under one for that recipient and the policy's account.
+    const googleTraining = createGoogleTrainingConfirmations(db, writer, (body) =>
+      brainLog.emit({ severityText: "WARN", body }),
+    );
+    const googleTrainingGate = createGoogleTrainingGate({
+      store: googleTraining,
+      brainId: googleBrain,
+      now: Date.now,
+      principal: (id) => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+      report: (body) => brainLog.emit({ severityText: "WARN", body }),
+    });
+    // Each chat a Google result reaches is marked first, per account (#5124, #5547), so disconnect finds it and a later
+    // model or voice provider is admitted per account; a chat that cannot be marked gets no result.
+    const googleDisconnectStore = createGoogleDisconnectStore(db, writer);
+    // The note rule (#5126): each Google result's content-free record for its chat, and the gate every brain write passes in a chat that read mail.
+    const googleNotePrints = createGoogleNotePrints(db, writer);
+    const googleNoteGuard = createGoogleNoteGuard({
+      store: googleNotePrints,
+      principal: (id) => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+      report: (body) => brainLog.emit({ severityText: "WARN", body }),
+    });
+    const googleTools = createGoogleToolsHost({
+      writes: {
+        brainId: googleBrain,
+        hostEpoch: googleEpoch,
+        ledger: openCurrentGoogleLedger,
+        allowances: googleAllowances,
+        resolveAccount: (account) => google.resolveAccount(account),
+        currentPolicyHash: googlePolicyHash,
+        state: googleState,
+        ready: googleStartup.ready,
+        currentPolicy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
+        isDraftLocked: (account, draft, epoch, now) =>
+          isDraftSendLocked(db, googleBrain, account, draft, epoch, now),
+        // Every Gmail write runs over Google's MCP write tools; a send's digest goes through the ledger (#4214).
+        preparedWrites:
+          options.googlePreparedWrites ??
+          createGmailWriteFactories({ db, brainId: googleBrain, ledger: openCurrentGoogleLedger }),
+      },
+      inverses: createGoogleInverseReader(db),
+      readApprovals: googleReadStorage,
+      training: googleTrainingGate,
+      credential: google,
+      fetch: options.googleMcpFetch,
+      principal: (id) => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+      marked: async (turn, account) => {
+        const sessionId = turn.sessionId();
+        if (!sessionId) throw new Error("The chat has no session to mark yet.");
+        await googleDisconnectStore.mark(sessionId, account, Date.now());
+      },
+      covered: async (turn) => {
+        const sessionId = turn.sessionId();
+        if (!sessionId) throw new Error("The chat has no session to cover for its note check yet.");
+        await googleNotePrints.cover(sessionId, Date.now());
+      },
+      noted: async (turn, prints) => {
+        const sessionId = turn.sessionId();
+        if (!sessionId)
+          throw new Error("The chat has no session to record for its note check yet.");
+        return googleNotePrints.record(sessionId, prints, Date.now());
+      },
+      untrusted: async (turn, event) => {
+        const collection = db
+          .query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?")
+          .get(turn.turnId) as { id: string; policy_hash: string | null } | null;
+        const observed = occurrence(
+          collection?.id ?? crypto.randomUUID(),
+          "compute_input",
+          null,
+          "finalized",
+        );
+        observed.admission = {
+          trusted: false,
+          policyHash: collection?.policy_hash ?? null,
+          trustRevision: "0",
+        };
+        const recorded = await activity.governanceWrites.firstTaint({
+          kind: "taint",
+          payload: {
+            source: "google_result",
+            tool: event.tool,
+            detail: event.detail.slice(0, 200),
+            occurrence: observed,
+          },
+          sessionId: turn.sessionId(),
+          turnId: turn.turnId,
+          actor: turn.posture,
+          model: null,
+          profile: null,
+        });
+        // A fresh occurrence the store did not keep (a restricted turn's lost record) is no record: the content is withheld.
+        if (!recorded) throw new Error("The google_result taint was not recorded.");
+      },
+      audit: async (scope, event) => {
+        await activity.governanceWrites.record({
+          kind: "google_call",
+          payload: event,
+          sessionId: scope.sessionId,
+          turnId: scope.turnId,
+          actor: scope.actor,
+          model: null,
+          profile: null,
+        });
+      },
+      // A disconnect withdraws the Google cards its cancelled calls still wait on (#5124).
+      withdrawCard: (toolUseId, reason) =>
+        host.coordinator.expireApproval(
+          toolUseId,
+          reason,
+          "operation_cancelled",
+          (pending) => pending.request.kind === "google",
+        ),
+      report: (message) => brainLog.emit({ severityText: "WARN", body: message }),
+    });
+    disposal.own("google-tools", () => googleTools.close?.());
+    // The one check before any model receives a chat's history (#5547): the Google results it already holds reach a
+    // turn's recipient only under a confirmation for each account its marker names; a refusal is audited like a call's.
+    const googleHistory = createGoogleHistoryAdmission({
+      gate: googleTrainingGate,
+      accounts: (sessionId) => googleDisconnectStore.accounts(sessionId),
+      audit: async (scope, event) => {
+        await activity.governanceWrites.record({
+          kind: "google_call",
+          payload: event,
+          sessionId: scope.sessionId,
+          turnId: scope.turnId,
+          actor: scope.actor,
+          model: null,
+          profile: null,
+        });
+      },
+      report: (body) => brainLog.emit({ severityText: "WARN", body }),
+    });
     const safetyHistory = new SafetyHistory(
       db,
       (principal) => {
@@ -1705,6 +2019,24 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       ...(referenceTools ? { referenceTools } : {}),
       apify: apifyHost,
       githubTools,
+      google,
+      googleTools,
+      googleState,
+      googleOwner,
+      googleReadGrants,
+      googleNoteGuard,
+      googleHistory,
+      // Per account (#5547): one the chat's marker names, or without one the policy's.
+      googleVoiceConfirmed: (providerId, named) => {
+        let account: string | null | undefined = named;
+        if (account === undefined)
+          try {
+            account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account;
+          } catch {
+            account = null;
+          }
+        return googleVoiceConfirmed(googleTraining, googleBrain, providerId, account);
+      },
       sessionProfiles,
       maintenance: boundary.maintenance,
       budgets,
@@ -2157,6 +2489,19 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         },
         getSafetyRecording: () => activity.governanceWrites.recordingStatus(),
         recoverSafetyRecording: (actor) => activity.governanceWrites.recoverRecording(actor),
+        getGoogle: async (principalId) => {
+          if (
+            googlePrincipalKind(resolvePrincipal(db, principalId), authMode, Date.now()) !== "owner"
+          )
+            return undefined;
+          const status = await google.status();
+          return {
+            state: status.state,
+            reason: status.reason,
+            revocation: status.revocation ?? null,
+            disconnect: status.disconnect ?? null,
+          };
+        },
       }),
     );
     // Host readers of the index wait for application updates queued before them (#2835).
@@ -2202,6 +2547,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       createSessionRoutes({
         registry,
         db,
+        googleReadAnswers: (id, principalId) => {
+          const principal = principalId ? resolvePrincipal(db, principalId) : null;
+          const chat = resolveChat(db, { sessionId: id });
+          return principal &&
+            googleOwner(principal) &&
+            !("refused" in chat) &&
+            chatOwnedBy(db, chat, principal.id)
+            ? googleReadGrants.answers(id)
+            : [];
+        },
         labels: host.labels !== null,
         prepareHistory: (id, messages) => host.prepareHistory(id, messages),
         settled: () => host.historySettled(),
@@ -2231,6 +2586,97 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         settled: () => host.historySettled(),
       }),
     );
+    // The Gmail display route (#4207): a returned message's full body for the
+    // owner, decided again under the brain's current policy, never provider context.
+    app.route(
+      "/api",
+      createGoogleDetailRoutes({
+        tools: googleTools,
+        policy: googlePolicy,
+        principalValid: (principal) => host.isPrincipalValid(principal),
+        owns: (principal, sessionId) => {
+          const chat = resolveChat(db, { sessionId });
+          return !("refused" in chat) && chatOwnedBy(db, chat, principal.id);
+        },
+        retired: (sessionId) => host.catalog.chatRetired?.({ sessionId }) === true,
+        history: async (sessionId) => {
+          const stored = db
+            .query("SELECT backend_id AS backendId FROM sessions WHERE id = ?")
+            .get(sessionId) as { backendId: string | null } | null;
+          return (await registry.getBackendForSession(stored?.backendId ?? null)).getHistory(
+            sessionId,
+          );
+        },
+        settled: () => host.historySettled(),
+      }),
+    );
+    app.route(
+      "/api",
+      createGoogleApprovalRoutes({
+        brainId: googleBrain,
+        hostEpoch: googleEpoch,
+        ledger: openCurrentGoogleLedger,
+        allowances: googleAllowances,
+        policyHash: googlePolicyHash,
+        authorized: (id) =>
+          googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+        owns: (id, sessionId) => {
+          const chat = resolveChat(db, { sessionId });
+          return !("refused" in chat) && chatOwnedBy(db, chat, id);
+        },
+        tainted: (sessionId) => !!activity.governanceWrites.taint(null, sessionId),
+      }),
+    );
+    // The owner's undo of a reversible Gmail write from the journal (#4217), through the host's own transport.
+    app.route(
+      "/api",
+      createGoogleUndoRoutes({
+        undo: () => googleTools.undo,
+        authorized: (id) =>
+          googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+        owns: (id, sessionId) => {
+          const chat = resolveChat(db, { sessionId });
+          return (
+            !("refused" in chat) &&
+            chatOwnedBy(db, chat, id) &&
+            !host.catalog.chatRetired?.({ sessionId })
+          );
+        },
+      }),
+    );
+    app.route(
+      "/api",
+      createGoogleTrainingConfirmationRoutes({
+        brainId: googleBrain,
+        store: googleTraining,
+        authorized: (id) =>
+          googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+      }),
+    );
+    app.route(
+      "/api",
+      createGoogleReadGrantRoutes({
+        brainId: googleBrain,
+        store: googleReadGrants,
+        authorized: (id) =>
+          googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+        owns: (id, sessionId) => {
+          const chat = resolveChat(db, { sessionId });
+          return (
+            !("refused" in chat) &&
+            chatOwnedBy(db, chat, id) &&
+            !host.catalog.chatRetired?.({ sessionId })
+          );
+        },
+        context: (principalId, sessionId) =>
+          googleReadContext.context({
+            principalId,
+            sessionId: () => sessionId,
+            policy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
+            policyHash: googlePolicyHash,
+          }),
+      }),
+    );
     // Explicit local chat deletion (#3230), on a catalog that can retire chats.
     if (host.catalog.retireChat && host.catalog.cleanChatStore) {
       const chatDeletion = (host.chatDeletion = createChatDeletion({
@@ -2255,6 +2701,23 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         }),
       );
     }
+    // The owner's Google disconnect (#5124): revoke, remove the token, purge the host stores, delete the marked chats not kept.
+    app.route(
+      "/api",
+      createGoogleDisconnectRoutes({
+        authorized: (id) =>
+          googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+        disconnect: createGoogleDisconnect({
+          db,
+          store: googleDisconnectStore,
+          credential: google,
+          tools: googleTools,
+          authMode,
+          ...(host.chatDeletion ? { deletion: host.chatDeletion } : {}),
+          report: (body) => brainLog.emit({ severityText: "WARN", body }),
+        }),
+      }),
+    );
     app.route("/api", createJournalRoutes({ journal, codeHistory }));
     const storageHistory = createStorageHistory(db, config.brainPath, { writer });
     disposal.own("storage-history-flush", async () => {

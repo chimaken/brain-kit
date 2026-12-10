@@ -11,13 +11,15 @@ export type RunBilling =
 
 /**
  * Profile identity + billing mode for a turn's root span. When the slot has no
- * resolved profile id (a resumed session whose pin was dropped), the backend
- * runs its default profile — the backend's first roster entry — so THAT
- * profile's identity and billing are recorded, not the dead pin's. Hidden
- * profiles are included: a session pinned to a profile the user later hid
- * still runs on it and must classify as it. Never throws: an unreadable
- * roster records no billing attrs, and the rollup leaves billing unknown
- * rather than inferring it from server credentials.
+ * resolved profile id (a resumed session whose pin was dropped), the backend's
+ * default profile stands in: its own first roster entry, which the preferred
+ * default never reorders (#5550). A turn then names that profile to the
+ * backend, so THAT profile's identity and billing are recorded and run, not
+ * the dead pin's. Hidden profiles are included: a session pinned to a profile
+ * the user later hid still runs on it and must classify as it. Never throws:
+ * an unreadable roster, or a registry without `runProfile` for a dropped pin,
+ * records no billing attrs, and the rollup leaves billing unknown rather than
+ * inferring it from server credentials.
  */
 export async function resolveRunBilling(
   registry: BackendRegistry,
@@ -29,9 +31,9 @@ export async function resolveRunBilling(
 > {
   try {
     const providers = await registry.listAllProviders({ includeHidden: true });
-    const resolved = profileId
-      ? providers.find((provider) => provider.id === profileId)
-      : providers.find((provider) => provider.backendId === backendId);
+    const id = profileId ?? (await registry.runProfile?.(backendId, undefined))?.id;
+    const resolved =
+      id === undefined ? undefined : providers.find((provider) => provider.id === id);
     if (!resolved) return undefined;
     return {
       profileId: resolved.id,

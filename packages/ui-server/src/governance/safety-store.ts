@@ -1919,8 +1919,21 @@ function readSafetyProjection(
   const { s, scope, args } = safetyScope(db, turnId, sessionId);
   // Explicit columns: enforcement never reads the display-only tool_reuse (#4513).
   const cs = db
-    .query(`SELECT ${COLLECTION_COLUMNS} FROM safety_collections c WHERE ${scope} ORDER BY c.rowid`)
-    .all(...args) as Collection[];
+    .query(`SELECT ${COLLECTION_COLUMNS},json_valid(c.acknowledged) IS 1 readable,
+      CASE WHEN json_valid(c.acknowledged) THEN json_array_length(c.acknowledged) ELSE 0 END acknowledged_count
+      FROM safety_collections c WHERE ${scope} ORDER BY c.rowid`)
+    .all(...args) as (Collection & { readable: number; acknowledged_count: number })[];
+  // Match the allowance continuity view: JSON5/JSONB cannot establish a normal interval.
+  if (
+    cs.some((c) => !c.readable) ||
+    one<{ n: number }>(
+      db,
+      `SELECT EXISTS(SELECT 1 FROM safety_records r JOIN safety_collections c ON c.id=r.collection_id
+    WHERE r.kind='occurrence' AND json_valid(r.payload) IS NOT 1 AND ${scope}) n`,
+      ...args,
+    ).n
+  )
+    throw new SafetyUnavailable("Safety evidence is unreadable");
   const epochs = cs.slice(0, 128).map((c) => {
     const acknowledged = JSON.parse(c.acknowledged) as string[];
     const complete =
@@ -1939,9 +1952,7 @@ function readSafetyProjection(
   const unknown =
     cs.length === 0 ||
     cs.length > 128 ||
-    cs.some(
-      (c) => c.gap || c.failure || JSON.parse(c.acknowledged).length < SAFETY_DETECTORS.length,
-    ) ||
+    cs.some((c) => c.gap || c.failure || c.acknowledged_count < SAFETY_DETECTORS.length) ||
     (!!s && s.classification !== "new");
   const aggregate = one<{ n: number }>(
     db,

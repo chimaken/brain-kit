@@ -460,7 +460,7 @@ describe("runSession", () => {
     expect(observability.metrics.value("turns.completed")).toBe(1);
   });
 
-  test("a dropped stored profile is warned, explained, and run through the backend default", async () => {
+  test("a dropped stored profile is warned, explained, and run through the backend default, named by id (#5550)", async () => {
     const requests: StartTurnRequest[] = [];
     const backend = makeFakeBackend({
       id: "fake",
@@ -479,7 +479,8 @@ describe("runSession", () => {
     });
 
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.profileId).toBeUndefined();
+    // The backend's own first profile, resolved once and named, so what runs is what the turn is billed as.
+    expect(requests[0]!.profileId, "DROPPED_PIN_RUNS_NAMED_DEFAULT").toBe("default");
     expect(
       sent.some(
         (message) =>

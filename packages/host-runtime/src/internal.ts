@@ -35,6 +35,13 @@ export type {
 export { parseMountinfo } from "./server/namespace-qualification.js";
 export type { MountRow } from "./server/namespace-qualification.js";
 export {
+  kernelEnforcesPermissions,
+  registerWorkerPrivateHomes,
+  workerPrivateHomeRefusal,
+  WorkerPrivateHomeError,
+} from "./server/worker-private-homes.js";
+export type { WorkerFilesystemReads, WorkerHomeSetting } from "./server/worker-private-homes.js";
+export {
   egressWorkerReadPaths,
   launchAgentWorker,
   launchAgentWorkerAsync,
@@ -153,7 +160,13 @@ export {
 export type { WorkerStateLimits } from "./server/worker-state-limits.js";
 export { resolveMaintenanceTempLimits } from "./server/worker-state-limits.js";
 export { hostMaintenanceTempLimits } from "./server/maintenance-temp-limits.js";
-export { workerHostProven, HOST_MASKS, MAINTENANCE_HOME } from "./server/worker-launcher.js";
+export {
+  workerHostProven,
+  workerMaskCover,
+  workerSystemPaths,
+  HOST_MASKS,
+  MAINTENANCE_HOME,
+} from "./server/worker-launcher.js";
 export {
   CREDENTIAL_FREE_ENV,
   prepareMaintenanceGitInput,

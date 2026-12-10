@@ -50,6 +50,12 @@ export function createSocketLease(options: SocketLeaseOptions) {
           if (current() && options.active()) options.onMessage(message);
         },
       },
+      // A Google approval the page cannot read (#5478) enters as its approval
+      // request, carrying only what the client kept. The chat shows its raw
+      // input and refuses it; it never sends an approval for it.
+      onUnreadableGoogleApproval: (approval) => {
+        if (current() && options.active()) options.onMessage(approval);
+      },
       onStatusChange: (status) => {
         if (current()) options.onStatusChange(status);
       },

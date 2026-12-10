@@ -1,4 +1,10 @@
+import { googleSendRefusal } from "./google-mail-approval.js";
 import { PolicyChangeCard } from "./policy-change-card.js";
+import {
+  GoogleReadApproval,
+  isGoogleReadRequest,
+  type ApprovalHandler,
+} from "./google-read-approval.js";
 import { ToolSafetyIndicator } from "./safety-indicator.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { TextButton } from "@schlessera/brain-ui-kit";
@@ -8,14 +14,21 @@ import { awaitsDecision, useChatStore, type ToolCall } from "../../stores/chat-s
 import { restoredApprovalWord } from "../../lib/restored-approvals.js";
 import { cn } from "../../lib/utils.js";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { getToolLabel, getTouchedFile, formatTokenCount } from "./tool-views.js";
+import {
+  ClampedPre,
+  getToolLabel,
+  getTouchedFile,
+  formatTokenCount,
+  PlainInputView,
+} from "./tool-views.js";
 import { formatDuration } from "../../lib/duration.js";
-import { registerBuiltinRenderers, GENERIC_RENDERER } from "./renderers/index.js";
+import { fallbackRenderer, registerBuiltinRenderers, GENERIC_RENDERER } from "./renderers/index.js";
+import type { ToolRenderer, ToolRendererRegistry } from "@schlessera/brain-ui-sdk/client";
 import { linkToolView } from "./renderers/payload-cache.js";
-import type { ToolRenderer } from "@schlessera/brain-ui-sdk/client";
 import { useShallow } from "zustand/react/shallow";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
+import { RefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { useActivityStore, spanForTool, childSpans } from "../../stores/activity-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useNow } from "../../hooks/use-now.js";
@@ -47,7 +60,7 @@ export function ToolCallTimeline({
   turnId,
 }: {
   toolCalls: ToolCall[];
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   /** Parent message still streaming — keep the timeline open while work runs. */
   live?: boolean;
   turnId?: string;
@@ -131,7 +144,7 @@ export function ToolCallTimelineCell({
 }: {
   toolCalls: ToolCall[];
   toolIndex: number;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   live: boolean;
   collapsed: boolean;
   onExpand: () => void;
@@ -242,7 +255,7 @@ function TimelineSummaryRow({
 type EntryProps = {
   toolCall: ToolCall;
   backendId: string;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   turnId?: string;
 };
 
@@ -270,19 +283,49 @@ const ToolCallEntry = memo(function ToolCallEntry(props: EntryProps) {
     prevStatus.current = toolCall.status;
   }, [toolCall.status]);
 
+  // The row owns focus recovery for its approval card (#5579): when the host makes a read card a
+  // mail card or the reverse, the row draws another component, and only the row outlives the swap.
   return (
-    <ToolRendererBoundary toolCall={toolCall}>
-      {(failed) => (
-        <ToolCallEntryView
-          {...props}
-          fallback={failed}
-          expanded={expanded}
-          setExpanded={setExpanded}
-        />
-      )}
-    </ToolRendererBoundary>
+    <RefusedPressFocus>
+      <ToolRendererBoundary toolCall={toolCall}>
+        {(failed) => (
+          <ToolCallEntryView
+            {...props}
+            fallback={failed}
+            expanded={expanded}
+            setExpanded={setExpanded}
+          />
+        )}
+      </ToolRendererBoundary>
+    </RefusedPressFocus>
   );
 });
+
+/** A resolution inside the error fallback, where a throwing predicate must not escape. */
+/**
+ * A call of a Google tool (#5560): raised for a Google approval, or named as
+ * one, which is how a row restored from history still says so. Its input can
+ * carry words taken from mail, and this app may not read its shape at all, so
+ * it is drawn as plain text (`PlainInputView`), never read for file paths.
+ */
+function googleRow(toolCall: ToolCall): boolean {
+  const bare = toolCall.name.startsWith("mcp__")
+    ? toolCall.name.split("__").at(-1)!
+    : toolCall.name;
+  return toolCall.approvalKind === "google" || bare.startsWith("brain_google_");
+}
+
+function resolveQuietly(
+  renderers: ToolRendererRegistry,
+  toolCall: ToolCall,
+  backendId: string,
+): ToolRenderer | null {
+  try {
+    return renderers.resolve(toolCall, backendId);
+  } catch {
+    return null;
+  }
+}
 
 function ToolCallEntryView({
   toolCall,
@@ -323,9 +366,10 @@ function ToolCallEntryView({
   );
   const ownCall = useMemo(() => [toolCall], [toolCall]);
   // Resolve the renderer for this tool (backend-scoped exact -> global exact ->
-  // shape-sniffing predicate). Falls back to the generic renderer.
+  // shape-sniffing predicate). Falls back to the generic renderer. After a
+  // renderer failed, a renderer with `copyText` keeps its shown text instead.
   const renderer: ToolRenderer = fallback
-    ? GENERIC_RENDERER
+    ? fallbackRenderer(resolveQuietly(root.renderers, toolCall, backendId))
     : (root.renderers.resolve(toolCall, backendId) ?? GENERIC_RENDERER);
   const Icon = renderer.icon ?? FileText;
   const label =
@@ -345,6 +389,7 @@ function ToolCallEntryView({
   const meta = renderer.meta?.(timed) ?? null;
   const Input = renderer.Input;
   const Output = renderer.Output;
+  const googleRefusal = googleSendRefusal(toolCall);
 
   // A coarse pointer's 8px mark reach (#5243) needs 8px clear of the card
   // below and the step above; nothing is added when there is no mark.
@@ -355,6 +400,13 @@ function ToolCallEntryView({
           <ToolSafetyIndicator turnId={turnId} toolCalls={ownCall} />
         </div>
         <PolicyChangeCard toolCall={toolCall} onApproval={onApproval} />
+      </div>
+    );
+  // Google's approval of a read is its own row (#5208): no tool ran under this id, and no result follows.
+  if (toolCall.approvalKind === "google" && isGoogleReadRequest(toolCall.input))
+    return (
+      <div data-tool-call={toolCall.id}>
+        <GoogleReadApproval toolCall={toolCall} onApproval={onApproval} />
       </div>
     );
   return (
@@ -412,7 +464,14 @@ function ToolCallEntryView({
             margin: (line - 0.875rem icon) / 2. No wrapper, so an icon that
             draws nothing or hides itself takes no gap. */}
             <Icon className="mt-[calc((1lh_-_0.875rem)_/_2)] h-3.5 w-3.5 shrink-0" />
-            <span className="font-[family-name:var(--font-mono)] font-medium">{label}</span>
+            <span
+              className={cn(
+                "font-[family-name:var(--font-mono)] font-medium",
+                toolCall.approvalKind === "google" && "min-w-0 break-all",
+              )}
+            >
+              {label}
+            </span>
             {summary && (
               <span
                 className={cn(
@@ -489,8 +548,15 @@ function ToolCallEntryView({
                 !isPending && "rounded-lg p-3 border border-border-subtle bg-surface",
               )}
             >
-              {/* Tool input */}
-              {!isPending && Input && <Input tool={toolCall} />}
+              {/* Tool input. A Google row's is raw input nothing on this side vouches for, so once it
+                  settles it stays plain text, as its approval card drew it (#5560). */}
+              {!isPending &&
+                Input &&
+                (googleRow(toolCall) ? (
+                  <PlainInputView input={toolCall.input} />
+                ) : (
+                  <Input tool={toolCall} />
+                ))}
 
               {isPending && (
                 <ToolPermissionCard
@@ -507,13 +573,19 @@ function ToolCallEntryView({
                   <span className="absolute right-1 top-1 z-10 flex">
                     <CopyButton
                       label="Copy output"
-                      getText={() => toolCall.output!}
+                      getText={() =>
+                        googleRefusal ?? renderer.copyText?.(toolCall) ?? toolCall.output!
+                      }
                       size="sm"
                       tone="overlay"
                     />
                   </span>
                   <EnclosingCopyControl>
-                    <Output tool={toolCall} />
+                    {googleRefusal ? (
+                      <ClampedPre text={googleRefusal} isError />
+                    ) : (
+                      <Output tool={toolCall} />
+                    )}
                   </EnclosingCopyControl>
                 </div>
               )}

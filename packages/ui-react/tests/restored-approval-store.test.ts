@@ -683,7 +683,7 @@ describe("an approval's display facts (#4154)", () => {
           answers.push(message);
           return true;
         },
-        "github-1",
+        card(r, A, "brain_github_issue_comment"),
         true,
       ),
       "positive control: the card is answered",
@@ -729,7 +729,7 @@ describe("restored transcript reply turn fallback (#5404)", () => {
           answers.push(message);
           return true;
         },
-        "tool-wax",
+        card(r, A),
         approved,
       );
       expect(sent, "restored card reply is dispatched").toBe(true);

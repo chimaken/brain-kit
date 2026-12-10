@@ -158,6 +158,53 @@ export const ManagedAcquisition = Pending.extend({
 
 export const ManagedAcquisitionWide = ManagedAcquisition.extend({ parameters: wide });
 
+/** The buttons whose label ends in the printed allow key, by accessible name. */
+const printedAllowKey = (card: HTMLElement) =>
+  [...card.querySelectorAll<HTMLElement>('[role="button"]')]
+    .filter((b) => (b.textContent ?? "").endsWith(" a"))
+    .map((b) => b.getAttribute("aria-label"));
+
+/**
+ * No "Allow once" on offer: the allow key is printed on the narrowest choice the
+ * card draws, this site for this chat, which is the choice a host's `a` makes (#5579).
+ */
+export const AllowKeyOnThisSite = Pending.extend({
+  args: { scopes: ["origin", "session"], shortcuts: { allow: "a", deny: "d" } },
+  play: async ({ canvasElement }) => {
+    const card = canvasElement.querySelector("[data-kit-network-approval-card]") as HTMLElement;
+    await expect(printedAllowKey(card), "the allow key sits on this site, and only there").toEqual([
+      "Allow ithaca.example for this chat",
+    ]);
+    await expect(overflowing(card)).toEqual([]);
+    for (const btn of card.querySelectorAll<HTMLElement>('[role="button"]')) {
+      await expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    }
+  },
+});
+
+export const AllowKeyOnThisSiteWide = AllowKeyOnThisSite.extend({ parameters: wide });
+
+/** Only all sites on offer: the allow key is printed there (#5579). */
+export const AllowKeyOnAllSites = Pending.extend({
+  args: { scopes: ["session"], shortcuts: { allow: "a", deny: "d" } },
+  play: async ({ canvasElement }) => {
+    const card = canvasElement.querySelector("[data-kit-network-approval-card]") as HTMLElement;
+    await expect(printedAllowKey(card), "the allow key sits on all sites").toEqual([
+      "Allow all sites for this chat",
+    ]);
+    await expect(overflowing(card)).toEqual([]);
+    // Its own play replaces the inherited one, so it keeps the touch-target check itself (#5588).
+    for (const btn of card.querySelectorAll<HTMLElement>('[role="button"]')) {
+      await expect(
+        btn.getBoundingClientRect().height,
+        `ALL_SITES_TARGET_44: ${btn.getAttribute("aria-label")}`,
+      ).toBeGreaterThanOrEqual(44);
+    }
+  },
+});
+
+export const AllowKeyOnAllSitesWide = AllowKeyOnAllSites.extend({ parameters: wide });
+
 export const SeveralOriginsStack = meta.story({
   render: () => (
     <ApprovalStack

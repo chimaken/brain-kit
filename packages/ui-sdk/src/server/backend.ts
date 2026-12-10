@@ -120,10 +120,11 @@ export type PermissionDecision =
       behavior: "allow";
       updatedInput?: Record<string, unknown>;
       always?: boolean;
+      forSession?: boolean;
       networkScope?: import("../protocol.js").NetworkApprovalScope;
       grantedByGrant?: boolean;
     }
-  | { behavior: "deny"; message: string };
+  | { behavior: "deny"; message: string; userDenied?: boolean };
 
 /** @internal Host-only live update / expiry / grant-commit controller for Network taint cards (#4966, #3595). */
 export interface NetworkCardController {
@@ -173,7 +174,19 @@ export interface PermissionRequest {
   admissionSnapshot?: import("./admission-safety.js").AdmissionSafetySnapshot;
   /** @internal Host-only live controller for Network taint cards (#4966, #3595). */
   networkCard?: NetworkCardController;
+  /**
+   * @internal Host-only: withdraws a host-raised card whose question stopped
+   * holding while it waited (#5550). Aborting `signal` expires the card
+   * (`operation_cancelled`, with the abort reason as its text when that is a
+   * string), and a card whose `deliverable()` is false when it would first be
+   * delivered expires at once instead of waiting for a reconnect. A card
+   * already delivered stays pending across a disconnect and is redelivered
+   * on reconnect, as every approval is (#5573). Never sent to a client.
+   */
+  withdrawal?: { readonly signal: AbortSignal; deliverable?(): boolean };
   toolUseId: string;
+  /** Causing tool call for a host-raised card; display correlation only. */
+  sourceToolUseId?: string;
   toolName: string;
   input: Record<string, unknown>;
   description?: string;
@@ -183,7 +196,7 @@ export interface PermissionRequest {
    * set and may offer "always allow". "command" — a destructive-pattern
    * confirmation for an otherwise auto-allowed tool; never remembered.
    */
-  kind?: "tool" | "command" | "policy" | "actor";
+  kind?: "tool" | "command" | "policy" | "actor" | "google";
   /**
    * This turn declared `enforceAllowedTools` and the tool is NOT on its
    * allowlist. The host must decide the request on its own merits: it may
@@ -419,6 +432,12 @@ export interface BackendBridge {
   readBrainBase?(path: string): Promise<{ content: string; expectedBaseHash: string }>;
   applyBrain?(
     input: import("./brain-application.js").BrainApplicationInput,
+    /**
+     * The runtime-issued id of the tool call this application carries out,
+     * where the backend has one: a card the host raises for it names that
+     * call (#5126). Display correlation only, never authority.
+     */
+    sourceToolUseId?: string,
   ): Promise<import("./brain-application.js").BrainApplicationResult>;
   /**
    * Await before admitting any tool, by its name as the runtime calls it.
@@ -540,6 +559,33 @@ export interface BackendBridge {
   github?(
     call: import("../tool-contracts/github.js").GithubToolCall,
   ): Promise<import("../tool-contracts/github.js").GithubToolResult>;
+  /**
+   * One host Gmail tool (#4207). The host binds principal, session, turn,
+   * posture and the turn's frozen policy, holds the Google credential and
+   * records the session's taint before a content result returns; the call
+   * carries the tool's parsed input only. Every refusal resolves as
+   * `{ ok: false, tool, error }`.
+   */
+  google?(
+    call: import("../tool-contracts/google.js").GoogleToolCall,
+    /** Runtime-issued causing call id; display correlation only, never authority. */
+    sourceToolUseId?: string,
+  ): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+  /**
+   * The Google note rule (#5126), asked before a write the backend runs
+   * itself would put text into the brain: a native file write or edit, a
+   * shell command, or a brain write tool. The host checks the text against
+   * the chat's Google content results and may first ask the owner on a card.
+   * Resolves null when the write may go on exactly as given, or the refusal
+   * the model is told; it never throws for a refusal. Absent where no Google
+   * host runs, and then every write goes on as before. The call carries the
+   * tool's name and its input only; the host binds the chat.
+   */
+  googleNoteRule?(write: {
+    toolUseId: string;
+    toolName: string;
+    input: unknown;
+  }): Promise<string | null>;
   /**
    * Read one composer original the calling session was sent (#3154). The
    * host binds session, principal and turn, re-checks the reference and the
@@ -686,7 +732,7 @@ export type BackendActivityEvent =
       /** The tool call the refusal belongs to. */
       toolUseId: string;
       /** The request that would have been raised, had anyone been able to answer it. */
-      requestKind: "tool" | "command" | "policy" | "actor";
+      requestKind: "tool" | "command" | "policy" | "actor" | "google";
       /** Why, in the words the model was given. */
       reason: string;
     }
@@ -886,6 +932,29 @@ export interface StartTurnRequest {
    * worker that loaded no extension code. A call without evidence is unproven.
    */
   toolExecution?: (toolUseId: string, path: "host_bridge" | "worker_read" | "worker_write") => void;
+  /**
+   * @internal What the turn's host inference relay actually sends to,
+   * reported once the relay has started and before any model request,
+   * whatever the provider folders (#5550): the exact origin
+   * (`scheme://host[:port]`) it forwards to, and the billing class of what
+   * it sends there (`subscription` for a login, `api` for a key): the
+   * credential its requests carry after configured header precedence,
+   * classified from the credential resolution itself (#5573), never from a
+   * profile the turn does not run. A credential with no class, such as one
+   * that would send a login and a key together, is reported as `null`: the
+   * turn runs, and the host names no training recipient for it, so its
+   * Google calls are refused, naming that credential as the cause. The relay
+   * forwards to no other origin and refuses a request whose credential would
+   * send another class. The host names the turn's
+   * Google training recipient from this report alone: a turn that never
+   * reports, including every turn not on the relay, sends no Google result
+   * to its model, and a second report that differs leaves it with none.
+   * Never serialized into a worker.
+   */
+  inferenceRelayOrigin?: (
+    origin: string,
+    billing: import("../protocol.js").BillingMode | null,
+  ) => void;
   /**
    * @internal Host-only observation of validated native memory copy-out, never a worker/client destination.
    * The host may record the note asynchronously; a backend awaits the result before the next note or exit.
@@ -1308,3 +1377,14 @@ export function assertTurnPosture(
     );
   }
 }
+
+/**
+ * Host construction type for the disjoint Google cards: Google's read
+ * approval or the owner's training warning (#5127), and the mail-write card.
+ */
+export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
+  kind: "google";
+  input:
+    | import("../tool-contracts/google.js").GooglePermissionInput
+    | import("../tool-contracts/google.js").GoogleMailApproval;
+};

@@ -2,7 +2,8 @@
  * `brain --help` and `brain <cmd> --help` for every core command, byte for
  * byte. The snapshot was generated on the tree before core commands loaded
  * lazily (#4793) and committed unchanged, so any change to what help prints
- * or how it exits is a reviewed snapshot diff.
+ * or how it exits is a reviewed snapshot diff. #4208 adds the Google command
+ * and its OAuth connect and Gmail read help.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";
@@ -27,6 +28,6 @@ test("brain --help and every core command's --help print the snapshotted output 
       outputs[args.join(" ")] = { code: results[i]!.code, stdout: results[i]!.stdout };
     });
   }
-  expect(Object.keys(outputs)).toHaveLength(40);
+  expect(Object.keys(outputs)).toHaveLength(41);
   expect(outputs).toMatchSnapshot();
 }, 120_000);

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { Button, Icon } from "@schlessera/brain-ui-kit";
+import { guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
 import type { NetworkGrantView } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useChatStore } from "../../stores/chat-store.js";
@@ -68,11 +69,14 @@ export function NetworkGrantsBar() {
     }
   }
 
+  // Every control here revokes, so Enter and Space act once per press: a held or composing one
+  // revokes nothing, as on the approval cards (`guardApprovalActivation`, #5579).
   return (
     <div
       data-network-grants-bar=""
       className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
       aria-label="Active network grants"
+      onKeyDownCapture={guardApprovalActivation}
     >
       <span className="flex items-center gap-1.5 font-mono">
         <Icon icon="policy" size={14} />

@@ -12,6 +12,7 @@ import { PROVIDER_RELAY_SOCKET_ENV } from "@schlessera/brain-common/internal/pro
 import {
   HOST_GIT_CREDENTIAL_ENV,
   WORKER_PROVIDER_CREDENTIAL_ENV,
+  isHostOnlyEnv,
 } from "@schlessera/brain-ui-sdk/internal";
 import { workerProviderCredentials } from "./worker-provider-credentials.js";
 import { hostProviderCredentialNames } from "@schlessera/brain-ui-sdk/internal/env";
@@ -54,6 +55,9 @@ export function workerEnvironmentArgs(input: WorkerEnvironmentInput): string[] {
       continue;
     // Only the server's own relay may name the socket: never a value carried from the host environment.
     if (key === PROVIDER_RELAY_SOCKET_ENV) continue;
+    // No worker of any kind, transports included, holds a host-only secret or a
+    // BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), whatever its caller passed.
+    if (isHostOnlyEnv(key)) continue;
     if (input.transport || !HOST_GIT_CREDENTIAL_ENV.includes(key))
       args.push("--setenv", key, value);
   }

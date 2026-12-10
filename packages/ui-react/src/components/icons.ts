@@ -46,6 +46,8 @@ export {
   List,
   Loader2,
   Lock,
+  Mail,
+  MailSearch,
   MapPin,
   Maximize2,
   MessageSquarePlus,

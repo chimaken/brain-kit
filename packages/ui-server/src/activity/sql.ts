@@ -114,6 +114,14 @@ export const ACTIVITY_SQL = {
                (SELECT span_id FROM activity_spans WHERE run_id = ?)`,
   deleteSpansByRun: "DELETE FROM activity_spans WHERE run_id = ?",
   deleteChangesByRun: "DELETE FROM activity_changes WHERE run_id = ?",
+  /** Spans named in the JSON array of span names that started before the cutoff, at most the limit. */
+  googleSpansStartedBefore: `SELECT span_id FROM activity_spans
+             WHERE started_at < ? AND name IN (SELECT value FROM json_each(?))
+             LIMIT ?`,
+  deleteEventsBySpanIds:
+    "DELETE FROM activity_events WHERE span_id IN (SELECT value FROM json_each(?))",
+  deleteSpansBySpanIds:
+    "DELETE FROM activity_spans WHERE span_id IN (SELECT value FROM json_each(?))",
   compactChanges: `DELETE FROM activity_changes WHERE change_id < (
              SELECT COALESCE(MAX(change_id), 0) FROM activity_changes
            ) - 100000 AND run_id NOT IN (

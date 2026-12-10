@@ -1,4 +1,9 @@
-import type { BridgeContext, BridgeSlice, MakeBridgeOptions } from "./context.js";
+import type {
+  BridgeContext,
+  BridgeSlice,
+  GoogleInferenceGate,
+  MakeBridgeOptions,
+} from "./context.js";
 import type { TurnTranscript } from "./emission.js";
 import { BudgetExceeded } from "../../brain/turn-budgets.js";
 import type { WebCallAuthority, WebCallRefusal } from "../../web-tools/broker.js";
@@ -17,6 +22,12 @@ import { webRoutingRefusal } from "../../web-tools/routing.js";
  * the conversation's recorded exposures, then the turn's budgets, which
  * refuse once a scope is blocked and count each admitted provider request at
  * unknown cost. A turn without a frozen policy admits no recipient.
+ *
+ * A request of the turn's model lent to web search carries what the model
+ * chose to search for, which may quote Google results the chat holds: it
+ * passes the turn's own inference gate (#5547 review F3), the same check its
+ * relayed inference passes, before it is admitted and again at its dispatch.
+ * On a host that keeps that check, a turn with no gate set lends nothing.
  */
 export function createWebAccess(
   ctx: Pick<
@@ -34,6 +45,7 @@ export function createWebAccess(
   transcript: Pick<TurnTranscript, "collectedSessionId">,
   governance: MakeBridgeOptions["governance"],
   providerMasks?: MakeBridgeOptions["providerMasks"],
+  inferenceGate?: () => GoogleInferenceGate | undefined,
 ): Partial<BridgeSlice<"webAccess">> {
   const {
     host,
@@ -48,7 +60,48 @@ export function createWebAccess(
   } = ctx;
   const broker = host.webTools;
   if (!broker || backendId !== "pi") return {};
+  /** A model request the turn's gate refused, as the web call's refusal. */
+  const gateRefusal = (reason: string): WebCallRefusal => ({
+    code: "policy_denied",
+    message: `This conversation holds Google results the turn's model provider may not receive (${reason.slice(0, 64)}), so the web model was sent nothing.`,
+  });
+  const NO_GATE: WebCallRefusal = {
+    code: "unavailable",
+    message:
+      "This turn has no check for the Google results its conversation holds, so the web model was sent nothing.",
+  };
+  const gate = () => {
+    try {
+      return inferenceGate?.();
+    } catch {
+      return undefined;
+    }
+  };
   const authority = (sessionId: string): WebCallAuthority => ({
+    async inference() {
+      if (!host.googleHistory) return null;
+      const current = gate();
+      if (!current) return NO_GATE;
+      let reason: string | null;
+      try {
+        reason = await current.admit();
+      } catch {
+        reason = "inference_admission_unavailable";
+      }
+      return reason === null ? null : gateRefusal(reason);
+    },
+    inferenceHolds() {
+      if (!host.googleHistory) return null;
+      const current = gate();
+      if (!current) return NO_GATE;
+      let reason: string | null;
+      try {
+        reason = current.holds();
+      } catch {
+        reason = "inference_admission_unavailable";
+      }
+      return reason === null ? null : gateRefusal(reason);
+    },
     async admit(recipient): Promise<WebCallRefusal | null> {
       if (!governance)
         return {

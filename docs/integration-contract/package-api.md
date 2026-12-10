@@ -312,6 +312,43 @@ passes its origin to `startInferenceRelay` as the new internal
 origin, and a turn without a relay refuses to start. The first-party
 Claude and pi backends implement all three.
 
+`StartTurnRequest` gains optional `@internal inferenceRelayOrigin(origin:
+string, billing: BillingMode | null): void` (#5550; `null` since #5573). The server supplies it only for
+a turn whose relay egress it prepared; a backend calls it once its host
+inference relay has started, before any model request, with the one exact
+origin that relay forwards to, whatever the provider folders, and the billing
+class of what it sends there (`subscription` for a login, `api` for a key):
+the credential its requests carry after configured header precedence,
+classified from the credential resolution itself (#5573), never from a
+profile the turn does not run nor a credential type observed apart from that
+resolution: a resumed pi session reports its saved model. A credential with
+no class, such as one that would send a login and a key together, is
+reported as `null`: the turn runs, and the server names no Google training
+recipient for it, so its Google calls are refused, naming that credential as
+the cause. Pi's relays classify every request the same way and refuse one
+whose credential changed shape or class during the turn; a Claude relay reads
+the profile's credential once, so its requests keep the reported class. The
+server names the turn's Google training recipient from that report alone: a
+turn that never reports sends no Google result to its model, and a second
+report that differs leaves it with none for good, withdrawing an open
+training warning and refusing calls already admitted. It is never serialized
+into a worker. The first-party Claude and pi backends report it; pi's web
+model access (`piWebModelAccess`) is bound to the same origin and credential
+class, and refuses a web-model call that would reach another.
+
+`PermissionRequest` gains optional `@internal withdrawal: { signal, deliverable?() }`
+(#5550), host-only and never sent to a client: aborting `signal` expires an
+open card (`operation_cancelled`), and a card whose `deliverable()` is false
+when it would first be delivered expires at once instead of waiting for a
+reconnect. A card already delivered stays pending across a disconnect and is
+redelivered on reconnect, as every approval is (#5573). The training warning
+uses it, aborting only when the turn's recipient changes.
+
+The server's `BackendRegistry` gains optional `runProfile(backendId,
+profileId)`: the profile a turn runs (the pinned one, or with none the
+backend's own first roster entry, which the preferred default never reorders).
+A turn whose pin was dropped names that profile to its backend.
+
 <a id="consumer-frames-without-pong-breaking-3389"></a>
 
 ## Consumer frames without `pong` (breaking before 1.0, #3389)
@@ -656,6 +693,45 @@ GitHub tool payloads to them; no tool, wire or payload contract changes here.
 `review-pending`. The package gains the `tldts` runtime dependency. No
 existing export, key, glyph or prop changes. This ships in a minor.
 
+## UI-kit Gmail components (additive, 0.46.0, #4209)
+
+`@schlessera/brain-ui-kit` exports the presentational Gmail components. They
+take props and callbacks only: no client, fetch or store, and the host formats
+every date. #4210 binds the Gmail tool payloads to them; no tool, wire or
+payload contract changes here.
+
+- `GmailResultList` (`GmailResultListProps`: `view` `"structured"` with
+  `GmailStructuredThread[]` or `"content"` with `GmailContentThread[]`, plus
+  optional `query`, `nextPage` and `initial`), `GmailThread`
+  (`GmailThreadProps`), `GmailMessage` (`GmailMessageProps`, with
+  `GmailStructuredMessage`, `GmailContentMessage`, `GmailAttachment`, and
+  `GmailBodyDetail` whose `GmailDetailState` is `"idle" | "loading" |
+  "loaded" | "error" | "rate-limited" | "unavailable" | "gone" |
+  "needs-grant"`) and `GmailLabels` (`GmailLabelsProps`). Shared types:
+  `GmailDate` (`{ short, full, iso? }`), `GmailFlags`, `GmailLabel` and
+  `GmailSizeBucket`.
+- `needs-grant` (additive, 0.46.0, #5542) is the rest of a cut body waiting on
+  the chat's session grant for reading emails: Google asked to approve the
+  display route's read and the chat holds no grant to answer with (403
+  `approval_denied`, reason `no_session_grant`). The section says the rest
+  shows once the chat holds that grant, given by "Allow for this session" on a
+  Google read card, and offers Try again; it never says Gmail failed or didn't
+  answer. ui-react draws only that refusal so; every other `approval_denied`
+  stays `error`.
+- A structured view has no slot for anything a sender wrote. A content view
+  renders every sender-controlled string as untrusted text; a link opens only
+  through the full-address interstitial. When `bodyTruncated` is true the body
+  counts as cut, whatever `bodyLength` says.
+- `revealInvisibles(text)` and `invisibleSegments(text)` (`InvisibleSegment`)
+  show bidi controls, zero-width, tag and other hidden code points as
+  `‹U+XXXX›` markers, keeping only spelling that needs them: the three
+  recommended subdivision flags, a variation selector after a base it applies
+  to, and a joiner between letters or marks of one joining script.
+
+`GitHubDetailSection` is now a wrapper over an internal shared detail section;
+its API, copy and markup are unchanged. The semantic `IconName` gains `star`.
+No existing export, key, glyph or prop changes. This ships in a minor.
+
 ## Image markup tool (additive, 0.45.0, #3975)
 
 `request_image_markup` is described in
@@ -702,6 +778,275 @@ The CLI's PNG, JPEG and WebP header reader moves to
 `@schlessera/brain-common/internal/image-header` (`imageHeader`, `isPng`,
 `ImageHeader`), which has no compatibility promise. The images module
 re-exports it under its existing names, so its behaviour is unchanged.
+
+## UI-kit Google approval lists (additive, 0.46.0, #4212)
+
+`@schlessera/brain-ui-kit` exports two presentational lists for revoking
+standing Gmail permissions. They take props and callbacks only: no client,
+fetch or store, and the host formats every time. ui-react wires them to the
+owner-only HTTP pair (`docs/http-api.md`) after the maintainer signs off the
+stories; no tool, wire or payload contract changes here.
+
+- `GoogleApprovalList` (`GoogleApprovalListProps`: `state`
+  `"ready" | "loading" | "unavailable"`, `accounts` of `{ address, approvals:
+  { id, action, since }[] }`, optional `busy`, `error`, and `onRevoke(id):
+  Promise<void>`) lists remembered approvals for Settings, grouped under each
+  account address. One revoke at a time (#5569): one gesture calls
+  `onRevoke` once, so a click followed by Enter revokes once, and every row
+  then holds until the promise it returned settles, fulfilled or rejected.
+  It follows the Settings › Google hold rules below for what releases a
+  hold, a callback that throws, errors and a remount. The host's `busy`
+  holds every row too, for as long as it is set. The row being revoked reads
+  Revoking… and dims, and every held row says it is unavailable and stays
+  focusable. Its one status region also announces the revoke (#5584; the
+  lists' status region, below).
+- `GoogleAllowanceList` (`GoogleAllowanceListProps`: `state`, `grants` of
+  `{ id, address, actions, remaining, limit, until }`, optional `busy`,
+  `error`, and `onRevoke(id): Promise<void>`) lists a restricted chat's
+  allowances, one row per granting card, with what is left of its budget and
+  when it ends. Its Revoke holds as `GoogleApprovalList`'s does (#5584): one
+  gesture calls `onRevoke` once, so a click followed by Enter revokes once,
+  and every Revoke then holds until the promise settles, under the same hold
+  rules. The host's `busy` holds every Revoke too, for as long as it is set.
+  The Revoke being revoked reads Revoking… and its row dims; every held
+  Revoke says it is unavailable, stays focusable and keeps its name.
+- `GoogleStandingAction` is `{ kind: "archive" | "unarchive" | "mark_read" |
+  "mark_unread" | "star" | "unstar" | "drafts" }` or `{ kind: "label" |
+  "unlabel", labelId, labelName: string | null }`. `GoogleHostTime` is
+  `{ short, full }`. `googleActionWords(action)` returns the action's words.
+  A label name is set apart in curly quotes (Add label “Voyage”), in the
+  visible words and in the Revoke's accessible name; when the host withheld
+  the name, the words end with the label id in mono, unquoted.
+
+When the host drops a revoked row, focus moves to the next row still shown,
+else the previous one, else, when the host's response replaced the rows, the
+first row now shown; only an empty list sends focus to its heading. No
+existing export, key, glyph or prop changes. This ships in a minor.
+
+Both lists' `state` also takes `"failed"`, a read that finished without a
+list: it is drawn as the kit's error state and never as loading or empty.
+Both take an optional `onRetry()`, which the failed state offers as Try
+again, and an optional `unshown` count of rows the host holds but cannot
+name. While `unshown` is above zero the empty line is never drawn, and a
+notice gives the count. These additions are optional and change no existing
+prop's meaning (additive, minor).
+
+**The lists' status region (#5584).** Each list (`GoogleApprovalList`,
+`GoogleAllowanceList`, and `GoogleReadGrantList` below) keeps one
+`role="status"` region for as long as it is mounted, outside its rows:
+
+- While a revoke or an end runs, its own or the one the host's `busy` or a
+  row's `ending` says runs, the rows are one subtree with `aria-busy`, and
+  the region holds the running words first: Revoking…, or Ending… for read
+  grants. They are visually hidden there; on screen they are drawn on the
+  control that sent the request, whose accessible name does not change.
+- The region also holds what the list draws in it: the failed read's error
+  state (approvals and allowances) or the failed check's notice (read
+  grants), drawn where it always was. When both apply, both are in the
+  region, the running words first; neither replaces the other.
+- With nothing running and nothing failed, the region is empty and takes no
+  space.
+
+`onRevoke` on `GoogleAllowanceList` and `onEnd` on `GoogleReadGrantList`
+returning `Promise<void>` changes two unreleased exports' callback types; a
+host with no request to wait on returns a resolved promise, which holds the
+controls only until it settles (additive to unreleased exports, minor).
+
+## UI-kit Google settings (additive, 0.46.0, #4218)
+
+`@schlessera/brain-ui-kit` exports the presentational parts of Settings ›
+Google. They take props and callbacks only: no client, fetch or store, and
+the host formats every time (`GoogleHostTime`). Their prop types are local
+to the kit; ui-react maps the host's reads onto them when it wires the
+section, after the maintainer signs off the stories. No tool, wire, route or
+payload contract changes here.
+
+- `GoogleSettingsSection` (`GoogleSettingsSectionProps`,
+  `packages/ui-kit/src/google/GoogleSettingsSection.tsx`): `state`
+  (`"ready" | "loading" | "failed"`), optional `account`
+  (`GoogleAccountView`), `endpoints` (`GoogleEndpointView[]`),
+  `onCheckEndpoints()`, `checking`, `onOpenDisconnect()`, `onRetry()`,
+  `headingLevel` (2, 3 or 4; default 2), `children`, drawn after the
+  account and endpoints, and `disconnect`, the open disconnect flow, drawn
+  in place of `children`. `GoogleAccountView` is `{ state, reason, detail,
+  email, connectedAt, scopes, write, policyWrites, revocation }`: the host's
+  availability, the connected address, each `GoogleScopeView` (`{ scope,
+  granted, needed }`), whether the grant holds Gmail's write scope, whether
+  the policy lets Brain change mail, and `GoogleRevocationView` (`{ cause:
+  "refresh_refused" | "record_unreadable", at, kept }`) or `null`. A
+  revocation draws the restricted state, even when `email` is `null`. The
+  restricted state offers only the purge: its one control is "Purge and
+  disconnect…" (`onOpenDisconnect`), Check again is not drawn whatever
+  `onCheckEndpoints` is, and `children` are not drawn; `disconnect` is, as
+  the place the purge is confirmed. The restricted and unavailable states are
+  drawn first: only `reason: "token_missing"` with no revocation means no
+  account is connected. The write line names the grant's write permission,
+  never whether a change is allowed. `GoogleEndpointView` is `{ service,
+  url, state: "answering" | "not_answering" | "unchecked", checkedAt? }`.
+- `GooglePolicyControls` (`GooglePolicyControlsProps`,
+  `packages/ui-kit/src/google/GooglePolicyControls.tsx`): `policy`
+  (`GooglePolicyView`: `{ modes, operations, sendTo, hiddenLabels }`, where
+  `modes` is `GooglePolicyModesView` and each operation is
+  `GoogleOperationOverrideView`, `{ id, base, override }`), optional
+  `editable`, `readOnlyReason`, `pending` (`GooglePolicyField`) and `review`
+  (drawn under the pending key), and `checkSendTo(entry, list)`,
+  `checkHiddenLabel(id, list)` and `onPropose(edit): Promise<void>`.
+  `GooglePolicyEdit` is the complete new value of one key: `{ modes }`,
+  `{ operations }` (the whole override map), `{ send_to }` or
+  `{ hidden_labels }`. A class or an operation is offered only the modes
+  `GOOGLE_SETTINGS_CLASS_MODES` lists for its class. A check that returns a
+  string refuses the entry in place and proposes nothing. While `pending` is
+  set or `editable` is `false`, no control proposes. One gesture calls
+  `onPropose` once, and every control (the modes, the per-operation
+  overrides, Add, Remove and Unhide) then holds until the promise it returned
+  settles, fulfilled or rejected: no prop change releases it, an equal
+  `policy` drawn again included. Meanwhile "Proposing…" shows under the key,
+  and the controls' status region announces it. The Per operation toggle,
+  which only folds the overrides, and typing in an entry field never hold.
+- `GoogleTrainingConfirmations` (`GoogleTrainingConfirmationsProps`,
+  `packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx`): `state`,
+  `confirmations` (`GoogleTrainingConfirmation[]`: `{ id, recipient,
+  account, confirmedAt }`, where `recipient` is
+  `GoogleTrainingRecipientView`, `{ kind: "model", backend, origin, billing,
+  vendor }` or `{ kind: "voice", provider }`), `onWithdraw(id):
+  Promise<void>`, and optional `busy`, `error`, `onRetry()`, `voice`
+  (`{ account, providers }`), `giving` and `onGiveVoice({ provider, account }):
+  Promise<void>`. A voice provider with no confirmation for `voice.account`
+  is offered Confirm…, which opens the training warning's words; only that
+  question's Confirm calls `onGiveVoice`, with the provider and account it
+  showed. The question closes, giving nothing, when the host changes
+  `voice.account` or stops offering the provider. One request at a time:
+  one gesture calls `onWithdraw` or `onGiveVoice` once, and then every
+  Withdraw and the question's Confirm hold until the promise it returned
+  settles, fulfilled or rejected. No prop change releases them: not `busy`,
+  `giving` or `error` changing, the same error drawn again, rows arriving,
+  leaving or moving, or the providers reordering. The host's `busy` or
+  `giving` holds them all too, for as long as it is set. Meanwhile the
+  withdrawing row reads Withdrawing… and the confirming question reads
+  Confirming… and holds its Cancel, and the list's status region announces
+  those words. Confirm…, which only opens a question, and Try again never
+  hold.
+- `GoogleDisconnectFlow` (`GoogleDisconnectFlowProps`,
+  `packages/ui-kit/src/google/GoogleDisconnectFlow.tsx`): `state`
+  (`"loading" | "preview" | "running" | "done" | "failed"`), optional
+  `preview` (`GoogleDisconnectPreview`: `{ account, revoked, chats, purges,
+  unreachable }`, each chat a `GoogleMarkedChatView`, `{ sessionId, title,
+  markedAt }`), `answer` (`GoogleDisconnectAnswer`: `{ status, revocation,
+  token, home, stores, chats }`, as #5124's confirm answers), `error`,
+  `onConfirm(choice): Promise<void>`, `onCancel()`, `onRetry()` and
+  `onClose()`. Every chat is deleted unless the owner keeps it; Continue
+  opens a confirmation step, and only that step calls `onConfirm` with
+  `GoogleDisconnectChoice` (`{ reviewed, keep }`, both in the preview's
+  order). One gesture calls it once, and the flow then holds until the
+  promise it returned settles, fulfilled or rejected: neither a new `state`
+  nor a new `preview` releases it. What was sent can't be edited meanwhile:
+  Disconnect and Back hold, so the review (its Keep switches, Continue and
+  Cancel) can't be reached, Cancel holds wherever else it is drawn, and the
+  confirmation step keeps drawing the preview and the choice that were sent,
+  even after a new `preview` arrives or `preview` becomes `null`.
+  Disconnect reads Disconnecting…, and the flow's status region announces
+  Disconnecting… while the request is unsettled and while `state` is
+  `"running"`. Try again, Preview again and Done, which only read or close,
+  never hold. The running state draws no control at all. A new `preview`
+  starts a new review, once no request is unsettled. The manual step shows
+  whenever `revocation.state` is `"failed"`, whatever `status` is.
+  `answer.home` is #5124's: `removed` lists every name removed from the
+  account's Google home, the token file first, and `failed` every name that
+  could not be. When `token` is `"failed"`, the token file's entry in
+  `home.failed` is the token itself, so the answer draws the token once and
+  counts only the other files.
+
+Every request callback above returns `Promise<void>`, and each component
+holds its own requests by one rule (#5569):
+
+- **Held from the gesture to the settle.** One gesture calls the callback
+  once and holds every control of that component that asks the host for
+  something, until the promise settles, fulfilled or rejected. No prop
+  change releases it. A callback that throws instead of returning a promise
+  releases the hold at once, and the error goes on to the caller.
+- **Errors are the host's.** A rejection only re-arms the controls; the kit
+  never draws its value. The host draws the outcome through its own props
+  (`error`, `pending`, `state`), as before.
+- **A remount starts open.** The hold lives in the mounted component, so a
+  remount starts with none. The host's in-flight props (`pending`,
+  `editable: false`, `busy`, `giving`, the running state) hold the same
+  controls for as long as they are set, so a remount during a request still
+  sends nothing more.
+- **Busy and announced once.** While a request runs, everything the
+  component draws is one subtree with `aria-busy`; each held control says it
+  is unavailable (`aria-disabled`) and stays focusable; the control that sent
+  the request (for a policy proposal, its key) shows the running words on
+  screen, and every control's accessible name stays what it was. Beside the busy subtree, one visually hidden `role="status"`
+  region, mounted for as long as the component is, holds those words
+  (Proposing…, Withdrawing…, Confirming…, Disconnecting…) and is empty
+  otherwise. No other live region carries them.
+- **Navigation.** Each component above names the controls that do not ask
+  the host for anything and never hold; the disconnect flow's Back and
+  Cancel hold, because leaving or going back would misstate a request
+  already sent.
+
+These exports are new and change no existing export, key or prop (additive,
+minor).
+
+## UI-kit Gmail approval cards (additive, 0.46.0, #4215)
+
+`@schlessera/brain-ui-kit` exports the approval card for one Gmail write. It
+takes props and callbacks only: no client, fetch or store, and the host
+formats every time. ui-react binds it to the Gmail write cards (#4216) after
+the maintainer signs off the stories; no tool, wire or payload contract
+changes here.
+
+- `GoogleMailApprovalCard` takes `GoogleMailApprovalCardProps`, a union on
+  `operation`: `GoogleMailSendProps` (`"gmail.draft.send"`),
+  `GoogleMailDraftSaveProps` (`"gmail.draft.save"`, with `action` `"create" |
+  "reply" | "update"`), `GoogleMailTrashProps` (`"gmail.trash"`) and
+  `GoogleMailModifyProps` (`"gmail.modify"`). Each takes `tainted` and
+  optional `onAllow`, `onDeny` and `shortcuts`; draft save and modify also take
+  `effect` (`GoogleEffect`, `"reversible" | "irreversible"`), `offers`
+  (`GoogleStandingOffers`: `allowAlways`, `allowForSession`) and
+  `onStanding`. Send and trash are irreversible only. A draft save's messages
+  are `GoogleMailMessage` (`from`, `to`, `cc`, `bcc`, `replyTo` of
+  `GoogleMailbox` `{ address, displayName }`, `subject`, `inReplyTo`,
+  `body`); a send's is `GoogleMailSendMessage`, exactly the `send_message`
+  fields (`from`, the connected account, `to`, `cc`, `bcc`, `subject`, `body`;
+  no `replyTo` or `inReplyTo`, #4214), with `threadId` (the reply thread) and
+  no send-as prop; targets are `GoogleMailTarget`; a send's
+  `recipientMatches` are `GoogleRecipientMatch` `{ field, address, entry }`.
+  There is no draft delete card: draft deletion left the v1 catalog (#4214).
+- An irreversible card shows no standing choice and has no `a` key.
+  `googleApprovalKeys(effect)` returns the keys a card prints and the host
+  binds: `{ deny: "d" }` when irreversible, `{ allow: "a", deny: "d" }` when
+  reversible.
+- `GOOGLE_SEND_RECIPIENT_REFUSAL` is the sentence for a send the host refused
+  because a recipient is not on the send list.
+- `ApprovalCard` gains optional `top` (a banner between the head and the
+  payload), `alwaysLabel` and `alwaysNote` (the standing choice's words and
+  note), and `shortcuts.allow` becomes optional. A card that passes none of
+  them renders as before.
+- The icon map adds `mail`, `trash` and `hidden-copy`.
+
+## UI-kit Google journal calls (additive, 0.46.0, #4216)
+
+`@schlessera/brain-ui-kit` exports `GoogleJournalCalls`, the presentational
+list of reversible Google call decisions. It takes `GoogleJournalCallsProps`:
+`calls: readonly GoogleJournalCall[]`, optional `truncated`, and optional
+`headingLevel: 2 | 3 | 4` (default 3). Empty input renders nothing.
+
+`GoogleJournalCall` declares `id: number | string`, `operation: string`,
+`target: string | null`, `tainted: boolean`, `decision: "allowed" | "approved" |
+"declined" | "refused"`, and `admission: "policy" | "remembered_approval" |
+"session_allowance" | null`. Targets appear only when non-null and distinct
+from the operation. Tainted allowed or approved rows recommend review;
+declined and refused rows do not. Truncation names the first 1,000 rows and
+the retained governance records. The component inherits its surrounding
+journal's typography and makes no claim of external completion or available
+undo. No SDK dependency, client, store, or callbacks are involved.
+
+`googleOperationWords(operation: string)` returns `{ text: string; mono?:
+string }`: Gmail label change, draft save, send and trash have known words
+(draft delete left the catalog, #4214); unknown operations return `Google call` with the operation id
+in `mono`. The helper also serves the host's outward receipts. This is an
+additive package API; no tool or wire contract changes.
 
 ## UI-kit enlarge icon (additive #3397)
 
@@ -917,6 +1262,339 @@ input and forwards `{ tool, input }` to the optional new
 (`no_host`). Shapes are documented in
 [the MCP component](mcp.md#host-github-tools-additive-0450-3797). No existing
 export changes.
+
+## Host Gmail tools (additive, 0.46.0, #4207)
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server`) adds
+the six Gmail tool contracts (`GOOGLE_TOOL_CONTRACTS` and each
+`GMAIL_*_CONTRACT`), their names (`GMAIL_TOOL_NAMES`, `GOOGLE_TOOL_NAMES`,
+`GMAIL_READ_TOOL_NAMES`, `GMAIL_WRITE_TOOL_NAMES`, `isGoogleToolName`,
+`isGmailReadToolName`), re-exported from the Google catalog the six strict
+input schemas (`GMAIL_SEARCH_INPUT`, `GMAIL_READ_INPUT`, `GMAIL_MODIFY_INPUT`,
+`GMAIL_TRASH_INPUT`, `GMAIL_DRAFT_INPUT`, `GMAIL_SEND_INPUT`), `GMAIL_LIMITS`,
+`GMAIL_READ_TARGETS`, `GOOGLE_VIEWS` and `GOOGLE_ERROR_CODES`; the payload
+schemas for both views (`GMAIL_LABEL_SCHEMA`,
+`GMAIL_STRUCTURED_MESSAGE_SCHEMA`, `GMAIL_UNTRUSTED_MESSAGE_SCHEMA`,
+`GMAIL_CONTENT_MESSAGE_SCHEMA`, `GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA`,
+`GMAIL_CONTENT_SEARCH_HIT_SCHEMA`, `GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA`,
+`GMAIL_SEARCH_PAYLOAD_SCHEMA`, `GMAIL_READ_PAYLOAD_SCHEMA`),
+`GOOGLE_ERROR_SCHEMA`, `GOOGLE_RESULT_SCHEMAS`, and for the internal display
+route `GMAIL_DETAIL_LIMITS`, `GMAIL_MESSAGE_BODY_SCHEMA` and
+`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`, with the matching types
+(`GoogleToolCall`, `GoogleToolResult`, `GoogleToolError`, `GmailReadToolName`,
+`GmailWriteToolName`, each payload and input). Content-view text is marked
+`untrusted: true` in its JSON Schema; nothing structured is.
+`@schlessera/brain-ui-sdk/server` adds the experimental backend toolkit helper
+`handleGoogleTool(name, input, bridge, sourceToolUseId?)`, which validates the
+strict input and forwards `{ tool, input }` to the optional
+`BackendBridge.google(call, sourceToolUseId?)`; without it the tool refuses
+`unavailable` (`no_host`). The optional runtime-issued id associates host-raised
+read cards with the causing activity step (#5288); it is display metadata,
+separate from the parsed input and never approval authority. `PermissionRequest`
+can retain it as `sourceToolUseId` for delivery and redelivery.
+`@schlessera/brain-ui-react` exposes the optional
+`ToolCall.approvalSourceToolUseId` (`ToolCall`,
+`packages/ui-react/src/stores/chat-state.ts`) for the same display correlation.
+`SubagentView` (`packages/ui-react/src/components/chat/subagent-view.tsx`)
+matches either the card's own id or this source id to a child activity span;
+answers continue to use the card's own id.
+`buildSystemPromptAppend`
+accepts optional `googleTools`, of the type `GoogleToolsBrief`
+(`{ search, read, modify, trash, draft, send }`, the visible tool names); with
+it the brief gains one fixed bullet that sends Gmail through those tools, and
+without it the output is unchanged. Shapes are documented in
+[the MCP component](mcp.md#host-gmail-tools-additive-0460-4207).
+`@schlessera/brain-ui-server`'s exported `GOVERNANCE_EVENT_SCHEMAS` gains the
+`google_call` kind and the `taint` source `google_result`
+([governance events](../http-api.md)), and since #5537 and #5553 the
+`google_mark_unreadable` kind. No existing export changes.
+
+## Google read approvals
+
+Google's hosted Gmail MCP server asks before every mail read. The host relays
+each request that needs the owner's answer as a `google` approval card, and
+records each read it answers itself, under a live grant or for a search's own
+thread reads. These exports carry that payload and draw it; what the host
+sends and accepts is in [the wire component](wire.md#google-read-approvals-additive-4207),
+and the grant list's routes are in [the HTTP component](http.md#google-read-grants-additive-4207).
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server` and
+`/client`) exports the payload:
+
+- The read operations (`GOOGLE_READ_OPERATIONS`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `"gmail.search"`,
+  `"gmail.thread.get"`, `"gmail.message.get"`, `"gmail.draft.get"` and
+  `"gmail.labels.list"`. `GOOGLE_READ_ITEM_OPERATIONS` holds the two reads
+  whose card names its mail, `"gmail.thread.get"` and `"gmail.message.get"`.
+- The display bounds (`GOOGLE_READ_APPROVAL_LIMITS`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `{ choices: 16,
+  choiceChars: 128, messageChars: 4096, questionChars: 512, labelChars: 256,
+  queryChars: 2048, idChars: 256, formatChars: 64, subjectChars: 512,
+  senderChars: 256 }`, where `choices` is a count and each `…Chars` bound is
+  in UTF-16 code units.
+- `GoogleReadApproval` (`GOOGLE_READ_APPROVAL_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ request: "read",
+  operation, tool, arguments, argumentsTruncated?, choices, labels?,
+  labelsTruncated?, message?, messageTruncated?, question?,
+  questionTruncated?, sessionGrant, item? }`, where `tool` is
+  `"search_threads" | "get_thread" | "get_message" | "get_draft" |
+  "list_labels"`, `arguments` is `{ query?, pageSize? (1–25), threadId?,
+  messageId?, draftId?, messageFormat? }` and `choices` holds 1 to 16 values.
+  The schema refuses `labels` not parallel to `choices`, `labelsTruncated` not
+  parallel to `labels`, `sessionGrant: true` without an `ALLOW_ONCE` choice,
+  and `item` on any read but a thread or message read.
+- `GoogleReadApprovalItem` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `{ known: true, subject,
+  subjectTruncated?, sender, senderTruncated?, date }`, where `subject` and
+  `sender` are strings or `null` and `date` is an RFC 3339 instant or `null`,
+  or `{ known: false, reason }`, where `reason` is one of
+  `GOOGLE_READ_ITEM_UNKNOWN_REASONS` (`"not_returned"`, `"unavailable"`).
+- The owner's answer (`GOOGLE_READ_ANSWER_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ choice }`, a
+  string of 1 to 128 UTF-16 code units, the shape of a read card's
+  `tool_approval.updatedInput`. It has no exported type.
+- `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
+  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval,
+  sourceToolUseId?, withheld? }`, where `at` is epoch milliseconds,
+  `answeredBy` is `{ kind: "grant", id } | { kind: "search" } | { kind:
+  "write" }` (`write` additive, #5517), `approval` is a `GoogleReadApproval`,
+  the optional `sourceToolUseId` (additive, #5343) is the causing tool call's
+  id, 1 to 256 characters (a value outside that is dropped on parse, not
+  refused), and optional `withheld` (additive, #5576) is `{ reason }`, a host
+  reason token of 1 to 64 characters of `a`–`z`, `0`–`9` and `_`, on an answer
+  whose request never left.
+
+The string arguments, `labels`, `message`, `question` and the item's
+`subject` and `sender` are marked `untrusted: true` in their JSON Schema.
+
+Other `@schlessera/brain-ui-sdk` entry points carry the card and the answered
+reads:
+
+- `ServerGoogleReadAnswered` (`ServerGoogleReadAnswered`,
+  `packages/ui-sdk/src/protocol.ts`), from `/protocol` and `/server`: a
+  `ServerMessage` member, `{ type: "google_read_answered", answer }` with the
+  session scope, where `answer` is a `GoogleReadAnswered`. It is display only.
+  `/schemas` parses it with `serverGoogleReadAnsweredSchema`
+  (`serverGoogleReadAnsweredSchema`, `packages/ui-sdk/src/schemas.ts`).
+- On the wire types (`ClientToolApproval`, `packages/ui-sdk/src/protocol.ts`):
+  `ServerToolApprovalRequest.kind` includes `"google"`, and
+  `ClientToolApproval.forSession` asks for a session grant. On a read card it
+  is valid only with `ALLOW_ONCE` when the card's `sessionGrant` is `true`; a
+  mail card's session allowance is in
+  [Google standing admission](wire.md#google-standing-admission-additive-4212).
+- On the backend seam (`GooglePermissionRequest`,
+  `packages/ui-sdk/src/server/backend.ts`), from `/server`:
+  `GooglePermissionRequest` is a `PermissionRequest` with `kind: "google"` and
+  a `GoogleReadApproval`, Brain's training warning (#5127, below) or, for a
+  Gmail write, a `GoogleMailApproval`
+  ([Google write engine contracts](#google-write-engine-contracts-additive-4211))
+  as its `input`. `PermissionRequest.kind` and the `permission_denied` activity
+  event's `requestKind` include `"google"`. `PermissionDecision`'s allow branch
+  gains `forSession?`, and its deny branch gains `userDenied?`, set when the
+  owner answered a Google read card or the training warning with a deny. A read card's deny without
+  it, or on a read card that offers no `DENY_ONCE`, is declined as unanswered.
+  A mail card's deny declines the write whether or not it carries `userDenied`.
+- A Google request the client cannot read (`UnreadableGoogleApproval`,
+  `packages/ui-sdk/src/protocol.ts`), from `/protocol`, `/client`, `/server`
+  and the root: `{ type: "tool_approval_request", kind: "google", toolUseId,
+  toolName, input, sessionId?, turnId?, revision? }`, what a client keeps of a
+  `google` request whose `input` parses as neither the read nor the mail
+  schema (#5478, additive in 0.46.0). `parseServerMessage` still refuses that
+  frame. `BrainUiClientOptions.onUnreadableGoogleApproval(approval)`
+  (`BrainUiClientOptions`, `packages/ui-sdk/src/client/ws-client.ts`)
+  receives it instead of the frame being dropped and reported, and the client
+  remembers the request's turn, so a `tool_denial` it sends for it echoes that
+  turn. Without the option, the frame drops and is reported as any other, and
+  every other refused frame drops either way. The first-party chat answers
+  such a request only with a `tool_denial`; the host refuses an approval only
+  of a card it cannot parse itself, so a card a newer host can parse but this
+  client cannot is refuse-only by the client's choice.
+
+`@schlessera/brain-ui-kit` exports the components that draw it. They take
+props and callbacks only: no client, fetch or store. Every date arrives
+formatted as a `GmailDate`, and Google's text is drawn inert, with every hidden
+character shown as its marker.
+
+- `GoogleReadApprovalCard` (`GoogleReadApprovalCardProps`,
+  `packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`): a required
+  `request` (`GoogleReadRequest`), and optional `item` (`GoogleReadItem`),
+  `tainted`, `answer` (`GoogleReadAnswer`), `closed` (`GoogleReadClosure`) and
+  `onAnswer(answer)`. Without `onAnswer` its choices are drawn but cannot be
+  tapped. `GoogleReadRequest` is the payload's `operation`
+  (`GoogleReadOperation`, the five read operations), `tool`, `arguments`,
+  `choices`, `labels`, `message`, `question`, their `…Truncated` flags and
+  `sessionGrant`. `GoogleReadItem` is `{ known: true, subject,
+  subjectTruncated?, sender, senderTruncated?, date: GmailDate | null }` or
+  `{ known: false, reason: "not_returned" | "unavailable" }`.
+  `GoogleReadAnswer` is `{ choice, forSession? }`. `GoogleReadClosure` is
+  `"answered" | "expired" | "ended" | "revoked" | "unlisted"`.
+- `GoogleReadAnsweredLine` (`GoogleReadAnsweredLineProps`,
+  `packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`): `entries`
+  (`GoogleReadAnsweredEntry[]`, each `{ id, request, choice, withheld? }`,
+  where optional `withheld: { reason }`, additive since #5576, draws an answer
+  that never left as withheld, with its cause), `answeredBy`
+  (`GoogleReadAnsweredBy`, `{ kind: "grant", grant: GoogleReadGrantState } |
+  { kind: "search" } | { kind: "write" }`, `write` additive, #5517) and
+  optional `onEndGrant()`. `GoogleReadGrantState` is
+  `"live" | "ending" | "ended" | "unknown"`.
+- `GoogleReadGrantList` (`GoogleReadGrantListProps`,
+  `packages/ui-kit/src/google/GoogleReadGrantList.tsx`): `grants`
+  (`GoogleReadGrant[]`) and optional `onEnd(id): Promise<void>`.
+  `GoogleReadGrant` is `{ id, operation, grantedAt, expiresAt, answeredCount,
+  limit, state? }`, where both times are a `GmailDate` and `state` is
+  `"live" | "ending" | "ended" | "unverified"` (absent means live). One end
+  at a time (#5584), under the Settings › Google hold rules: one gesture
+  calls `onEnd` once, so a click followed by Enter ends once, and every End
+  then holds until the promise settles, fulfilled or rejected, whatever the
+  host draws meanwhile, a list that no longer names the grant included. A
+  row in `ending` holds every End too, for as long as it is so marked. The
+  End being ended reads Ending…; every held End says it is unavailable, stays
+  focusable and keeps its name. The list's one status region carries Ending…
+  and the failed check's notice ([the lists' status
+  region](#ui-kit-google-approval-lists-additive-0460-4212)).
+- `GoogleUnreadableApprovalCard` (`GoogleUnreadableApprovalCardProps`,
+  `packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx`): the card for
+  a `google` request the client reads as neither a read nor a mail write
+  (#5471), including one that names itself a read (#5483). Optional
+  `children` (the raw input, drawn by the caller),
+  `restored` (a "restored" chip in its head), `shortcuts` (`{ deny }`, the
+  key printed after Don't allow) and `onDeny()`. Its one decision is Don't
+  allow, and it draws nothing that allows; without `onDeny` it cannot be
+  pressed. Raw input wider than the card scrolls sideways inside it.
+
+`@schlessera/brain-ui-react` adds no export name; three of its exported types
+carry the read approvals:
+
+- `BrainApi` (`listGoogleReadGrants`,
+  `packages/ui-react/src/lib/api-client.ts`):
+  `listGoogleReadGrants(sessionId)` resolves `{ grants: [{ id, operation,
+  grantedAt, expiresAt, answeredCount, limit }] }`, with times in epoch
+  milliseconds, and `endGoogleReadGrant(sessionId, id)` resolves
+  `{ ended: boolean }`, where `false` means the grant had already lapsed.
+- `ToolCall` and `SessionChat` (`googleReadAnswers`,
+  `packages/ui-react/src/stores/chat-state.ts`): `ToolCall.approvalKind`
+  includes `"google"`. The rest is display data only:
+  `ToolCall.googleAnswer` (`{ choice, forSession? }`) is the owner's answer on
+  a read card, `ToolCall.googleClosed` (`"answered" | "expired" |
+  "unlisted"`) marks a card settled without an answer from this screen,
+  `SessionChat.googleReadAnswers` (`GoogleReadAnswered[]`, oldest first) holds
+  the reads the host answered without a card, and
+  `SessionChat.googleGrantCallsSettled` (`string[]`) names the subagent calls
+  whose result arrived after they caused a card answered "Allow for this
+  session"; the grant list reads again on each.
+
+## Google training warning (additive, #5127)
+
+Brain's warning before a Google result first reaches a model provider the
+owner has not confirmed, for this Google account, as one that does not train
+on their data (ruling 7, Nov 30 Q7). What the host sends and accepts is in
+[the wire component](wire.md#google-training-warning-additive-5127), and the
+confirmation routes are in [the HTTP component](http.md#google-training-confirmations-additive-5127).
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server` and
+`/client`) exports, from `packages/ui-sdk/src/tool-contracts/google.ts`:
+
+- `GoogleTrainingModelRecipient` (`GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA`):
+  strict `{ kind: "model", backend, origin, billing, vendor }`, where
+  `backend` is a lowercase id, `origin` an exact `http(s)` origin, `billing`
+  one of `GOOGLE_TRAINING_BILLING` (`"subscription"`, `"api"`, `"unknown"`)
+  and `vendor` a lowercase provider-policy name or `null`.
+- `GoogleTrainingRecipient` (`GOOGLE_TRAINING_RECIPIENT_SCHEMA`): a model
+  recipient, or strict `{ kind: "voice", provider }`, where `provider` is one
+  of `GOOGLE_TRAINING_VOICE_PROVIDERS` (`"gpt-live"`, `"gemini-live"`).
+- `googleTrainingRecipientKey(recipient)`: the string a confirmation is stored
+  under; every identity field takes part and `vendor` does not.
+- `GoogleTrainingWarning` (`GOOGLE_TRAINING_WARNING_SCHEMA`): strict
+  `{ request: "training", recipient: GoogleTrainingModelRecipient, account }`.
+- The answer: `GOOGLE_TRAINING_PROCEED` (`"PROCEED"`) and
+  `GOOGLE_TRAINING_ANSWER_SCHEMA`, strict `{ choice: "PROCEED" }`.
+- `GooglePermissionInput` (`GOOGLE_PERMISSION_INPUT_SCHEMA`): a
+  `GoogleReadApproval`, a `GoogleTrainingWarning` or, since #5126, a
+  `GoogleNoteBody`, every payload a `google` card carries.
+- `GoogleTrainingConfirmation` (`GOOGLE_TRAINING_CONFIRMATION_SCHEMA`): strict
+  `{ id, recipient, account, confirmedAt }`, `confirmedAt` in epoch
+  milliseconds.
+- `GOOGLE_TRAINING_LIMITS` (`{ backendChars: 64, originChars: 2048,
+  vendorChars: 64, accountChars: 320, idChars: 200 }`) and
+  `GOOGLE_TRAINING_REFUSAL_REASONS` (`"training_unconfirmed"`,
+  `"training_declined"`, `"training_recipient_unknown"`,
+  `"training_record_unavailable"`).
+
+On the backend seam (`GooglePermissionRequest`,
+`packages/ui-sdk/src/server/backend.ts`), `GooglePermissionRequest.input` is
+now a `GooglePermissionInput` or, for a Gmail write, a `GoogleMailApproval`,
+and `/schemas` validates a `google` card's `input` as exactly one of
+`GOOGLE_PERMISSION_INPUT_SCHEMA` and `GOOGLE_MAIL_APPROVAL_SCHEMA`.
+
+`@schlessera/brain-ui-kit` exports `GoogleTrainingWarningCard`
+(`GoogleTrainingWarningCardProps`,
+`packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx`): a required
+`recipient` (`GoogleTrainingRecipientView`, `{ backend, vendor, origin,
+billing }`) and `account`, and optional `answer` (`GoogleTrainingAnswer`,
+`"proceed" | "decline"`), `closed` (`GoogleReadClosure`) and
+`onAnswer(answer)`; and `trainingRecipientName(recipient)`, the name the card
+gives the recipient.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a training warning draws `GoogleTrainingWarningCard`, and
+`ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
+`"DONT_SEND"`, which is never sent.
+
+## Google note rule (additive, #5126)
+
+`@schlessera/brain-ui-sdk/tool-contracts` adds, for
+[the note rule](mcp.md#the-note-rule-additive-5126) and its
+[card](wire.md#google-note-card-additive-5126):
+
+- `GOOGLE_NOTE_RUN_WORDS` (40): the longest verbatim run of normalised words a
+  write may share with one Google content result's body before the owner is
+  asked.
+- `GOOGLE_NOTE_SOURCE_LINE`: the source line's format, as the fixed system
+  brief states it.
+- `GOOGLE_NOTE_LIMITS` (`{ pathChars: 1024, previewChars: 32768,
+  previewParts: 64, fieldChars: 256 }`): the path, and the preview's
+  characters, fields and field names.
+- `GOOGLE_NOTE_CHECKS` (`["copy", "unverified"]`): what the card asks about.
+- `GoogleNoteBody` (`GOOGLE_NOTE_BODY_SCHEMA`): strict `{ request:
+  "note_body", check, path: string | null, words, preview, omitted }`.
+  `words` is an integer of at least `GOOGLE_NOTE_RUN_WORDS`; `preview` is 1
+  to 64 `{ field, text }` parts holding together at most 32,768 characters;
+  `omitted` a non-negative integer.
+- The answer: `GOOGLE_NOTE_BODY_ALLOW` (`"WRITE_ONCE"`) and
+  `GOOGLE_NOTE_BODY_ANSWER_SCHEMA`, strict `{ choice: "WRITE_ONCE" }`.
+
+`GooglePermissionInput` now includes `GoogleNoteBody`.
+
+On the backend seam (`BackendBridge`, `packages/ui-sdk/src/server/backend.ts`),
+the optional `googleNoteRule(write: { toolUseId, toolName, input })` resolves
+null when the write may go on as given, or the refusal the model is told. A
+backend asks it before a native write, an edit or a shell command runs, and
+again on the input that will run whenever a permission answer or a rewrite
+hook replaced it; a host without it leaves every write as before.
+`applyBrain(input, sourceToolUseId?)` gains an optional second argument: the
+runtime-issued id of the tool call the application carries out, which a card
+the host raises for it names. Display correlation only, never authority; a
+backend that leaves it out still applies.
+
+`@schlessera/brain-ui-sdk/internal` adds `decodeCharacterReferences(text)`
+(`packages/ui-sdk/src/server/character-references.ts`), first-party sharing
+under the internal entry's classification: every HTML character reference
+decoded once, closed or not.
+
+`@schlessera/brain-ui-kit` exports `GoogleNoteBodyCard`
+(`GoogleNoteBodyCardProps`, `packages/ui-kit/src/google/GoogleNoteBodyCard.tsx`):
+a required `check` (`GoogleNoteCheck`, `"copy" | "unverified"`), `path`
+(string or null), `words`, `preview` (`GoogleNotePreviewPart[]`, `{ field,
+text }`) and `omitted`, and optional `answer` (`GoogleNoteBodyAnswer`,
+`"write" | "decline"`), `closed` (`GoogleReadClosure`) and `onAnswer(answer)`.
+A `GoogleNoteBody` without its `request` is its props.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a note card draws `GoogleNoteBodyCard`, the write it shows included, in the
+transcript, a step's drill-in and the Actions pane, and
+`ToolCall.googleAnswer.choice` (display only) is then `"WRITE_ONCE"` or
+`"DONT_WRITE"`, which is never sent.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 
@@ -2137,6 +2815,23 @@ optional parameter does not change the server-owned `applyImageMask` route.
 
 `tests/seam-list.test.ts` fails when this table, the one in
 extending/README.md and the tags in the source disagree.
+
+<a id="tool-renderer-copy-text-additive-0460-4210"></a>
+
+### Tool renderers choose what Copy output copies (additive, 0.46.0, #4210)
+
+`ToolRenderer` (`@schlessera/brain-ui-sdk/client`) gains the optional method
+`copyText(tool: ToolCallView): string`, read when the chat timeline's Copy
+output control is pressed. Without it the control copies `tool.output` as
+stored, as before. When a renderer that has it throws, the timeline's fallback
+shows the same text as the output, with no links, and no input view, instead
+of the generic view; if `copyText` throws too, the fallback says the output
+can't be shown. A call still awaiting approval keeps its approval card, which
+shows the input the owner is asked about. The
+ui-react Gmail search and read renderers copy their
+output with hidden characters as the `‹U+XXXX›` markers their cards and
+fallback show, so a paste never carries a direction override the reader was
+not shown. The stored output is unchanged.
 
 <a id="external-compute-seam-additive-3105"></a>
 
@@ -6242,6 +6937,17 @@ provider conversation changes: the judge's answers stay host state, and a call
 it leaves on the card or refuses uses the existing permission request and
 tool-result text.
 
+## Google policy block (additive, 0.45.0, #4204)
+
+The governance policy types reachable through ui-server's public signatures
+accept an optional `google` block and resolve it to a complete
+`EffectiveGovernancePolicy["google"]`, disabled by default. The
+[supported input](../supported-inputs.md#governance-policy) describes its
+fields. The same-commit API report records this additive type change. The
+schema and the pure decision function that reads the block are internal
+(`@schlessera/brain-common/internal/google-operations`); no SDK type, HTTP
+endpoint, card field, tool or provider conversation changes.
+
 ## Live brain orientation and task status (additive, #3623)
 
 `LiveConversationOpenOptions.orientation?: ConversationOrientation` supplies an
@@ -6776,6 +7482,100 @@ rule removal, authority, recorder availability, outward permission and byte
 ceilings remain independently fenced. Outward callbacks retain their original
 {host, port, method} shape; transport metadata is confined to source/recipient
 matching and the corresponding Network-card identity.
+
+
+## Google write engine contracts (additive, #4211)
+
+The real host runs every Gmail write through these contracts over the MCP
+write tools: `gmail.modify` and `gmail.draft.save` (#4213), `gmail.draft.send`
+and `gmail.trash` (#4214).
+
+`@schlessera/brain-ui-sdk/tool-contracts` exports `GoogleMailApproval`,
+`GoogleApprovalMessage`, `GOOGLE_MAIL_APPROVAL_SCHEMA` and
+`GOOGLE_APPROVAL_MESSAGE_SCHEMA`. The strict operation-specific cards reuse
+parsed Gmail fields and require complete bounded outbound text; see
+[Google mail approval](wire.md#google-mail-approval-additive-4211).
+`/server` exports `GooglePermissionRequest` and extends `PermissionRequest`
+and denial activity with kind `google`; `PermissionDecision` allows
+`forSession?: boolean`. `/protocol` adds the same client answer and request
+kind, plus `JournalGoogleAction`, the optional journal `googleActions` and
+truncation flag, and `google_write` with irreversible metadata in
+`JournalOutwardAction`. `/schemas` validates Google card inputs and session
+answers. No new extension interface is introduced. The concrete Google state
+procedures remain internal to ui-server; standing-grant behavior is #4212.
+
+`GOOGLE_WRITE_SUCCESS_SCHEMA` and `GoogleWriteSuccess` add the strict write
+success union to the Google tool contracts. `GoogleToolResult` and each write
+entry in `GOOGLE_RESULT_SCHEMAS` accept its matching success receipt as defined
+in [write results](wire.md#google-write-results-and-admission-additive-4211).
+The prepared-write test factories are not public exports or configuration.
+`GOOGLE_APPROVAL_CARD_BYTES` (256,000) is the most UTF-8 bytes a mail
+approval card's JSON may take; the host refuses a larger card before showing
+it, so replication never shrinks an approval.
+
+## Google standing stores (additive, #4212)
+
+The internal common subpath `@schlessera/brain-common/internal/google-ledger`
+exports `openGoogleLedger`, `googleBrainId`, `googleLedgerPath`, `GoogleLedger`, `GoogleApproval` and
+`GoogleApprovalScope`. The concrete ledger lists, remembers and revokes
+principal/brain/account/operation/entity approvals. It is private host state,
+not an extension seam or brain index. Credential account resolution reads the
+verified token identity; it never consults an alias or enters model output.
+
+UI-server's internal allowance writer uses migration 111's session-owned
+rows; migration 112 adds authority/policy invalidation triggers and migration
+113 clears grants on durable normal transitions. Reservations are serialized
+through the SQLite writer. Google cards retain their shapes; result receipts
+add only the optional standing-choice notice. Standing offers and admission variants now have
+runtime behavior described in [the wire contract](wire.md#google-standing-admission-additive-4212).
+
+
+The Google ledger opener returns a handle that reopens and validates the private
+file per operation. Missing-file reads are empty; only a grant creates it.
+Schema version 1 is checked before accessing authority. `googleBrainId` hashes
+the canonical brain root for consistent host/CLI scope; `googleLedgerPath`
+validates an absolute ledger location outside that root. Additive write receipts
+may contain `standingChoice: "not_kept"` when the exact approved call ran but
+its standing grant failed to persist.
+
+
+## Reversible Gmail implementation (additive, #4213)
+
+The MCP port will implement `gmail.modify` through one `update_message_labels`
+call per message and `gmail.draft.save` through `create_draft` / `update_draft`.
+Existing success schemas, inverse storage and draft fingerprints are retained.
+Preparation must include Google's appended reply quote and preserve partial
+modify inverses. There is no registered production write factory yet.
+
+`GoogleLedger` additively provides `prepareStandalone`,
+`recordStandaloneChange`, `settleStandalone` and `settleInterruptedStandalone`
+for body-free standalone inverses (a modify records each changed message
+before its next call, #5520). The session store also
+records snapshots for approved irreversible draft updates in the same
+transaction as their outward-action decision; these do not become reversible
+journal receipts. Draft provenance is scoped to session, principal, brain and
+real account, and missing, expired or unknown records cannot admit an update
+without its card. These are internal concrete facilities, not extension seams.
+
+
+## Irreversible Gmail receipts (#4214)
+
+`GoogleErrorCode` and `GOOGLE_ERROR_CODES` add `already_sent`. The send
+result is `{ draft_id, message_id, thread_id }`: the draft stays in Drafts, so
+it has no cleanup field. The send approval payload is `draft_id`, `thread_id`
+(the `replyThreadId` sent), `message` (exactly the `send_message` fields,
+plain addresses, From the connected account, no Reply-To or threading
+header), `include_signature: false` and optional display-only
+`recipient_matches` (`{ field, address, entry }[]`); it has no `send_as` or
+`account_alias`. A trash refusal may add `partial`, as a modify's does.
+`GMAIL_DRAFT_ACTIONS` and the draft tool's `action` drop `delete`, and the
+catalog and policy operations drop `gmail.draft.delete`, with its card and
+receipt variants (see [the wire contract](wire.md#irreversible-gmail-writes-4214)).
+`@schlessera/brain-common/internal/google-mcp` adds `prepareGmailSend` and
+`prepareGmailTrash`; `@schlessera/brain-common/internal/google-operations`
+adds `MCP_NOT_DISPATCHED`, the send-digest cause that releases a reservation
+when the MCP transport proves Google ran nothing. Internal ledger methods
+reserve and confirm account-scoped send digests.
 
 ## Collected search output status (additive, 0.45.0, #4275)
 

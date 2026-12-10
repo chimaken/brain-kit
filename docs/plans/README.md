@@ -13,7 +13,7 @@ because the code has become the better answer to "what does this do".
 | Plan | Design | Open work |
 | --- | --- | --- |
 | [repository-storage-dedupe.md](repository-storage-dedupe.md) | Measured evaluation of duperemove, bees and preventive sharing for the reference pool and brain store; compatibility matrix, options and the proposed growth safeguard. | [#3515](https://github.com/schlessera/brain-kit/issues/3515) |
-| [google-workspace.md](google-workspace.md) | Gmail and Google Calendar (then Contacts and Tasks) through governed host tools powered by gog: per-call effect classes, structured and content read views, the policy block and decision procedure, approvals and inverses, the gog-versus-REST transport choice, the credential boundary, proof and landing increments. | [#4201](https://github.com/schlessera/brain-kit/issues/4201), [#4220](https://github.com/schlessera/brain-kit/issues/4220) |
+| [google-workspace.md](google-workspace.md) | Gmail and Google Calendar (then Contacts and Tasks) through governed host tools over Google's Workspace MCP servers: per-call effect classes, structured and content read views, the policy block and decision procedure, approvals and inverses, the MCP transport and Google's approval requests, the credential boundary, disconnect and where Google data lives, proof and landing increments. | [#4201](https://github.com/schlessera/brain-kit/issues/4201), [#4220](https://github.com/schlessera/brain-kit/issues/4220) |
 
 ## What does not live here
 

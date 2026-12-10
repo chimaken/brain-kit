@@ -6,7 +6,9 @@ import {
   APIFY_TOOL_CONTRACTS,
   COMPUTE_TOOL_CONTRACTS,
   GITHUB_TOOL_CONTRACTS,
+  GOOGLE_TOOL_CONTRACTS,
   handleGithubTool,
+  handleGoogleTool,
   INBOX_TOOL_CONTRACTS,
   READ_ATTACHMENT_CONTRACT,
   REFERENCE_TOOL_CONTRACTS,
@@ -122,6 +124,8 @@ export interface PiBridgeToolOptions {
     web?: boolean;
     /** The host GitHub read tools (#3797). */
     github?: boolean;
+    /** The host Gmail tools (#4207). */
+    google?: boolean;
   };
   reverseGeocodeConfig?: ReverseGeocodeConfig;
   reverseGeocode?: LocationHandlerOptions["reverseGeocode"];
@@ -474,6 +478,23 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
         parameters: toPiParameters(contract),
         async execute(_id: string, input: unknown) {
           const result = await handleGithubTool(contract.name, input, turn.bridge ?? {});
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
+  // Gmail (#4207) runs on the host, which binds the turn, holds the Google
+  // credential, decides each call under the turn's frozen policy and taints
+  // the session before a content view returns; a refusal, `unavailable`
+  // included, is a tool error. All six, in the contract's fixed order.
+  if (capabilities?.google)
+    for (const contract of GOOGLE_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(id: string, input: unknown) {
+          const result = await handleGoogleTool(contract.name, input, turn.bridge ?? {}, id);
           if (result.isError) throw new Error(result.text);
           return textResult(result.text);
         },

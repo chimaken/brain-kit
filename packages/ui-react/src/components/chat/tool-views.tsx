@@ -401,6 +401,70 @@ export function KeyValueView({ tool }: { tool: ToolCall }) {
   );
 }
 
+/** How many of a raw input's fields `PlainInputView` draws before it counts the rest. */
+const PLAIN_INPUT_FIELDS = 12;
+/**
+ * DOM-safety cap, as `ClampedPre`'s `CLAMP_HARD_CAP`: the most characters of
+ * one key or value `PlainInputView` puts in the page. Twelve fields at the cap
+ * stay under that one hard cap.
+ */
+const PLAIN_INPUT_VALUE_CAP = 4_000;
+
+/** One key or value of a raw input, as text: at most `PLAIN_INPUT_VALUE_CAP` characters, then a count of the rest. */
+function PlainText({ text }: { text: string }) {
+  const left = text.length - PLAIN_INPUT_VALUE_CAP;
+  if (left <= 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, PLAIN_INPUT_VALUE_CAP)}
+      <span
+        className="text-muted-foreground/50"
+        data-plain-input-cut=""
+      >{` … ${left} more ${left === 1 ? "character" : "characters"}`}</span>
+    </>
+  );
+}
+
+/**
+ * A request's raw input that nothing on this side vouches for (#5560): the
+ * input of a Google approval this app cannot read, and a settled Google row's.
+ * Every value is plain text, as `KeyValueView` draws it but with no file
+ * links, whatever a value looks like, and no shape read into it: a `command`
+ * is one field among the others. React escapes any markup. It draws the first
+ * `PLAIN_INPUT_FIELDS` fields and counts the rest, and each key and value up
+ * to `PLAIN_INPUT_VALUE_CAP` characters with a count of the rest. The card's
+ * input region bounds its height (`GoogleUnreadableApprovalCard`).
+ */
+export function PlainInputView({ input }: { input: Record<string, unknown> | undefined }) {
+  const entries = Object.entries(input ?? {});
+  const more = entries.length - PLAIN_INPUT_FIELDS;
+  return (
+    <div
+      className="space-y-1 rounded-md bg-background/60 p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed"
+      data-plain-input=""
+    >
+      {entries.length === 0 ? <span className="text-muted-foreground">{"{}"}</span> : null}
+      {entries.slice(0, PLAIN_INPUT_FIELDS).map(([key, value]) => (
+        <div key={key} className="flex gap-2" data-plain-input-field="">
+          <span className="shrink-0 text-muted-foreground/50">
+            <PlainText text={key} />:
+          </span>
+          <span className="min-w-0 whitespace-pre-wrap break-words text-muted-foreground">
+            <PlainText
+              text={typeof value === "string" ? value : (JSON.stringify(value, null, 1) ?? "")}
+            />
+          </span>
+        </div>
+      ))}
+      {more > 0 ? (
+        <p className="text-muted-foreground/50" data-plain-input-more="">
+          {more} more {more === 1 ? "field" : "fields"}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 // ============================================================
 // Output views
 // ============================================================
@@ -441,7 +505,20 @@ export function ToolOutputView({ tool }: { tool: ToolCall }) {
 const CLAMP_HARD_CAP = 50_000;
 const CLAMP_SHOW_ALL_CAP = 200_000;
 
-export function ClampedPre({ text, isError }: { text: string; isError?: boolean }) {
+/**
+ * Output text in a clamped block. Bare repository paths in it become file
+ * links unless `linkify` is false, which draws the text as text: for words
+ * an outsider wrote, where a path is not the agent's and must not open one.
+ */
+export function ClampedPre({
+  text,
+  isError,
+  linkify = true,
+}: {
+  text: string;
+  isError?: boolean;
+  linkify?: boolean;
+}) {
   const lines = countLines(text.trimEnd());
   const clampable = lines > 16 || text.length > 1600;
   const [showAll, setShowAll] = useState(false);
@@ -462,7 +539,7 @@ export function ClampedPre({ text, isError }: { text: string; isError?: boolean 
               : "bg-background/60 text-muted-foreground",
           )}
         >
-          {linkifyPaths(shown)}
+          {linkify ? linkifyPaths(shown) : shown}
           {text.length > shown.length && "\n…"}
         </pre>
         {/* The full text, not the clamped or capped rendering. */}

@@ -49,6 +49,308 @@ export "./internal/frontmatter-block" (./src/frontmatter-block.ts)
   frontmatterBlock
   frontmatterLength
 
+export "./internal/google-ledger" (./src/google/ledger.ts)
+  type GoogleApproval
+  type GoogleApprovalScope
+  type GoogleLedger
+  type GoogleStandaloneInverse
+  googleBrainId
+  googleLedgerPath
+  openGoogleLedger
+  recordGmailModifyChange
+  settledGmailInverse
+  unknownGmailModifyInverse
+
+export "./internal/google-mcp" (./src/google/mcp/index.ts)
+  GMAIL_CONFIRMATION_NOT_SHOWN
+  GMAIL_UNDO_CONFIRMATION_DECLINED
+  type GmailDraftProvenance
+  type GmailDraftSnapshot
+  type GmailModifyPartial
+  type GmailPreparedSend
+  type GmailPreparedUndo
+  type GmailReadResult
+  type GmailUndoChange
+  type GmailUndoOutcome
+  type GmailUndoTarget
+  type GmailUndoUnavailable
+  type GmailWriteConfirmationState
+  type GmailWriteHooks
+  type GoogleMcpClient
+  type GoogleMcpOptions
+  type McpApproval
+  type McpDraft
+  type McpFetch
+  type McpInput
+  type McpIssuedToken
+  type McpLabel
+  type McpMessage
+  type McpReadHooks
+  type McpReadOperation
+  type McpResult
+  type McpSearchPage
+  type McpServer
+  type McpThread
+  type McpUnansweredConfirmation
+  type McpValue
+  type McpWriteConfirmation
+  type McpWriteHooks
+  createGmailReads
+  createGoogleMcpClient
+  gmailBodyLength
+  gmailDraftFingerprint
+  gmailFetchFailure
+  gmailHiddenLabels
+  gmailMismatch
+  gmailUndoCall
+  gmailWriteConfirmation
+  prepareGmailDraft
+  prepareGmailModify
+  prepareGmailSend
+  prepareGmailTrash
+  prepareGmailUndo
+
+export "./internal/google-operations" (./src/google/index.ts)
+  GMAIL_DRAFT_ACTIONS
+  GMAIL_DRAFT_ID_PATTERN
+  GMAIL_DRAFT_INPUT
+  GMAIL_LABEL_NAME_ESCAPED_MAX
+  GMAIL_LABEL_TYPES
+  GMAIL_LIMITS
+  GMAIL_MESSAGE_ID_PATTERN
+  GMAIL_MODIFY_INPUT
+  GMAIL_OPERATIONS
+  GMAIL_READ_INPUT
+  GMAIL_READ_TARGETS
+  GMAIL_REVERSIBLE_SYSTEM_LABELS
+  GMAIL_SEARCH_INPUT
+  GMAIL_SEND_INPUT
+  GMAIL_SIZE_BUCKETS
+  GMAIL_SYSTEM_LABELS
+  GMAIL_SYSTEM_LABEL_ID_PATTERN
+  GMAIL_THREAD_ID_PATTERN
+  GMAIL_TOOL_NAMES
+  GMAIL_TRASH_INPUT
+  GMAIL_USER_LABEL_ID_PATTERN
+  GOOGLE_ADDRESS_LIST_MAX_CHARS
+  GOOGLE_ADDRESS_REFUSALS
+  GOOGLE_APPROVAL_ENTITIES
+  GOOGLE_CLASS_MODES
+  GOOGLE_DIGEST_PATTERN
+  GOOGLE_EFFECT_CLASSES
+  GOOGLE_ERROR_CODES
+  GOOGLE_HOST_CURSOR_PATTERN
+  GOOGLE_HOST_CURSOR_PREFIX
+  GOOGLE_INPUT_SCHEMAS
+  GOOGLE_MAILBOX_MAX_CHARS
+  GOOGLE_NOT_FOUND_MESSAGE
+  GOOGLE_OPERATIONS
+  GOOGLE_OPERATION_SPECS
+  GOOGLE_POLICY_BOUNDS
+  GOOGLE_POLICY_DEFAULTS
+  GOOGLE_POLICY_MODES
+  GOOGLE_POSTURES
+  GOOGLE_PRINCIPAL_KINDS
+  GOOGLE_REFUSAL_CAUSES
+  GOOGLE_ROUTING_VERDICTS
+  GOOGLE_SERVICES
+  GOOGLE_SESSION_ALLOWANCE_LIMITS
+  GOOGLE_TOOL_NAMES
+  GOOGLE_VIEWS
+  type GmailCallFacts
+  type GmailContentDraft
+  type GmailContentMessage
+  type GmailContentMessageResult
+  type GmailContentSearch
+  type GmailContentSearchHit
+  type GmailContentThread
+  type GmailDraftAction
+  type GmailDraftFacts
+  type GmailDraftInput
+  type GmailLabelDirectory
+  type GmailLabelKind
+  type GmailLabelType
+  type GmailModifyInput
+  type GmailOperation
+  type GmailProjectionContext
+  type GmailReadInput
+  type GmailReadTarget
+  type GmailSearchInput
+  type GmailSearchProjectionContext
+  type GmailSendInput
+  type GmailSizeBucket
+  type GmailStructuredDraft
+  type GmailStructuredLabel
+  type GmailStructuredLabelEntry
+  type GmailStructuredLabelList
+  type GmailStructuredMessage
+  type GmailStructuredMessageResult
+  type GmailStructuredSearch
+  type GmailStructuredSearchHit
+  type GmailStructuredThread
+  type GmailSystemLabel
+  type GmailToolName
+  type GmailTrashInput
+  type GmailUntrustedAttachment
+  type GmailUntrustedMessage
+  type GmailUntrustedSearchHit
+  type GoogleAddressRefusal
+  type GoogleAdmission
+  type GoogleAllowListEntry
+  type GoogleAllowListEntryResult
+  type GoogleAllowListMatch
+  type GoogleApprovalEntity
+  type GoogleCallFacts
+  type GoogleCardCause
+  type GoogleCardOffers
+  type GoogleDecision
+  type GoogleDecisionCall
+  type GoogleDecisionFacts
+  type GoogleDecisionStep
+  type GoogleDomainResult
+  type GoogleEffectClass
+  type GoogleError
+  type GoogleErrorCode
+  type GoogleIrreversibleMode
+  type GoogleMailbox
+  type GoogleMailboxListResult
+  type GoogleMailboxResult
+  type GoogleModeSource
+  type GoogleOperation
+  type GoogleOperationSpec
+  type GooglePolicy
+  type GooglePolicyInput
+  type GooglePolicyMode
+  GooglePolicySchema
+  type GooglePosture
+  GooglePreparationError
+  type GooglePrincipalKind
+  type GoogleReadMode
+  type GoogleRefusalCause
+  type GoogleReversibleMode
+  type GoogleRoutingVerdict
+  type GoogleService
+  type GoogleSessionAllowance
+  type GoogleStandingApproval
+  type GoogleToolCall
+  type GoogleToolCallResult
+  type GoogleToolInput
+  type GoogleToolName
+  type GoogleView
+  MCP_NOT_DISPATCHED
+  classifyGoogleCall
+  contentGmailDraft
+  contentGmailMessage
+  contentGmailMessageResult
+  contentGmailSearch
+  contentGmailThread
+  decideGoogleCall
+  decideGoogleCallBeforePreReads
+  effectiveGoogleMode
+  escalateGoogleEffect
+  escapeGmailLabelName
+  gmailLabelDirectory
+  gmailLabelKind
+  gmailModifyActions
+  gmailSizeBucket
+  gmailThreadLabelIds
+  googleAccountsMatch
+  googleOperationOf
+  isGmailDraftId
+  isGmailLabelId
+  isGmailMessageId
+  isGmailThreadId
+  isGoogleAccountAddress
+  isGoogleDigest
+  isGoogleHostCursor
+  isGoogleOperation
+  isGoogleToolName
+  isKnownGmailLabelId
+  isNonNegativeInteger
+  isRfc3339Timestamp
+  lowestGoogleEffect
+  matchGoogleAllowList
+  matchesAllowList
+  normalizeGoogleDomain
+  parseGoogleAllowListEntry
+  parseGoogleMailbox
+  parseGoogleMailboxList
+  parseGoogleToolCall
+  resolveGooglePolicy
+  structuredGmailDraft
+  structuredGmailLabels
+  structuredGmailMessage
+  structuredGmailMessageResult
+  structuredGmailSearch
+  structuredGmailThread
+
+export "./internal/google-token" (./src/google/token/index.ts)
+  GOOGLE_CONNECTING_MARKER
+  GOOGLE_DISCONNECT_FILE
+  GOOGLE_GENERATION_FILE
+  GOOGLE_GMAIL_WRITE_SCOPE
+  GOOGLE_HOME_FILES
+  GOOGLE_MANUAL_REVOKE_URL
+  GOOGLE_OAUTH_ERRORS
+  GOOGLE_PENDING_FILE
+  GOOGLE_REFRESH_FAILURES
+  GOOGLE_REFRESH_MARGIN_MS
+  GOOGLE_REFRESH_TIMEOUT_MS
+  GOOGLE_REVOCATION_FILE
+  GOOGLE_REVOKE_ENDPOINT
+  GOOGLE_REVOKE_TIMEOUT_MS
+  GOOGLE_TOKEN_ENDPOINT
+  GOOGLE_TOKEN_FILE
+  GOOGLE_TOKEN_FILE_MAX_BYTES
+  GOOGLE_TOKEN_KDF
+  GOOGLE_TOKEN_KEY_MIN_LENGTH
+  type GoogleDisconnectIntent
+  type GoogleDisconnectIntentRead
+  type GoogleHomePurge
+  type GoogleRefreshFailure
+  type GoogleRefreshOptions
+  type GoogleRefreshed
+  type GoogleRevocation
+  type GoogleRevocationRead
+  type GoogleRevokeFailure
+  type GoogleRevokeOptions
+  type GoogleRevoked
+  GoogleTokenError
+  type GoogleTokenEvent
+  type GoogleTokenFetch
+  type GoogleTokenKeyProblem
+  type GoogleTokenOpenFailure
+  type GoogleTokenOpened
+  type GoogleTokenRead
+  type GoogleTokenReadFailure
+  type GoogleTokenReader
+  type GoogleTokenRecord
+  type GoogleTokenSession
+  type GoogleTokenSessionOptions
+  createGoogleTokenReader
+  createGoogleTokenSession
+  googleConnectIncomplete
+  googleGrantDigest
+  googleHomePurgeNames
+  googleTokenKeyProblem
+  googleTokenRecordSchema
+  openGoogleEnvelope
+  openGoogleToken
+  purgeGoogleHome
+  readGoogleDisconnectIntent
+  readGoogleGeneration
+  readGoogleRevocation
+  readGoogleTokenFile
+  refreshGoogleAccessToken
+  removeGoogleDisconnectIntent
+  removeGoogleRevocation
+  revokeGoogleGrant
+  sealGoogleEnvelope
+  sealGoogleToken
+  writeGoogleDisconnectIntent
+  writeGoogleRevocation
+  writeGoogleTokenFile
+
 export "./internal/governance-policy" (./src/governance-policy.ts)
   APIFY_LIMIT_BOUNDS
   APIFY_MAX_ACTOR_GRANTS

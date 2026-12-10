@@ -51,7 +51,21 @@ afterEach(() => {
  * #3613 adds reference_read to the four interactive rosters and retained
  * briefs, and to the allowlist where reference access is available. The two
  * autonomous modes and all unrelated options remain byte-identical.
+ * #4207 adds the six host Gmail tools after the GitHub tools in the four
+ * interactive modes' stable roster (names and the schema digest) and their
+ * bullet after the GitHub bullet in the retained append; allowlists and the
+ * autonomous modes stay byte-identical.
  * #4307/#4308 re-record new hosted selections and the fixed batching brief.
+ * #4207's read approvals re-record only that Gmail bullet in the same four
+ * modes' retained append: no `gog`, the owner's approval, the note rule and
+ * `approval_denied`. Rosters, allowlists and autonomous modes stay byte-identical.
+ * #4214 re-records only the schema digest in those four modes: the Gmail draft
+ * tool loses its delete action, and the draft and send descriptions say what
+ * the tools do now. Names, allowlists, prompts and autonomous modes stay byte-identical.
+ * #5126 re-records only that Gmail bullet again in the same four modes: the note's
+ * source line and that Gmail ids go only there. Everything else stays byte-identical.
+ * #5126's review adds `MultiEdit` to the mutating PreToolUse hook's matcher in
+ * every mode that registers it; nothing the provider is sent changes.
  * Regenerate it only for a reviewed, intended change to
  * the roster, allowlist or system prompt, and say so in the PR.
  */

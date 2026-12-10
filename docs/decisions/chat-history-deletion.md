@@ -26,6 +26,9 @@ bound copies: display/provenance, retained request/result text, local exchanges
 and positively bound drafts/attachments. Resolve provisional owners, aliases
 and native bindings through their actual owners; never infer ownership from
 matching text. Unrelated/unbound drafts and other chats remain intact.
+Session-keyed Google read authority (`google_read_grants`) and display-only
+approval dialog (`google_read_answers`) are bound copies: deletion scrubs
+both and fences late writes. Handoff, fork and import copy neither (#4207).
 
 Independent saved content, effects, Inbox/Activity/audit/journal records,
 handoff destinations, provider copies, exports, recordings and backups remain.

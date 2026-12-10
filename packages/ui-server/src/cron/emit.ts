@@ -328,6 +328,8 @@ export const CRON_CONTROL_ENV_NAMES: readonly string[] = [
   // The module GitHub relay's credential and enabled writes (#4259): the runner reads them, no job receives them.
   "BRAIN_UI_MODULE_GITHUB_TOKEN",
   "BRAIN_UI_MODULE_GITHUB_WRITES",
+  // The host's Google home (#4206): the runner covers it in every job's worker view; no job receives it.
+  "BRAIN_UI_GOOGLE_HOME",
   // The settings the server's private-state layout derives from (#4498): the runner checks the same paths, no job receives them.
   "BRAIN_UI_INBOX_POKE_TOKEN_FILE",
   "BRAIN_UI_COMPUTE_KEYS",

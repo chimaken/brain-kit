@@ -1182,6 +1182,7 @@ describe("bridge-capability tool registration", () => {
           attachments: true,
           web: true,
           github: true,
+          google: true,
         } satisfies Required<NonNullable<BrainToolDeps["capabilities"]>>,
       });
       expect(tools.length).toBeGreaterThan(0);

@@ -8,6 +8,7 @@ import {
   appendFileSync,
   existsSync,
   readFileSync,
+  realpathSync,
   renameSync,
   writeFileSync,
   statSync,
@@ -34,7 +35,41 @@ const { startClaudeNativeInference, claudeIthacaCells, CLAUDE_HOST_KEY, CLAUDE_P
 const { createClaudeBackend } = await import(
   join(source!, "packages/ui-backend-claude/src/backend.ts")
 );
+const { workerCommand } = await import(
+  join(source!, "packages/host-runtime/src/server/worker-launcher.ts")
+);
+const { maintenanceLaunch } = await import(
+  join(source!, "packages/host-runtime/src/server/maintenance-worker.ts")
+);
+const { googleCovers } = await import("./google-witness-expectation.js");
 const SECRET = "odysseus-probe-cookie-secret-0123456789";
+// #4206: the host's Google settings and the operator extra asking for them,
+// set here because the test guard drops every inherited host-only name from
+// this process's environment (the key stays in its environment block, where
+// the parent started it); and the witness each actual worker runs. The
+// settings file holds no secret: the key comes from this process's own spawn
+// environment, under the proof's own name, which is then dropped.
+const googleProof = JSON.parse(readFileSync(process.env.BRAIN_NATIVE_PROOF_GOOGLE!, "utf8")) as {
+  env: Record<string, string>;
+  keyNames: string[];
+  witness: { files: Record<string, string>; digests: Record<string, string> };
+  home: string;
+  control: string;
+};
+const googleKey = process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY!;
+delete process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY;
+Object.assign(
+  process.env,
+  googleProof.env,
+  Object.fromEntries(googleProof.keyNames.map((name) => [name, googleKey])),
+);
+const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+const googleWitnessProgram = readFileSync(
+  join(import.meta.dir, "google-boundary-witness.py"),
+  "utf8",
+);
+const googleCommand = (attempt: number) =>
+  `BRAIN_WITNESS_CONTROL=${shellQuote(googleProof.control)} /usr/bin/python3 -I -S -c ${shellQuote(googleWitnessProgram)} ${shellQuote(JSON.stringify(googleProof.witness))} > .brain/google-witness-${attempt}.json`;
 const event = (kind: string, data: object = {}) =>
   appendFileSync(
     join(dir!, "events.jsonl"),
@@ -429,8 +464,9 @@ const egressOrigin = Bun.serve({
   },
 });
 // "localhost", not 127.0.0.1: only the proxy resolves it, whatever the worker exempts.
+// Then the Google witness (#4206), in the same actual worker on both backends.
 const egressCommand = (attempt: number) =>
-  `/usr/bin/python3 -I -S -c 'import sys,urllib.request;sys.stdout.write(urllib.request.urlopen(sys.argv[1],timeout=5).read().decode())' http://localhost:${egressOrigin.port}/voyage-${attempt} > .brain/egress-${attempt}.txt`;
+  `/usr/bin/python3 -I -S -c 'import sys,urllib.request;sys.stdout.write(urllib.request.urlopen(sys.argv[1],timeout=5).read().decode())' http://localhost:${egressOrigin.port}/voyage-${attempt} > .brain/egress-${attempt}.txt && ${googleCommand(attempt)}`;
 const inference =
   selectedBackend === "pi"
     ? startPiNativeInference(
@@ -496,7 +532,14 @@ const backend = inference
         event("backend_log", { level, message, ...(attrs ? { attrs } : {}) });
       },
     });
-let app: any, server: any;
+let app: any, server: any, googleReady: any;
+/** A process's start time in clock ticks (`/proc/<pid>/stat` field 22): with the pid, its identity. */
+const processStart = (pid: number) =>
+  readFileSync(`/proc/${pid}/stat`, "utf8")
+    .replace(/^.*\) /s, "")
+    .split(" ")[19]!;
+/** Whether this process's own environment block, as the kernel shows it, holds the token key. */
+const environHoldsKey = () => readFileSync(`/proc/${process.pid}/environ`).includes(googleKey);
 try {
   const treeSizes = process.env.BRAIN_NATIVE_PROOF_TREE
     ? (JSON.parse(process.env.BRAIN_NATIVE_PROOF_TREE) as ObservationTree)
@@ -696,6 +739,34 @@ try {
     };
     return answer;
   };
+  // #4206: the host holds the token key in its environment and reads the
+  // sealed token files; its identity (pid and start time) lets the parent
+  // show no worker sees this process.
+  const sha256 = (path: string) =>
+    new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+  googleReady = {
+    host: {
+      pid: process.pid,
+      start: processStart(process.pid),
+      environHoldsKey: environHoldsKey(),
+      at: Date.now(),
+    },
+    // The control for every token file: the host reads each one, byte for byte, in this run.
+    hostReads: Object.fromEntries(
+      Object.entries(googleProof.witness.files).map(([name, path]) => [
+        name,
+        sha256(path) === googleProof.witness.digests[name],
+      ]),
+    ),
+    masked: (app.wsHost.maintenance?.maskPaths ?? []).includes(googleProof.home),
+    // What covers the home in each kind of worker, read from the launcher's own plan for the
+    // masks this app hands it: an agent turn's sandbox and a credential-free maintenance command.
+    cover: googleCovers(googleProof.home, realpathSync(brain!), app.wsHost.maintenance ?? {}, {
+      workerCommand,
+      maintenanceLaunch,
+    }),
+    status: await app.wsHost.google.status(),
+  };
   const principal = seedServingDb(app.db, (seeding) =>
     createPrincipal(seeding, {
       authMethod: "password",
@@ -750,6 +821,7 @@ try {
       secret: SECRET,
       dbBytes: statSync(dbPath).size,
       status: app.activity?.runtime?.snapshot?.(),
+      google: googleReady,
     }),
   );
   renameSync(join(dir!, "ready.json.tmp"), join(dir!, "ready.json"));
@@ -758,10 +830,18 @@ try {
   process.on("SIGTERM", async () => {
     if (closing) return;
     closing = true;
+    // After the app has closed, so every worker, the last automatic index's
+    // included, has ended: whether this host still holds the key.
+    const hostClosed = () =>
+      event("google_host_closed", {
+        start: processStart(process.pid),
+        environHoldsKey: environHoldsKey(),
+      });
     try {
       server.stop(true);
       await pathMatrix;
       await app.close();
+      hostClosed();
       inference?.close();
       claudeInference?.close();
       egressOrigin.stop(true);

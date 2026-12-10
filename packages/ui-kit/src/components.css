@@ -2131,6 +2131,395 @@ ol.bk-ut-list { list-style: decimal outside; }
   .bk-gh-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/* ── Gmail components (#4209, rulings G1–G5) ─────────────────────────────
+ * Layout only; every colour is an existing token. The query container is
+ * an inner frame, never the card itself: size containment zeroes an
+ * element's intrinsic width, and the card must still fill a shrink-to-fit
+ * column. Rows rearrange at 560px of the frame, not of the viewport, so a
+ * card in a narrow chat column on a wide screen reads as it does on a phone. */
+.bk-gm-frame { container-type: inline-size; min-width: 0; }
+
+/* A structured row: no subject and no sender to show (G1), so the date and
+ * the count lead, the labels follow, the flags close. It does not expand. */
+.bk-gm-srow {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  column-gap: 9px;
+  row-gap: 6px;
+  align-items: start;
+  padding: 10px 14px;
+  border-top: 1px solid var(--bk-color-line);
+}
+.bk-gm-srow > .bk-gm-dot { grid-column: 1; grid-row: 1; margin-top: 6px; }
+.bk-gm-srow > :not(.bk-gm-dot) { grid-column: 2; min-width: 0; }
+.bk-gm-srow:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+@container (min-width: 560px) {
+  .bk-gm-srow { grid-template-columns: 7px minmax(170px, 36%) minmax(0, 1fr); }
+  .bk-gm-srow > .bk-gm-when { grid-column: 2; grid-row: 1 / span 2; }
+  .bk-gm-srow > .bk-gm-labels { grid-column: 3; grid-row: 1; }
+  .bk-gm-srow > .bk-gm-flags { grid-column: 3; }
+  .bk-gm-srow > .bk-gm-when:last-child { grid-row: 1; }
+}
+
+/* A content row and a message's toggle: the dot, the text, the chevron. */
+.bk-gm-crow {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) 14px;
+  column-gap: 9px;
+  align-items: start;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.bk-gm-crow > .bk-gm-dot { margin-top: 6px; }
+.bk-gm-crow-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bk-gm-crow-chevron { display: inline-flex; padding-top: 2px; color: var(--bk-color-ink-mute); }
+.bk-gm-line { display: flex; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.bk-gm-line > .bk-gm-grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-gm-line > time { flex: none; margin-inline-start: auto; white-space: nowrap; }
+.bk-gm-clamp-1, .bk-gm-clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.bk-gm-clamp-1 { -webkit-line-clamp: 1; }
+.bk-gm-clamp-2 { -webkit-line-clamp: 2; }
+/* The subject takes two lines on a phone and one when there is room for it. */
+@container (min-width: 560px) {
+  .bk-gm-subject { -webkit-line-clamp: 1; }
+}
+
+/* A message's head: the sender, then the date, which drops under the sender
+ * rather than cutting the name when the line is short. */
+.bk-gm-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+.bk-gm-head > .bk-gm-grow { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.bk-gm-head > time { flex: none; white-space: nowrap; }
+
+.bk-gm-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; }
+.bk-gm-dot[data-unread] { background: var(--bk-color-ink); }
+
+.bk-gm-flags { display: inline-flex; flex-wrap: wrap; align-items: center; row-gap: 2px; }
+.bk-gm-flag { display: inline-flex; align-items: center; gap: 3px; }
+
+/* Labels (G5): neutral chips, no colour, wrapping inside the row. */
+.bk-gm-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.bk-gm-label {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--bk-chip-border-neutral);
+  background: var(--bk-chip-tint-neutral);
+  font: 500 10.5px/1.35 "Plus Jakarta Sans", sans-serif;
+  color: var(--bk-neutral-ink);
+  overflow-wrap: anywhere;
+}
+.bk-gm-label[data-id-only] { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.bk-gm-label:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+/* The end padding holds "+N"'s 4px horizontal reach inside the list. */
+.bk-gm-label-more { display: inline-flex; align-items: center; padding-inline-end: 4px; }
+/* "+N" is a 24px box each way, its 44px height reach from `data-inline` and,
+ * under a coarse pointer, its 44px width from `.bk-hit`. The negative block
+ * margin keeps the label line the chips' height: the box grows, the row
+ * does not. */
+.bk-gm-label-more > .bk-text-btn { min-width: 24px; min-height: 24px; margin-block: -2px; padding: 0 4px; }
+.bk-gm-label-count { font: 400 10.5px/20px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-mute); }
+
+/* A hidden character, shown (G4): a small mono chip in a single-line field. */
+.bk-gm-hidden {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  border: 1px dashed var(--bk-color-edge);
+  font: 500 0.82em/1.35 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-dim);
+  white-space: nowrap;
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+
+/* A message's body takes focus when a control in it removes itself ("Show
+ * whole message", "Show the rest"), so the reader carries on from the text. */
+.bk-gm-message-body:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; border-radius: 6px; }
+
+/* A message body: one provenance rule down everything a stranger wrote in it. */
+.bk-gm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--bk-provenance-border);
+}
+.bk-gm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; min-width: 0; }
+
+/* ── Google components (#4212) ───────────────────────────────────────────
+ * A remembered approval's row. On a phone the "since" line sits under the
+ * action words and Revoke stays level with them; once the list is 480px or
+ * wider, "since" moves onto the same line, before Revoke. The query container
+ * is the rows' own frame, not the list, so the heading and explainer still
+ * give the list an intrinsic width inside a shrink-to-fit parent. */
+.bk-google-rows { container-type: inline-size; }
+.bk-google-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon title action" ". since .";
+  column-gap: 11px;
+  row-gap: 2px;
+  align-items: center;
+}
+.bk-google-row-icon { grid-area: icon; display: inline-flex; }
+.bk-google-row-title { grid-area: title; }
+.bk-google-row-since { grid-area: since; }
+.bk-google-row-action { grid-area: action; display: inline-flex; }
+@container (min-width: 480px) {
+  .bk-google-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "icon title since action";
+  }
+}
+
+/* Both lists' rows are a real list (`ul`/`li`) inside the card's flush body,
+ * so `.bk-focus-clip > .bk-row` cannot reach a row. These rules carry the
+ * card's corners down the same way: the list inherits the body's radius, and
+ * only an edge item inherits the corners on its edge, so a focused edge row's
+ * inset ring follows the card's curve as `ListRow`'s does. A middle item stays
+ * square: an allowance item paints its own divider, whose ends must stay
+ * straight (#4212 re-review R1). */
+.bk-google-list { margin: 0; padding: 0; list-style: none; border-radius: inherit; }
+.bk-google-list > li:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.bk-google-list > li:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.bk-google-list > li:first-child > .bk-row:focus-visible {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.bk-google-list > li:last-child > .bk-row:focus-visible {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+/* ── Google settings (#4218) ─────────────────────────────────────────────
+ * A setting is its words and its control. The words take every spare pixel
+ * (a flex-grow of 999), so on a desktop column the control keeps its 240px
+ * basis beside them; once the two no longer fit on one line, the control
+ * wraps under the words and, alone on its line, fills it. No query container,
+ * so a shrink-to-fit parent still gets the words' intrinsic width.
+ *
+ * A mode is a segment of a radio group with manual activation (the arrows
+ * move focus only). The checked segment is the host's value: canvas fill,
+ * full ink, weight 600 and a 2px amber inset ring, so it never rests on
+ * colour alone. Every segment is a 44px target in its own box. */
+.bk-google-setting { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 8px; min-width: 0; }
+.bk-google-setting-text { flex: 999 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bk-google-modes {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 3px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--bk-color-line);
+  border-radius: 10px;
+  background: var(--bk-color-raised);
+}
+.bk-google-mode {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bk-color-ink-dim);
+  font: 500 12.5px/1.2 "Plus Jakarta Sans", sans-serif;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.bk-google-mode[data-checked] {
+  background: var(--bk-color-canvas);
+  color: var(--bk-color-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--bk-amber-ink);
+}
+.bk-google-mode:not([data-checked]):not([aria-disabled="true"]):hover { background: var(--bk-hover-veil-soft); color: var(--bk-color-ink); }
+.bk-google-mode[aria-disabled="true"] { cursor: default; }
+.bk-google-mode:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+/* A settings field's input: the `.bk-field` around it draws the ring, as the
+ * composer's does, and the placeholder is mute ink at full opacity. The input
+ * itself is the 44px editable target, as AskOtherField's is under a touch
+ * target and `.bk-ask-group .bk-field` is. */
+.bk-google-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+  color: var(--bk-color-ink);
+  font: 500 12px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  outline: none;
+}
+.bk-google-input::placeholder { color: var(--bk-color-ink-mute); opacity: 1; font-family: "Plus Jakarta Sans", sans-serif; }
+/* Disconnect's Keep switch (#4218): the whole button is the switch, its word
+ * and the kit's Toggle drawn inside it, decorative. Toggle alone paints 38x22,
+ * under the 24px box a target needs, and reaches 44px only through its
+ * `::before`; this box is 44px tall itself and as wide as its word and
+ * drawing, so it needs no reach and grows no invisible target. */
+.bk-google-keep {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bk-color-ink-dim);
+  font: 500 12px/1.2 "Plus Jakarta Sans", sans-serif;
+  cursor: pointer;
+}
+/* The word and the drawing take no pointer of their own: the whole box shows
+ * the button's cursor and every touch lands on the button. */
+.bk-google-keep > * { pointer-events: none; }
+.bk-google-keep:hover { background: var(--bk-hover-veil-soft); }
+.bk-google-keep:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+
+/* ── Reversible Google calls in the turn journal (#4216) ─────────────────
+ * The journal's own list rhythm (`gap-2 any-pointer-coarse:gap-y-4` in
+ * `turn-journal.tsx`). It lives here, not in utility classes: a ui-react
+ * consumer imports this file and never the kit's compiled utilities. */
+.bk-google-journal-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+@media (any-pointer: coarse) {
+  .bk-google-journal-list { row-gap: 16px; }
+}
+/* An id in a Google journal row, reversible or outward, at the standing lists'
+ * mono size. The inline block keeps an id that fits the line whole, so a draft
+ * id never splits at its hyphen; one longer than the line wraps inside itself,
+ * filling each line rather than stranding its "r-". */
+.bk-google-mono-id { display: inline-block; max-width: 100%; overflow-wrap: anywhere; word-break: break-all; font: 500 11.5px/1.35 "JetBrains Mono", ui-monospace, monospace; }
+
+/* ── Gmail approval cards (#4215, brief of 2026-11-20, M1–M6) ────────────
+ * Layout only; every colour is an existing token. The query container is the
+ * card's payload frame, never `ApprovalCard` itself, for the same reason as
+ * `.bk-gm-frame`. Below 560px of that frame the envelope's label column is
+ * 64px and each recipient's send-list match drops under its address; from
+ * 560px the column is 72px, the match sits on the address line, and the
+ * body's scroll region grows from 280px to 360px. */
+.bk-gma-frame { container-type: inline-size; min-width: 0; margin-top: 9px; }
+.bk-gma-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-bottom: 12px; }
+
+.bk-gma-env {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 7px;
+  align-items: baseline;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--bk-color-line);
+  min-width: 0;
+}
+.bk-gma-env > dt { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.bk-gma-env > dd { grid-column: 2; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* Bcc is its own row, label across the whole width (M2): it cannot be read as one more To line. */
+.bk-gma-env > dt.bk-gma-bcc {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 10.5px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-gold-ink);
+}
+.bk-gma-addr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; min-width: 0; }
+.bk-gma-who { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; color: var(--bk-color-ink); }
+.bk-gma-match {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 400 10.5px/1.5 "JetBrains Mono", ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@container (min-width: 560px) {
+  .bk-gma-env { grid-template-columns: 72px minmax(0, 1fr); }
+  .bk-gma-who { flex: 1 1 14em; }
+  .bk-gma-match { margin-inline-start: auto; }
+}
+/* A hidden character on a card is a warning about what will be sent (brief §7): the G4 marker, in red ink. */
+.bk-gma .bk-gm-hidden { color: var(--bk-red-ink); border-color: var(--bk-chip-border-red); }
+
+/* The whole body, in a region the keyboard can scroll (M3: no gate). The cue
+ * sits over the region's foot and takes no pointer, so it never covers a link
+ * for a tap. */
+.bk-gma-scroll-wrap { position: relative; min-width: 0; }
+/* Positioned, so it is its rows' offset parent: the cue reads where each row ends. */
+.bk-gma-scroll {
+  position: relative;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 12px 10px;
+  min-width: 0;
+}
+.bk-gma-scroll:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; border-radius: 0 0 10px 10px; }
+@container (min-width: 560px) {
+  .bk-gma-scroll { max-height: 360px; }
+}
+.bk-gma-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 22px 12px 6px;
+  text-align: center;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--bk-color-surface) 62%);
+  font: 500 10.5px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-dim);
+}
+
+/* A body exactly as it will be sent (#4215 F1, plan §4): one row per line, in
+ * mono, numbered in a gutter the copy and the screen reader skip. The number
+ * and the text share one font and one 18px line, so every row is whole lines
+ * and the rule beside the text runs unbroken; a leading space stands off it.
+ * `break-spaces` (inline on each line, so a unit test can read it) keeps every
+ * space and tab, trailing ones too, and wraps them rather than hanging them. */
+.bk-gma-lines { min-width: 0; font: 400 11.5px/18px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink); tab-size: 8; }
+.bk-gma-line { display: flex; min-width: 0; }
+.bk-gma-ln {
+  flex: none;
+  box-sizing: content-box;
+  width: calc(var(--bk-gma-digits, 1) * 1ch);
+  padding-inline-end: 7px;
+  text-align: end;
+  color: var(--bk-color-ink-mute);
+  user-select: none;
+}
+.bk-gma-text { flex: 1 1 0; min-width: 0; padding-inline-start: 8px; border-inline-start: 1px solid var(--bk-color-line); }
+
+/* The affected messages of a trash or a modify. A row takes focus only from
+ * script: when "+N more" opens the list, focus moves to the first new row. */
+.bk-gma-targets { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; min-width: 0; }
+.bk-gma-target {
+  padding: 5px 0;
+  border-top: 1px solid var(--bk-color-line);
+  font: 400 12px/1.5 "Plus Jakarta Sans", sans-serif;
+  color: var(--bk-color-ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  outline: none;
+}
+.bk-gma-target:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; border-radius: 4px; }
+
 /* ── Storage volumes (#4542) ──────────────────────────────────────────────
  * `VolumeGroup`'s grid: `auto-fit, minmax(260px, 1fr)` (#4549), with each
  * track capped at the container so a container under 260px (a phone at 200%

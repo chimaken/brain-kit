@@ -23,6 +23,18 @@ export interface HistoryCapture {
   calls?: unknown[];
   /** Digests of the tool roster a backend assembled for each turn, where the client may replay an earlier one. */
   rosters?: (string | null)[];
+  /** #5550: the origin of the capture server the turns' inference relay forwards to, exactly as it listens. */
+  receiver?: string;
+  /** #5268: what each Google card named, what the Google host reported and the MCP tools it called, in order. */
+  gmail?: {
+    cards: { item: unknown; sourceToolUseId: string | null }[];
+    reports: string[];
+    calls: string[];
+    /** #5127: each training warning's recipient and account, every Google card in order, and the confirmations recorded. */
+    warnings: { recipient: unknown; account: unknown }[];
+    order: ("training" | "read")[];
+    confirmations: { id: string; recipient: unknown; account: string; confirmedAt: number }[];
+  };
 }
 export type Captures = Record<string, HistoryCapture>;
 
@@ -188,6 +200,25 @@ export function history(previous: Exchange, next: Exchange): void {
     messages(next).length,
     "new user/tool result follows the complete old prefix",
   ).toBeGreaterThan(prefix.length);
+}
+/**
+ * #5268: two captures of the same turns sent the provider the same tools,
+ * system and messages, request for request: whatever differed between their
+ * hosts never reached the model.
+ */
+export function sameProviderRequests(
+  expected: HistoryCapture,
+  actual: HistoryCapture,
+  label: string,
+): void {
+  const before = main(expected),
+    after = main(actual);
+  expect(after.length, `${label}: the same number of requests`).toBe(before.length);
+  before.forEach((exchange, index) => {
+    identical(body(exchange).tools, body(after[index]!).tools, `${label} tools ${index}`);
+    identical(system(exchange), system(after[index]!), `${label} system ${index}`);
+    identical(messages(exchange), messages(after[index]!), `${label} messages ${index}`);
+  });
 }
 export function noInternalNotes(capture: HistoryCapture): void {
   for (const exchange of capture.exchanges) {

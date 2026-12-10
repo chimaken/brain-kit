@@ -49,7 +49,7 @@ const run = (
 };
 
 /** Session projections that carry readable text, digests of it, or classified copies. */
-const PROJECTION_TABLES = [
+export const PROJECTION_TABLES = [
   "message_blocks",
   "classification_confidence",
   "message_sources",
@@ -58,6 +58,17 @@ const PROJECTION_TABLES = [
   "turn_failures",
   "turn_boundaries",
   "session_state_room",
+  "google_send_locks",
+  "google_inverses",
+  "google_session_allowances",
+  "google_calendar_handles",
+  "google_read_grants",
+  "google_read_answers",
+  "google_read_items",
+  "google_read_item_gaps",
+  // The chat's mark that it holds Google data (#5124) and the note rule's record of its results (#5126) go with the chat.
+  "google_chat_markers",
+  "google_note_prints",
 ] as const;
 
 function scrub(db: Database, lifecycleId: string, store: HostChatStore, at: number): number {
@@ -84,6 +95,9 @@ function scrub(db: Database, lifecycleId: string, store: HostChatStore, at: numb
         ids.conversations,
       );
     case "projections": {
+      // Retired authority is void. Remove it before row-wise safety cleanup so
+      // continuity triggers never rescan this chat's remaining history per row.
+      run(db, "DELETE FROM google_session_allowances WHERE session_id IN (?)", ids.sessions);
       // Safety display/provenance is chat-owned evidence. Negative turn fences
       // and the existing independently owned governance audit remain.
       for (const [column, values] of [

@@ -19,6 +19,7 @@ export type {
   SessionHistoryRemovalResult,
   PermissionDecision,
   PermissionRequest,
+  GooglePermissionRequest,
   NetworkCardController,
   AskUserResult,
   AskUserListResult,
@@ -164,6 +165,7 @@ export {
 export {
   handleApifyTool,
   handleGithubTool,
+  handleGoogleTool,
   formatAttachmentRead,
   handleReadAttachment,
   handleAskUser,

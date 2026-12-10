@@ -46,6 +46,18 @@ export interface EnvVarSpec {
 
 export const ENV_VARS: readonly EnvVarSpec[] = [
   {
+    name: "BRAIN_GOOGLE_TOKEN_KEY",
+    description:
+      "Secret sealing the standalone Google token and pending OAuth attempt. At least 32 characters; generate with `openssl rand -base64 32`. Never passed to workers.",
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_GOOGLE_TOKEN_KEY",
+    description:
+      "Host token key used by brain google when BRAIN_UI_GOOGLE_HOME is set. At least 32 characters, used verbatim.",
+    required: false,
+  },
+  {
     name: "BRAIN_STORAGE_GIT_ROOTS",
     description:
       "Trusted storage inventory allowlist: JSON array of up to 16 absolute external Git store roots. Request flags cannot expand it.",
@@ -208,6 +220,43 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     default: "unset: every Apify operation refuses as accounting_unavailable",
     required: false,
   },
+  {
+    name: "BRAIN_GOOGLE_LEDGER",
+    description:
+      "Absolute host-only shared Google ledger, outside the brain. Required for standalone approvals, revoke and the standalone Gmail modify and draft create, whose inverses it keeps. Never passed to workers.",
+    default:
+      "unset: approval management and standalone Gmail writes refuse as unavailable/ledger_unset",
+    required: false,
+  },
+  {
+    name: "BRAIN_GOOGLE_HOME",
+    description:
+      "Absolute Google credential home of a standalone `brain google` process (#4208). Never inside a brain " +
+      "repository: `brain doctor` fails when it is. Connect stores an encrypted OAuth token; standalone Gmail reads use it under the governance policy. A chat worker never receives it.",
+    default: "$XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google",
+    required: false,
+  },
+  {
+    name: "BRAIN_GOOGLE_ROOT_UID",
+    description:
+      "The uid root's directories show as to a `brain google` process when it is not 0 (#4208): inside a user namespace that does not map root, the kernel's overflow uid, usually 65534. Directories above the Google home that it owns then count as root's. That uid also stands for every other unmapped user, so set it only where you know it is root; a home refuses and names this variable when it is needed.",
+    default: "unset: only uid 0 counts as root",
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_GOOGLE_HOME",
+    description:
+      "The chat server's Google token home. Set in an operator's shell, every `brain google` command uses it instead of the standalone home, with the server's BRAIN_UI_GOOGLE_TOKEN_KEY. It must exist before server boot; the server's status is authoritative for its placement rules.",
+    default: "unset: the standalone home",
+    required: false,
+  },
+  {
+    name: "XDG_DATA_HOME",
+    description:
+      "Base directory of the default standalone Google home (`brain google`); a relative value is ignored.",
+    default: "~/.local/share",
+    required: false,
+  },
 ];
 
 export const DYNAMIC_ENV_READS: readonly DynamicEnvReadSpec[] = [
@@ -237,7 +286,7 @@ export const DYNAMIC_ENV_READS: readonly DynamicEnvReadSpec[] = [
 ];
 
 /** Statically-named environment configuration, resolved at call time. */
-interface CoreEnv {
+export interface CoreEnv {
   /** BRAIN_ROOT, or undefined to fall back to cwd-based discovery. */
   brainRoot: string | undefined;
   /** Trusted external Git roots for metadata-only storage inventory, JSON encoded. */
@@ -264,6 +313,25 @@ interface CoreEnv {
   apifyToken: string | undefined;
   /** BRAIN_APIFY_LEDGER, trimmed, or undefined when unset or blank. */
   apifyLedger: string | undefined;
+  /** Absolute shared host Google ledger, required for standalone approval management. */
+  googleLedger: string | undefined;
+  /**
+   * The Google home `brain google` uses
+   * (#4208): the host's while BRAIN_UI_GOOGLE_HOME is set, else the standalone
+   * names. Each trimmed, undefined when unset or blank; validated by the caller.
+   */
+  google: {
+    hostHome: string | undefined;
+    tokenKey: string | undefined;
+    hostTokenKey: string | undefined;
+    home: string | undefined;
+    /** XDG_DATA_HOME as given, undefined when unset or blank (a relative value is the caller's to ignore). */
+    dataHome: string | undefined;
+    /** The user's home directory, for the default when XDG_DATA_HOME is unusable. */
+    userHome: string;
+    /** BRAIN_GOOGLE_ROOT_UID, undefined when unset or not a uid ({@link parseUid}). */
+    rootUid: number | undefined;
+  };
   /** BRAIN_MEDIA_PINNED_PATH_LIMIT, unvalidated (`pinnedPathLimit` validates it). */
   mediaPinnedPathLimit: string | undefined;
   /** BRAIN_MEDIA_REFERENCE_LIMITS, unvalidated (`mediaReferenceLimits` validates it). */
@@ -282,6 +350,14 @@ export function inheritedEnv(
 }
 
 /** Resolve the statically-named variables. Reads happen here and only here. */
+/** A uid as the kernel prints one: decimal, no sign or leading zero, at most 2^32 - 2; else undefined. */
+export function parseUid(text: string | undefined): number | undefined {
+  const trimmed = text?.trim() ?? "";
+  if (!/^(0|[1-9][0-9]{0,9})$/.test(trimmed)) return undefined;
+  const uid = Number(trimmed);
+  return uid <= 4294967294 ? uid : undefined;
+}
+
 export function resolveEnv(env: NodeJS.ProcessEnv = process.env): CoreEnv {
   return {
     brainRoot: env.BRAIN_ROOT || undefined,
@@ -298,6 +374,16 @@ export function resolveEnv(env: NodeJS.ProcessEnv = process.env): CoreEnv {
     stateHome: env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
     apifyToken: env.APIFY_TOKEN?.trim() || undefined,
     apifyLedger: env.BRAIN_APIFY_LEDGER?.trim() || undefined,
+    googleLedger: env.BRAIN_GOOGLE_LEDGER?.trim() || undefined,
+    google: {
+      tokenKey: env.BRAIN_GOOGLE_TOKEN_KEY,
+      hostTokenKey: env.BRAIN_UI_GOOGLE_TOKEN_KEY,
+      hostHome: env.BRAIN_UI_GOOGLE_HOME?.trim() || undefined,
+      home: env.BRAIN_GOOGLE_HOME?.trim() || undefined,
+      dataHome: env.XDG_DATA_HOME?.trim() || undefined,
+      userHome: homedir(),
+      rootUid: parseUid(env.BRAIN_GOOGLE_ROOT_UID),
+    },
     mediaPinnedPathLimit: env.BRAIN_MEDIA_PINNED_PATH_LIMIT,
     mediaReferenceLimits: env.BRAIN_MEDIA_REFERENCE_LIMITS,
   };

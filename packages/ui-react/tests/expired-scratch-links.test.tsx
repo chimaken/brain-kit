@@ -203,7 +203,8 @@ if (!process.env[CHILD_MARKER]) {
 } else {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const { enterActEnvironment, restoreActEnvironment } = await import("./act-environment.js");
+  enterActEnvironment();
 
   const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { BrainUiProvider } = await import("../src/root-context.js");
@@ -218,8 +219,12 @@ if (!process.env[CHILD_MARKER]) {
     for (const root of roots.splice(0)) root.dispose();
   });
   afterAll(async () => {
-    await React.act(async () => {});
-    await GlobalRegistrator.unregister();
+    try {
+      await React.act(async () => {});
+      await GlobalRegistrator.unregister();
+    } finally {
+      restoreActEnvironment();
+    }
   });
 
   describe("the chat", () => {

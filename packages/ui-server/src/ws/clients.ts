@@ -93,6 +93,11 @@ export class ClientSet {
     return this.clients.size > 0;
   }
 
+  /** The principals with at least one attached socket, each once. */
+  principalIds(): string[] {
+    return [...new Set([...this.clients.values()].map((client) => client.principalId))];
+  }
+
   /** Whether any attached socket of `principalId` declared `capability`. */
   anyDeclares(capability: string, principalId?: string): boolean {
     for (const client of this.clients.values()) {

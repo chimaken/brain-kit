@@ -424,10 +424,27 @@ describe("reserved identifiers only", () => {
   test("every hostname is an RFC 2606 reserved name", async () => {
     const text = await fixtureText();
     const hosts = [...text.matchAll(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/g)].map((m) => m[0]);
-    // The one real host by contract: a tracker block derives an item's
-    // repository, number and type only from a github.com url (#1001), so its
-    // fixtures have to use that host. The repositories on it are the world's.
-    const BY_CONTRACT: readonly string[] = ["github.com"];
+    // Real hosts by contract. A tracker block derives an item's repository,
+    // number and type only from a github.com url (#1001), so its fixtures have
+    // to use that host; the repositories on it are the world's. The Google
+    // training card names a model recipient by its exact inference origin, and
+    // its vendor exists only for the host's built-in first-party origins
+    // (`FIRST_PARTY_RECIPIENT_ORIGINS`,
+    // `packages/ui-server/src/brain/provider-recipients.ts`), so a recipient
+    // with a vendor has to carry that vendor's real API origin (#5127).
+    // Settings › Google (#4218) shows Google's own fixed identifiers: the OAuth
+    // scopes a grant holds (`GOOGLE_GMAIL_WRITE_SCOPE`,
+    // `packages/common/src/google/token/envelope.ts`), the Gmail MCP endpoint
+    // the host calls (`packages/common/src/google/mcp/request.ts`) and the
+    // account page where an owner removes access by hand.
+    const BY_CONTRACT: readonly string[] = [
+      "github.com",
+      "api.anthropic.com",
+      "api.openai.com",
+      "www.googleapis.com",
+      "gmailmcp.googleapis.com",
+      "myaccount.google.com",
+    ];
     const offenders = hosts.filter(
       (h) =>
         !BY_CONTRACT.includes(h) &&

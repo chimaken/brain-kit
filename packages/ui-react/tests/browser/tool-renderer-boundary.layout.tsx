@@ -171,8 +171,8 @@ for (const location of ["main", "subagent"] as const) {
   test(`${location}: a pending approval whose renderer throws can still be answered`, async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const decided: [string, boolean][] = [];
-    const onApproval = (id: string, approved: boolean) => {
-      decided.push([id, approved]);
+    const onApproval = (drawn: ToolCall, approved: boolean) => {
+      decided.push([drawn.id, approved]);
     };
     const parent = {
       spanId: "rigging-agent",

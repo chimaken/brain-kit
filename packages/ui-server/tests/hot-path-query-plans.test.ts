@@ -89,19 +89,22 @@ test("the safety projection and evidence sequence a turn, a write and every subs
 
 test("the owner lookups and the taint join search an index (#5071)", () => {
   const db = createUiDb(":memory:");
-  const LOOKUPS: Array<{ name: string; sql: string; params: unknown[]; index: string }> = [
+  // Migration 113's covering `google_safety_collections_owner` (history_owner_id, generation, id)
+  // extends 105's owner index, so the planner may search either.
+  const OWNER_INDEXES = ["safety_collections_history_owner", "google_safety_collections_owner"];
+  const LOOKUPS: Array<{ name: string; sql: string; params: unknown[]; indexes: string[] }> = [
     // beginSafetyCollection, governance/safety-store.ts
     {
       name: "owner collected",
       sql: "SELECT 1 FROM safety_collections WHERE history_owner_id=? AND generation=? LIMIT 1",
       params: ["ithaca", "1"],
-      index: "safety_collections_history_owner",
+      indexes: OWNER_INDEXES,
     },
     {
       name: "owner epochs",
       sql: "SELECT COUNT(*) n FROM safety_collections WHERE history_owner_id=? AND generation=?",
       params: ["ithaca", "1"],
-      index: "safety_collections_history_owner",
+      indexes: OWNER_INDEXES,
     },
     // sessionTaint, governance/session-taint.ts
     {
@@ -109,16 +112,16 @@ test("the owner lookups and the taint join search an index (#5071)", () => {
       sql: `SELECT g.id,r.source FROM safety_records r
     LEFT JOIN safety_legacy_events m ON m.record_id=r.id LEFT JOIN governance_events g ON g.id=m.event_id WHERE r.id=?`,
       params: ["loom"],
-      index: "safety_legacy_events_record",
+      indexes: ["safety_legacy_events_record"],
     },
   ];
   try {
-    const planned = LOOKUPS.map(({ name, sql, params, index }) => {
+    const planned = LOOKUPS.map(({ name, sql, params, indexes }) => {
       const steps = plan(db, sql, params);
       return {
         name,
         scans: fullScans(steps, ["safety_collections", "m"]),
-        indexed: steps.some((step) => step.includes(` INDEX ${index} `)),
+        indexed: steps.some((step) => indexes.some((index) => step.includes(` INDEX ${index} `))),
       };
     });
     expect(planned, "OWNER_AND_TAINT_LOOKUPS_SEARCH_AN_INDEX").toEqual(

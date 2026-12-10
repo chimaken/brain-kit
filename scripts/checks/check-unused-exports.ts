@@ -217,6 +217,13 @@ export const ALLOWLIST: AllowlistEntry[] = [
 
   // Deliberate test seams and requalification inputs: no owner.
   {
+    file: "packages/ui-kit/src/google/mail-approval.ts",
+    name: "deltaText",
+    kind: "test-only",
+    reason:
+      "plain-text projection for exact deltaLine wording assertions; production renders its structured label segments",
+  },
+  {
     file: "packages/ui-server/src/middleware/auth.ts",
     name: "resetVerificationReservations",
     kind: "test-only",

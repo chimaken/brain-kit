@@ -611,6 +611,188 @@ directories, rather than the whole masked ancestor. A runtime installed
 under `/var` or a home keeps working while neighboring host sockets stay
 hidden; nothing the brain names is a runtime exception.
 
+Google credential homes are also hidden: the configured `BRAIN_UI_GOOGLE_HOME`
+and the standalone default `.local/share/brain/google` under the server's
+`HOME`, wherever an existing directory is safe to mask. A separate worker
+identity needs no mask behind an ancestor it cannot search, on a filesystem
+whose kernel enforces that (see below). Every maintenance
+launch that runs as the server receives exact masks for those homes, including
+behind server-owned `0700` ancestors. This includes synchronous readers,
+credentialed maintenance, and asynchronous maintenance without a separate
+identity. These masks do not widen over a neighboring brain. Masks inside
+`HOME`, or inside any read path bound back over a host mask (such as a parent
+Git repository holding the brain), are laid again after that read-only bind. At
+these safe-to-mask homes, sandboxed workers see an empty tmpfs, an absent path,
+or (under the separate identity) `EACCES` behind an unsearchable ancestor; the
+host directory and `token.enc` stay out of reach (`googleWorkerMasks`,
+`packages/ui-server/src/google/home.ts`; `maintenanceMounts` and
+`runtimeMaskOverlays`, called from `workerCommand`,
+`packages/host-runtime/src/server/worker-launcher.ts`). A read path that is
+one of those homes, or lies inside one, would show the home itself. So a
+maintenance launch refuses when an operator-configured read path, the exec
+wrapper (`BRAIN_UI_EXEC_WRAPPER`) or a module repository's host mirror
+(`BRAIN_UI_MODULE_REPOSITORIES`), resolves there; its cause names the setting
+and the home, never the path. The check runs at every launch, as the path
+resolves then; only that launch refuses, and correcting the setting clears it
+(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`).
+
+Every other launch is checked in the launcher itself, so whatever a backend,
+an injected backend registry or a later envelope binds is covered. The host
+registers the homes it masked, by name, for its brain, with the operator
+settings whose paths a worker may bind: the exec wrapper and killer,
+`CLAUDE_CODE_PATH` and `PI_CODING_AGENT_DIR`. Every launch in the process,
+whichever brain it serves, is checked against the homes every brain
+registered; a refusal names only the launching brain's own settings. The
+launcher refuses any launch whose finished mount plan binds one of those
+homes, or a path inside one. The refusal names the setting, or the bind's
+role when no setting explains it, and the home, never the path, and only that
+launch refuses. A bind that holds a home shows it at the home's place inside
+the bind, so the launcher reads the finished mount table
+(`privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`):
+
+- A later mount that lands on that place or above it (a mask, or a bind the
+  launcher checks in turn) hides the home there. A `--*-try` bind whose
+  source is missing is never laid, so it hides nothing and refuses nothing.
+  One whose source the server may not look at is judged for a refusal, but
+  hides nothing.
+- Otherwise, in an agent or maintenance view (the restricted agent
+  included), the launcher lays the home's mask there after every other
+  mount: an empty read-only tmpfs over a directory, `/dev/null` over any
+  other file. The root bind of a full view therefore keeps launching.
+- A Git transport gets no mask. One inside a local remote or the mirror
+  could hide the remote's hooks or storage and change what the push does,
+  so a transport bind that holds a home the plan leaves in view refuses the
+  launch instead.
+- A home whose path now passes through a symbolic link (the home itself, or a
+  directory above it, replaced since boot) refuses every launch with a bind
+  that is, lies inside or holds its registered place or any path it now
+  resolves to, whatever mounts follow, the root bind of a full view
+  included. A mask at the link's place would land on whatever the link
+  points to, and one at the target could hide anything, so nothing
+  establishes what a worker sees there. Putting a directory back in place of
+  the link clears it on the next launch.
+- A bind whose source the server cannot look at, for any reason but a
+  missing source (a directory on the way it may not search, a loop), is
+  uncertain, optional or not: another identity might see what it shows. One
+  whose path holds a home's place or where that home now resolves refuses
+  the launch, whatever mounts follow; one whose path holds no home and lies
+  inside none refuses nothing. Its path is judged as written, and where a
+  symbolic link on it leads as far as the server can follow it: each link up
+  to the first component the server cannot examine is resolved, and the rest
+  taken as written (`partialResolution`,
+  `packages/host-runtime/src/server/worker-private-homes.ts`). A link that
+  leads through a directory the server may not search into a home, or into a
+  place holding one, is refused like the home's own path. A home the server can no
+  longer look at (a directory on its path it may not search) is uncertain
+  too: every launch with a bind that holds its place refuses, whatever mounts
+  follow, the root bind of a full view included, since no mask there
+  establishes what is behind it. Either refusal names the setting or role and
+  the home, never a path; letting the server look at both again clears it on
+  the next launch.
+
+Every bind is judged by the paths it resolves to, against where each home
+resolves now, so a path a planner canonicalized before planning is judged
+as well: a restricted worker's read path, or a sync's local remote, that
+names a home's old place or leads to where it moved.
+
+Under the separate worker identity, a directory between the bind's root
+(included) and the home that the identity cannot search leaves the home
+behind it, as boot does for a home it left unmasked. A server-owned
+directory counts when its mode bits give neither the server's shared group
+nor others search. Another user's directory counts only when a real probe
+verified the identity's uid (`verifiedWorkerIdentity`,
+`packages/host-runtime/src/server/worker-launcher.ts`), that uid does not own
+it, and its mode bits give neither the shared group (the only group the
+identity keeps) nor others search. A barrier above the bind's root does not
+count: a bind below it rebuilds the path without it and gets the mask.
+
+Either way, the mode bits must tell the whole story. When a directory's
+group-class search bit is set, that bit may be an access ACL's mask standing
+for a grant the mode bits do not show. The launcher then reads the ACL itself
+(`aclDenies`, `packages/host-runtime/src/server/worker-private-homes.ts`),
+and the directory counts only when the ACL also denies the identity search:
+
+- the identity's own named entry decides, when a probe verified its uid;
+  with none verified, any named user's grant may be the identity's;
+- a named group's grant counts whichever group it names, since no probe
+  verifies the identity's groups;
+- otherwise the owning group decides when it is the shared group, and
+  others decide when it is not.
+
+A directory with no ACL keeps its mode bits' answer. One whose ACL cannot be
+read is no barrier, and the home's mask is laid.
+
+Mode bits and an ACL say who may search a directory only where the kernel
+enforces them itself. So a directory counts as a barrier only on a
+filesystem whose kernel driver does, known by the type `statfs(2)` reports
+for the directory (`kernelEnforcesPermissions`,
+`packages/host-runtime/src/server/worker-private-homes.ts`):
+
+- ext2, ext3 and ext4, XFS, Btrfs, tmpfs, F2FS and overlayfs;
+- ZFS, whose type OpenZFS defines outside the kernel's own list;
+- a FUSE mount whose super options, as the process's mount table
+  (`/proc/self/mountinfo`) lists them for the nearest mount at or above the
+  directory, include `default_permissions`: the kernel then checks mode bits
+  itself before the daemon sees a request.
+
+Any other directory that the mode bits and ACL say the identity cannot
+search is unverified: on FUSE without `default_permissions` (whose daemon
+decides), NFS, CIFS, 9p or a type the launcher does not know, or where the
+type or a FUSE mount's options cannot be read, the identity may or may not
+pass it. bubblewrap itself runs as the separate identity, since the identity
+helper drops to it before starting bubblewrap, and lays each mask through
+the directories the bind shows, an unverified one included. So no mask
+behind it is known to be layable, and without one a worker might reach the
+home. A launch whose bind holds a home behind an unverified directory, with
+no later mount over the home's place, therefore refuses
+(`unverified_barrier`) instead of handing bubblewrap a mask it may not be
+able to lay. Its cause names the setting, or the bind's role, and the home,
+never a path, and is recorded as every other refusal here is. Only launches
+whose binds hold that home refuse, and every launch is checked again.
+
+Boot judges a home by the same rule (`reachable`,
+`packages/ui-server/src/google/home.ts`). It leaves a home unmasked behind a
+directory the identity cannot search only where that directory is credited.
+Behind an unverified one it masks the home, and the launcher widens that mask
+to the directory (`workerMaskCover`,
+`packages/host-runtime/src/server/worker-launcher.ts`), where the identity
+can lay it, so the root bind of a full view keeps launching. Where that wider
+mask would hold the brain or a directory workers must see, boot lays none,
+and every launch whose bind holds the home, the root bind of a full view
+included, refuses as above. A home boot left unmasked behind a credited
+directory fails its check (`home_moved`) once that directory is no longer
+credited, as launches that hold it refuse, until the server restarts.
+
+To clear an `unverified_barrier` refusal, an owner can:
+
+- keep the home on a credited filesystem, or mount the FUSE filesystem with
+  `default_permissions`;
+- move the home, or the path the named setting points at, apart from each
+  other;
+- or, where boot could lay no mask, move the home out of the directory that
+  also holds the brain or what workers need, and restart the server.
+
+A helper is therefore refused only for the backend that binds it: an agent
+worker binds the exec wrapper, a pi worker the exec killer
+(`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
+Claude also binds its runtime and the scripts it runs, and pi its prepared
+npm resources from its agent directory. A Git transport binds a local remote
+(an absolute or `file:` URL) writable, at the path it resolves to, so a sync
+whose remote is a home, lies inside one or holds one there, or reaches a home
+now behind a symbolic link, is refused before the transport starts. An
+autonomous inbox run refused this way records the cause on its run and in
+one structured log line, as an interactive turn does.
+
+A hosted sync binds its mirror, which the host keeps in the UI database's
+directory, so a sync run whose mirror is one of those homes, lies inside one
+or holds one is refused before it creates or binds anything. The mirror is
+judged by its place against the homes boot masked, not only by what is there
+now: after a home moved away, its place stays masked until the server
+restarts, so the sync stays refused rather than recreating the mirror there
+(`syncMirror`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
+transport uses an explicit mount list without the host root or complete
+`HOME`; its read paths remain excluded from valid Google-home locations.
+
 An owned installed runtime may also live beneath `/tmp` (#1844/#1901).
 Private temp is mounted first; only its resolved executable/package/dependency
 closure is then retained read-only, including required installation aliases.

@@ -1,3 +1,4 @@
+import type { ApprovalHandler } from "./google-read-approval.js";
 import { ConversationTaskContext } from "../voice/conversation-outputs.js";
 import type { TranscriptRange } from "../../lib/transcript-timeline.js";
 import { AttachmentRow } from "@schlessera/brain-ui-kit";
@@ -20,6 +21,7 @@ import type {
 } from "../../stores/chat-store.js";
 import type { AskUserAnnotation } from "@schlessera/brain-ui-sdk/protocol";
 import { ToolCallTimelineCell } from "./tool-call-timeline.js";
+import { GoogleReadAnsweredTurn } from "./google-read-answered.js";
 import { TurnStatus } from "./turn-status.js";
 import { awaitsDecision } from "../../stores/chat-store.js";
 import { MarkdownContent } from "./markdown-content.js";
@@ -120,7 +122,7 @@ export const MessageBubble = memo(function MessageBubble({
   /** Its place in the transcript, which a reload keeps (#1014): where the reader was is restored by it. */
   anchor?: string;
   journalVisible?: boolean;
-  onToolApproval: (toolUseId: string, approved: boolean) => void;
+  onToolApproval: ApprovalHandler;
   onAskUserSubmit: (
     requestId: string,
     answers: Record<string, string>,
@@ -238,6 +240,10 @@ export const MessageBubble = memo(function MessageBubble({
           closing={closing}
           latestTurn={latestTurn}
         />
+      )}
+      {/* Google reads the host answered without a card, at the end of their turn (#5215). */}
+      {journalVisible && !isUser && (
+        <GoogleReadAnsweredTurn turnId={message.turnId ?? message.streamTurnId} />
       )}
       {journalVisible && !isUser && !message.localExchange && (
         <TurnJournal
@@ -433,7 +439,7 @@ function AssistantContent({
 }: {
   message: ChatMessage;
   arrival?: TranscriptRange;
-  onToolApproval: (toolUseId: string, approved: boolean) => void;
+  onToolApproval: ApprovalHandler;
   onAskUserSubmit: (
     requestId: string,
     answers: Record<string, string>,

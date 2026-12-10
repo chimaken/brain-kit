@@ -2,6 +2,7 @@ import {
   APIFY_TOOL_NAMES,
   GITHUB_TOOL_NAMES,
   GITHUB_TOOL_NAME_LIST,
+  GOOGLE_TOOL_NAMES,
   type StartTurnRequest,
 } from "@schlessera/brain-ui-sdk/server";
 
@@ -33,6 +34,8 @@ const handlers: Record<string, string> = {
   ...Object.fromEntries(Object.values(APIFY_TOOL_NAMES).map((name) => [name, "apify"])),
   read_attachment: "readAttachment",
   ...Object.fromEntries(GITHUB_TOOL_NAME_LIST.map((name) => [name, "github"])),
+  // Gmail (#4207): the host decides posture per call (ruling 6), so no membership here beyond its handler.
+  ...Object.fromEntries(GOOGLE_TOOL_NAMES.map((name) => [name, "google"])),
   brain_add: "applyBrain",
   brain_update: "applyBrain",
   brain_archive: "applyBrain",

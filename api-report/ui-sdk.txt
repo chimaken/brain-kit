@@ -263,6 +263,7 @@ export "." (./src/index.ts)
   type InboxThread
   type InboxView
   type InboxWorkPayload
+  type JournalGoogleAction
   type JournalObservationReference
   type JournalOutwardAction
   type JournalRecoveryStatus
@@ -397,6 +398,7 @@ export "." (./src/index.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -529,6 +531,7 @@ export "." (./src/index.ts)
   type TurnScopeSummary
   type TurnUsage
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -908,6 +911,74 @@ export "./client" (./src/client/index.ts)
   GITHUB_TOOL_NAME_LIST
   GITHUB_USER_SCHEMA
   GITHUB_WEB_ORIGIN
+  GMAIL_CONTENT_MESSAGE_SCHEMA
+  GMAIL_CONTENT_SEARCH_HIT_SCHEMA
+  GMAIL_DETAIL_LIMITS
+  GMAIL_DRAFT_CONTRACT
+  GMAIL_DRAFT_INPUT
+  GMAIL_LABEL_SCHEMA
+  GMAIL_LIMITS
+  GMAIL_MESSAGE_BODY_SCHEMA
+  GMAIL_MODIFY_CONTRACT
+  GMAIL_MODIFY_INPUT
+  GMAIL_MODIFY_PARTIAL_SCHEMA
+  GMAIL_READ_CONTRACT
+  GMAIL_READ_INPUT
+  GMAIL_READ_PAYLOAD_SCHEMA
+  GMAIL_READ_TARGETS
+  GMAIL_READ_TOOL_NAMES
+  GMAIL_SEARCH_CONTRACT
+  GMAIL_SEARCH_INPUT
+  GMAIL_SEARCH_PAYLOAD_SCHEMA
+  GMAIL_SEND_CONTRACT
+  GMAIL_SEND_INPUT
+  GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA
+  GMAIL_STRUCTURED_MESSAGE_SCHEMA
+  GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA
+  GMAIL_TOOL_NAMES
+  GMAIL_TRASH_CONTRACT
+  GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
+  GMAIL_UNTRUSTED_MESSAGE_SCHEMA
+  GMAIL_WRITE_TOOL_NAMES
+  GOOGLE_APPROVAL_CARD_BYTES
+  GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
+  GOOGLE_ERROR_CODES
+  GOOGLE_ERROR_SCHEMA
+  GOOGLE_MAIL_APPROVAL_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_CHECKS
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
+  GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
+  GOOGLE_READ_OPERATIONS
+  GOOGLE_RESULT_SCHEMAS
+  GOOGLE_TOOL_CONTRACTS
+  GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
+  GOOGLE_VIEWS
+  GOOGLE_WRITE_SUCCESS_SCHEMA
   type GeoCoords
   type GeoRequestOptions
   type GetCurrentLocationInput
@@ -947,6 +1018,42 @@ export "./client" (./src/client/index.ts)
   type GithubToolResult
   type GithubUser
   type GithubWriteToolName
+  type GmailContentMessagePayload
+  type GmailDraftInput
+  type GmailLabel
+  type GmailMessageBody
+  type GmailModifyInput
+  type GmailModifyPartial
+  type GmailReadInput
+  type GmailReadPayload
+  type GmailReadTarget
+  type GmailReadToolName
+  type GmailSearchInput
+  type GmailSearchPayload
+  type GmailSendInput
+  type GmailStructuredMessagePayload
+  type GmailToolName
+  type GmailTrashInput
+  type GmailUndoUnavailable
+  type GmailWriteToolName
+  type GoogleApprovalMessage
+  type GoogleErrorCode
+  type GoogleMailApproval
+  type GoogleNoteBody
+  type GooglePermissionInput
+  type GoogleReadAnswered
+  type GoogleReadApproval
+  type GoogleReadApprovalItem
+  type GoogleToolCall
+  type GoogleToolError
+  type GoogleToolName
+  type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
+  type GoogleView
+  type GoogleWriteSuccess
   type GovernedStatus
   type GovernedUnavailableReason
   type GraphBrokenLink
@@ -1017,6 +1124,7 @@ export "./client" (./src/client/index.ts)
   type InboxThread
   type InboxView
   type InboxWorkPayload
+  type JournalGoogleAction
   type JournalObservationReference
   type JournalOutwardAction
   type JournalRecoveryStatus
@@ -1219,6 +1327,7 @@ export "./client" (./src/client/index.ts)
   type ServerDialogueHistory
   type ServerError
   type ServerFrameHandlers
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -1370,6 +1479,7 @@ export "./client" (./src/client/index.ts)
   type TurnUsage
   type UnavailableProfileInfo
   type UnpinnedReason
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -1419,6 +1529,7 @@ export "./client" (./src/client/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   hostStopFromOutcomeDetail
   hostStopOutcomeDetail
   isBillingMode
@@ -1427,6 +1538,8 @@ export "./client" (./src/client/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailReadToolName
+  isGoogleToolName
   isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
@@ -1463,6 +1576,7 @@ export "./internal" (./src/internal.ts)
   type EgressRefusal
   GIT_LOCK_KEY
   HOST_GIT_CREDENTIAL_ENV
+  HOST_ONLY_ENV_PREFIXES
   HOST_ONLY_SECRET_ENV
   type HostCredentialDomain
   HostCredentialExclusionError
@@ -1529,6 +1643,7 @@ export "./internal" (./src/internal.ts)
   canonicalModelId
   classifyOutwardCall
   conversationOrientation
+  decodeCharacterReferences
   diagnosticInterval
   directoryPath
   errno
@@ -1539,6 +1654,7 @@ export "./internal" (./src/internal.ts)
   hygieneReviewCountsSchema
   inferenceUsageObserver
   isEnvName
+  isHostOnlyEnv
   isMcpTimingServerName
   linkTarget
   linkedTurnTempPaths
@@ -1594,6 +1710,7 @@ export "./internal/backend" (./src/server/backend.ts)
   type CompletedAutonomousToolCall
   FastOutputUnavailableError
   type FollowUpRequest
+  type GooglePermissionRequest
   type InputSafetyAdmissionCheck
   type InputSafetyAdmissionView
   type InputSafetyDispatchTicket
@@ -1914,6 +2031,7 @@ export "./protocol" (./src/protocol.ts)
   type InboxThread
   type InboxView
   type InboxWorkPayload
+  type JournalGoogleAction
   type JournalObservationReference
   type JournalOutwardAction
   type JournalRecoveryStatus
@@ -2043,6 +2161,7 @@ export "./protocol" (./src/protocol.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -2175,6 +2294,7 @@ export "./protocol" (./src/protocol.ts)
   type TurnScopeSummary
   type TurnUsage
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -2380,6 +2500,7 @@ export "./schemas" (./src/schemas.ts)
   serverConversationWorkSchema
   serverDialogueHistorySchema
   serverErrorSchema
+  serverGoogleReadAnsweredSchema
   serverHandoffDraftSchema
   serverHandoffReceiptSchema
   serverHelloSchema
@@ -2845,6 +2966,74 @@ export "./server" (./src/server/index.ts)
   GITHUB_TOOL_NAME_LIST
   GITHUB_USER_SCHEMA
   GITHUB_WEB_ORIGIN
+  GMAIL_CONTENT_MESSAGE_SCHEMA
+  GMAIL_CONTENT_SEARCH_HIT_SCHEMA
+  GMAIL_DETAIL_LIMITS
+  GMAIL_DRAFT_CONTRACT
+  GMAIL_DRAFT_INPUT
+  GMAIL_LABEL_SCHEMA
+  GMAIL_LIMITS
+  GMAIL_MESSAGE_BODY_SCHEMA
+  GMAIL_MODIFY_CONTRACT
+  GMAIL_MODIFY_INPUT
+  GMAIL_MODIFY_PARTIAL_SCHEMA
+  GMAIL_READ_CONTRACT
+  GMAIL_READ_INPUT
+  GMAIL_READ_PAYLOAD_SCHEMA
+  GMAIL_READ_TARGETS
+  GMAIL_READ_TOOL_NAMES
+  GMAIL_SEARCH_CONTRACT
+  GMAIL_SEARCH_INPUT
+  GMAIL_SEARCH_PAYLOAD_SCHEMA
+  GMAIL_SEND_CONTRACT
+  GMAIL_SEND_INPUT
+  GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA
+  GMAIL_STRUCTURED_MESSAGE_SCHEMA
+  GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA
+  GMAIL_TOOL_NAMES
+  GMAIL_TRASH_CONTRACT
+  GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
+  GMAIL_UNTRUSTED_MESSAGE_SCHEMA
+  GMAIL_WRITE_TOOL_NAMES
+  GOOGLE_APPROVAL_CARD_BYTES
+  GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
+  GOOGLE_ERROR_CODES
+  GOOGLE_ERROR_SCHEMA
+  GOOGLE_MAIL_APPROVAL_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_CHECKS
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
+  GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
+  GOOGLE_READ_OPERATIONS
+  GOOGLE_RESULT_SCHEMAS
+  GOOGLE_TOOL_CONTRACTS
+  GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
+  GOOGLE_VIEWS
+  GOOGLE_WRITE_SUCCESS_SCHEMA
   type GeoConfig
   type GeoConfigInput
   type GeoCoords
@@ -2886,6 +3075,43 @@ export "./server" (./src/server/index.ts)
   type GithubToolResult
   type GithubUser
   type GithubWriteToolName
+  type GmailContentMessagePayload
+  type GmailDraftInput
+  type GmailLabel
+  type GmailMessageBody
+  type GmailModifyInput
+  type GmailModifyPartial
+  type GmailReadInput
+  type GmailReadPayload
+  type GmailReadTarget
+  type GmailReadToolName
+  type GmailSearchInput
+  type GmailSearchPayload
+  type GmailSendInput
+  type GmailStructuredMessagePayload
+  type GmailToolName
+  type GmailTrashInput
+  type GmailUndoUnavailable
+  type GmailWriteToolName
+  type GoogleApprovalMessage
+  type GoogleErrorCode
+  type GoogleMailApproval
+  type GoogleNoteBody
+  type GooglePermissionInput
+  type GooglePermissionRequest
+  type GoogleReadAnswered
+  type GoogleReadApproval
+  type GoogleReadApprovalItem
+  type GoogleToolCall
+  type GoogleToolError
+  type GoogleToolName
+  type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
+  type GoogleView
+  type GoogleWriteSuccess
   type GovernedStatus
   type GovernedUnavailableReason
   type GraphBrokenLink
@@ -2963,6 +3189,7 @@ export "./server" (./src/server/index.ts)
   type InputSafetyAdmissionView
   type InputSafetyDispatchTicket
   type InputSafetyOutputStatus
+  type JournalGoogleAction
   type JournalObservationReference
   type JournalOutwardAction
   type JournalRecoveryStatus
@@ -3176,6 +3403,7 @@ export "./server" (./src/server/index.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -3348,6 +3576,7 @@ export "./server" (./src/server/index.ts)
   type TurnUsage
   type UnavailableProfile
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VersionProbeOptions
   type VersionProbeResult
@@ -3431,6 +3660,7 @@ export "./server" (./src/server/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   handleApifyTool
   handleAskUser
   handleAskUserForm
@@ -3439,6 +3669,7 @@ export "./server" (./src/server/index.ts)
   handleComputeTool
   handleGetCurrentLocation
   handleGithubTool
+  handleGoogleTool
   handleInboxTool
   handleQueryActivity
   handleReadAttachment
@@ -3456,6 +3687,8 @@ export "./server" (./src/server/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailReadToolName
+  isGoogleToolName
   isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
@@ -3701,6 +3934,74 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GITHUB_TOOL_NAME_LIST
   GITHUB_USER_SCHEMA
   GITHUB_WEB_ORIGIN
+  GMAIL_CONTENT_MESSAGE_SCHEMA
+  GMAIL_CONTENT_SEARCH_HIT_SCHEMA
+  GMAIL_DETAIL_LIMITS
+  GMAIL_DRAFT_CONTRACT
+  GMAIL_DRAFT_INPUT
+  GMAIL_LABEL_SCHEMA
+  GMAIL_LIMITS
+  GMAIL_MESSAGE_BODY_SCHEMA
+  GMAIL_MODIFY_CONTRACT
+  GMAIL_MODIFY_INPUT
+  GMAIL_MODIFY_PARTIAL_SCHEMA
+  GMAIL_READ_CONTRACT
+  GMAIL_READ_INPUT
+  GMAIL_READ_PAYLOAD_SCHEMA
+  GMAIL_READ_TARGETS
+  GMAIL_READ_TOOL_NAMES
+  GMAIL_SEARCH_CONTRACT
+  GMAIL_SEARCH_INPUT
+  GMAIL_SEARCH_PAYLOAD_SCHEMA
+  GMAIL_SEND_CONTRACT
+  GMAIL_SEND_INPUT
+  GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA
+  GMAIL_STRUCTURED_MESSAGE_SCHEMA
+  GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA
+  GMAIL_TOOL_NAMES
+  GMAIL_TRASH_CONTRACT
+  GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
+  GMAIL_UNTRUSTED_MESSAGE_SCHEMA
+  GMAIL_WRITE_TOOL_NAMES
+  GOOGLE_APPROVAL_CARD_BYTES
+  GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
+  GOOGLE_ERROR_CODES
+  GOOGLE_ERROR_SCHEMA
+  GOOGLE_MAIL_APPROVAL_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_CHECKS
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
+  GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
+  GOOGLE_READ_OPERATIONS
+  GOOGLE_RESULT_SCHEMAS
+  GOOGLE_TOOL_CONTRACTS
+  GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
+  GOOGLE_VIEWS
+  GOOGLE_WRITE_SUCCESS_SCHEMA
   type GetCurrentLocationInput
   type GetSearchContentInput
   type GithubAuthor
@@ -3737,6 +4038,42 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GithubToolResult
   type GithubUser
   type GithubWriteToolName
+  type GmailContentMessagePayload
+  type GmailDraftInput
+  type GmailLabel
+  type GmailMessageBody
+  type GmailModifyInput
+  type GmailModifyPartial
+  type GmailReadInput
+  type GmailReadPayload
+  type GmailReadTarget
+  type GmailReadToolName
+  type GmailSearchInput
+  type GmailSearchPayload
+  type GmailSendInput
+  type GmailStructuredMessagePayload
+  type GmailToolName
+  type GmailTrashInput
+  type GmailUndoUnavailable
+  type GmailWriteToolName
+  type GoogleApprovalMessage
+  type GoogleErrorCode
+  type GoogleMailApproval
+  type GoogleNoteBody
+  type GooglePermissionInput
+  type GoogleReadAnswered
+  type GoogleReadApproval
+  type GoogleReadApprovalItem
+  type GoogleToolCall
+  type GoogleToolError
+  type GoogleToolName
+  type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
+  type GoogleView
+  type GoogleWriteSuccess
   IMAGE_MARKUP_PAYLOAD_SCHEMA
   IMAGE_MASK_PAYLOAD_SCHEMA
   INBOX_ADD_CONTRACT
@@ -3851,10 +4188,13 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   isGithubDetailPart
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailReadToolName
+  isGoogleToolName
   isWebToolName
   parseGithubRepository
   parseToolPayload
@@ -6709,7 +7049,7 @@ signatures (every public export and the types it is made of)
     } | {
         kind: "permission_denied";
         toolUseId: string;
-        requestKind: "tool" | "command" | "policy" | "actor";
+        requestKind: "tool" | "command" | "policy" | "actor" | "google";
         reason: string;
     } | {
         kind: "outward_classification";
@@ -6810,7 +7150,7 @@ signatures (every public export and the types it is made of)
             content: string;
             expectedBaseHash: string;
         }>;
-        applyBrain?(input: import("./brain-application.js").BrainApplicationInput): Promise<import("./brain-application.js").BrainApplicationResult>;
+        applyBrain?(input: import("./brain-application.js").BrainApplicationInput, sourceToolUseId?: string): Promise<import("./brain-application.js").BrainApplicationResult>;
         awaitIndex?(toolName: string, input?: Readonly<Record<string, unknown>>): Promise<void>;
         applyImageMask?(input: import("./brain-mask.js").BrainMaskInput): Promise<import("./brain-application.js").BrainApplicationResult>;
         emit(msg: ServerMessage): void;
@@ -6849,6 +7189,12 @@ signatures (every public export and the types it is made of)
         compute?(call: import("../tool-contracts/compute.js").ComputeToolCall): Promise<import("../tool-contracts/compute.js").ComputeToolResult>;
         apify?(call: import("../tool-contracts/apify.js").ApifyToolCall): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
         github?(call: import("../tool-contracts/github.js").GithubToolCall): Promise<import("../tool-contracts/github.js").GithubToolResult>;
+        google?(call: import("../tool-contracts/google.js").GoogleToolCall, sourceToolUseId?: string): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+        googleNoteRule?(write: {
+            toolUseId: string;
+            toolName: string;
+            input: unknown;
+        }): Promise<string | null>;
         readAttachment?(input: import("../tool-contracts/attachment.js").ReadAttachmentInput): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
         webAccess?(call: import("../tool-contracts/web.js").WebToolCall): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
     }
@@ -7122,6 +7468,7 @@ signatures (every public export and the types it is made of)
         handlers?: ServerFrameHandlers;
         onStatusChange?: (status: ConnectionStatus) => void;
         onProtocolError?: (error: ProtocolError) => void;
+        onUnreadableGoogleApproval?: (approval: UnreadableGoogleApproval) => void;
         onClose?: (close: WebSocketClose) => void;
         onHello?: (hello: {
             protocolRev: number;
@@ -7715,6 +8062,7 @@ signatures (every public export and the types it is made of)
         toolUseId: string;
         updatedInput?: Record<string, unknown>;
         always?: boolean;
+        forSession?: boolean;
         channel?: ApprovalChannel;
         turnId?: string;
         revision?: string;
@@ -10167,6 +10515,2859 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>;
   GITHUB_WEB_ORIGIN (packages/ui-sdk/src/tool-contracts/github.ts)
     const GITHUB_WEB_ORIGIN: "https://github.com";
+  GMAIL_CONTENT_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_CONTENT_MESSAGE_SCHEMA: z.ZodObject<{
+        attachment_count: z.ZodNullable<z.ZodNumber>;
+        has_attachment: z.ZodNullable<z.ZodBoolean>;
+        internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        labels: z.ZodArray<z.ZodObject<{
+            id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>;
+            name: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>>;
+        message_id: z.ZodString;
+        size_bucket: z.ZodNullable<z.ZodEnum<{
+            "1mb_or_more": "1mb_or_more";
+            under_100kb: "under_100kb";
+            under_10kb: "under_10kb";
+            under_1mb: "under_1mb";
+        }>>;
+        starred: z.ZodNullable<z.ZodBoolean>;
+        thread_id: z.ZodNullable<z.ZodString>;
+        unread: z.ZodNullable<z.ZodBoolean>;
+        untrusted: z.ZodObject<{
+            attachments: z.ZodArray<z.ZodObject<{
+                filename: z.ZodNullable<z.ZodString>;
+                mime_type: z.ZodNullable<z.ZodString>;
+                size: z.ZodNullable<z.ZodNumber>;
+            }, z.core.$strict>>;
+            bcc: z.ZodNullable<z.ZodString>;
+            body_length: z.ZodNullable<z.ZodNumber>;
+            body_text: z.ZodNullable<z.ZodString>;
+            body_truncated: z.ZodBoolean;
+            cc: z.ZodNullable<z.ZodString>;
+            date: z.ZodNullable<z.ZodString>;
+            from: z.ZodNullable<z.ZodString>;
+            reply_to: z.ZodNullable<z.ZodString>;
+            snippet: z.ZodNullable<z.ZodString>;
+            subject: z.ZodNullable<z.ZodString>;
+            to: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>;
+  GMAIL_CONTENT_SEARCH_HIT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_CONTENT_SEARCH_HIT_SCHEMA: z.ZodObject<{
+        has_attachment: z.ZodNullable<z.ZodBoolean>;
+        labels: z.ZodArray<z.ZodObject<{
+            id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>;
+            name: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>>;
+        latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        message_count: z.ZodNullable<z.ZodNumber>;
+        size_bucket: z.ZodNullable<z.ZodEnum<{
+            "1mb_or_more": "1mb_or_more";
+            under_100kb: "under_100kb";
+            under_10kb: "under_10kb";
+            under_1mb: "under_1mb";
+        }>>;
+        starred: z.ZodNullable<z.ZodBoolean>;
+        thread_id: z.ZodString;
+        unread: z.ZodNullable<z.ZodBoolean>;
+        untrusted: z.ZodObject<{
+            cc: z.ZodNullable<z.ZodString>;
+            from: z.ZodNullable<z.ZodString>;
+            snippet: z.ZodNullable<z.ZodString>;
+            subject: z.ZodNullable<z.ZodString>;
+            to: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>;
+  GMAIL_DETAIL_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_DETAIL_LIMITS: Readonly<{
+        bodyChars: 1048576;
+    }>;
+  GMAIL_DRAFT_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_DRAFT_CONTRACT: ToolContract<"brain_google_gmail_draft", z.ZodObject<{
+        action: z.ZodEnum<{
+            create: "create";
+            reply: "reply";
+            update: "update";
+        }>;
+        bcc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        body: z.ZodOptional<z.ZodString>;
+        cc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        draft_id: z.ZodOptional<z.ZodString>;
+        message_id: z.ZodOptional<z.ZodString>;
+        quote_message_id: z.ZodOptional<z.ZodString>;
+        reply_all: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>;
+  GMAIL_DRAFT_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_DRAFT_INPUT: z.ZodObject<{
+        action: z.ZodEnum<{
+            create: "create";
+            reply: "reply";
+            update: "update";
+        }>;
+        bcc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        body: z.ZodOptional<z.ZodString>;
+        cc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        draft_id: z.ZodOptional<z.ZodString>;
+        message_id: z.ZodOptional<z.ZodString>;
+        quote_message_id: z.ZodOptional<z.ZodString>;
+        reply_all: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>;
+  GMAIL_LABEL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_LABEL_SCHEMA: z.ZodObject<{
+        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+            BLUE_INFO: "BLUE_INFO";
+            BLUE_STAR: "BLUE_STAR";
+            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+            CHAT: "CHAT";
+            DRAFT: "DRAFT";
+            GREEN_CHECK: "GREEN_CHECK";
+            GREEN_CIRCLE: "GREEN_CIRCLE";
+            GREEN_STAR: "GREEN_STAR";
+            IMPORTANT: "IMPORTANT";
+            INBOX: "INBOX";
+            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+            ORANGE_STAR: "ORANGE_STAR";
+            PURPLE_QUESTION: "PURPLE_QUESTION";
+            PURPLE_STAR: "PURPLE_STAR";
+            RED_BANG: "RED_BANG";
+            RED_CIRCLE: "RED_CIRCLE";
+            RED_STAR: "RED_STAR";
+            SENT: "SENT";
+            SPAM: "SPAM";
+            STARRED: "STARRED";
+            TRASH: "TRASH";
+            UNREAD: "UNREAD";
+            YELLOW_BANG: "YELLOW_BANG";
+            YELLOW_STAR: "YELLOW_STAR";
+        }>]>;
+        name: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>;
+  GMAIL_LIMITS (packages/common/src/google/catalog.ts)
+    const GMAIL_LIMITS: Readonly<{
+        attachmentNameChars: 255;
+        draftBodyChars: 32768;
+        headerChars: 2000;
+        idsPerCall: 25;
+        labelChangesPerCall: 10;
+        labelNameChars: 225;
+        mailboxChars: 320;
+        messageBodyChars: 32768;
+        queryChars: 500;
+        recipientsPerField: 50;
+        searchDefault: 10;
+        searchMax: 25;
+        snippetChars: 500;
+        subjectChars: 500;
+        threadBodyChars: 131072;
+    }>;
+  GMAIL_MESSAGE_BODY_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_MESSAGE_BODY_SCHEMA: z.ZodObject<{
+        body_length: z.ZodNullable<z.ZodNumber>;
+        body_text: z.ZodNullable<z.ZodString>;
+        body_truncated: z.ZodBoolean;
+        message_id: z.ZodString;
+    }, z.core.$strict>;
+  GMAIL_MODIFY_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_MODIFY_CONTRACT: ToolContract<"brain_google_gmail_modify", z.ZodObject<{
+        add_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        remove_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>;
+  GMAIL_MODIFY_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_MODIFY_INPUT: z.ZodObject<{
+        add_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        remove_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>;
+  GMAIL_MODIFY_PARTIAL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_MODIFY_PARTIAL_SCHEMA: z.ZodObject<{
+        changed_message_ids: z.ZodArray<z.ZodString>;
+        unchanged_message_ids: z.ZodArray<z.ZodString>;
+        unknown_message_ids: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>;
+  GMAIL_READ_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_READ_CONTRACT: ToolContract<"brain_google_gmail_read", z.ZodObject<{
+        id: z.ZodOptional<z.ZodString>;
+        target: z.ZodEnum<{
+            draft: "draft";
+            labels: "labels";
+            message: "message";
+            thread: "thread";
+        }>;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>>;
+  GMAIL_READ_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_READ_INPUT: z.ZodObject<{
+        id: z.ZodOptional<z.ZodString>;
+        target: z.ZodEnum<{
+            draft: "draft";
+            labels: "labels";
+            message: "message";
+            thread: "thread";
+        }>;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>;
+  GMAIL_READ_PAYLOAD_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_READ_PAYLOAD_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
+        kind: z.ZodLiteral<"thread">;
+        message_count: z.ZodNumber;
+        messages: z.ZodArray<z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+        }, z.core.$strict>>;
+        thread_id: z.ZodString;
+        view: z.ZodLiteral<"structured">;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"thread">;
+        message_count: z.ZodNumber;
+        messages: z.ZodArray<z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+            untrusted: z.ZodObject<{
+                attachments: z.ZodArray<z.ZodObject<{
+                    filename: z.ZodNullable<z.ZodString>;
+                    mime_type: z.ZodNullable<z.ZodString>;
+                    size: z.ZodNullable<z.ZodNumber>;
+                }, z.core.$strict>>;
+                bcc: z.ZodNullable<z.ZodString>;
+                body_length: z.ZodNullable<z.ZodNumber>;
+                body_text: z.ZodNullable<z.ZodString>;
+                body_truncated: z.ZodBoolean;
+                cc: z.ZodNullable<z.ZodString>;
+                date: z.ZodNullable<z.ZodString>;
+                from: z.ZodNullable<z.ZodString>;
+                reply_to: z.ZodNullable<z.ZodString>;
+                snippet: z.ZodNullable<z.ZodString>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>>;
+        thread_id: z.ZodString;
+        view: z.ZodLiteral<"content">;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"message">;
+        message: z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+        }, z.core.$strict>;
+        view: z.ZodLiteral<"structured">;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"message">;
+        message: z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+            untrusted: z.ZodObject<{
+                attachments: z.ZodArray<z.ZodObject<{
+                    filename: z.ZodNullable<z.ZodString>;
+                    mime_type: z.ZodNullable<z.ZodString>;
+                    size: z.ZodNullable<z.ZodNumber>;
+                }, z.core.$strict>>;
+                bcc: z.ZodNullable<z.ZodString>;
+                body_length: z.ZodNullable<z.ZodNumber>;
+                body_text: z.ZodNullable<z.ZodString>;
+                body_truncated: z.ZodBoolean;
+                cc: z.ZodNullable<z.ZodString>;
+                date: z.ZodNullable<z.ZodString>;
+                from: z.ZodNullable<z.ZodString>;
+                reply_to: z.ZodNullable<z.ZodString>;
+                snippet: z.ZodNullable<z.ZodString>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>;
+        view: z.ZodLiteral<"content">;
+    }, z.core.$strict>, z.ZodObject<{
+        draft_id: z.ZodString;
+        kind: z.ZodLiteral<"draft">;
+        message: z.ZodNullable<z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+        }, z.core.$strict>>;
+        view: z.ZodLiteral<"structured">;
+    }, z.core.$strict>, z.ZodObject<{
+        draft_id: z.ZodString;
+        kind: z.ZodLiteral<"draft">;
+        message: z.ZodNullable<z.ZodObject<{
+            attachment_count: z.ZodNullable<z.ZodNumber>;
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            message_id: z.ZodString;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            unread: z.ZodNullable<z.ZodBoolean>;
+            untrusted: z.ZodObject<{
+                attachments: z.ZodArray<z.ZodObject<{
+                    filename: z.ZodNullable<z.ZodString>;
+                    mime_type: z.ZodNullable<z.ZodString>;
+                    size: z.ZodNullable<z.ZodNumber>;
+                }, z.core.$strict>>;
+                bcc: z.ZodNullable<z.ZodString>;
+                body_length: z.ZodNullable<z.ZodNumber>;
+                body_text: z.ZodNullable<z.ZodString>;
+                body_truncated: z.ZodBoolean;
+                cc: z.ZodNullable<z.ZodString>;
+                date: z.ZodNullable<z.ZodString>;
+                from: z.ZodNullable<z.ZodString>;
+                reply_to: z.ZodNullable<z.ZodString>;
+                snippet: z.ZodNullable<z.ZodString>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>>;
+        view: z.ZodLiteral<"content">;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"labels">;
+        labels: z.ZodArray<z.ZodObject<{
+            id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>;
+            messages_total: z.ZodNullable<z.ZodNumber>;
+            messages_unread: z.ZodNullable<z.ZodNumber>;
+            name: z.ZodNullable<z.ZodString>;
+            threads_total: z.ZodNullable<z.ZodNumber>;
+            threads_unread: z.ZodNullable<z.ZodNumber>;
+            type: z.ZodEnum<{
+                system: "system";
+                user: "user";
+            }>;
+        }, z.core.$strict>>;
+        view: z.ZodLiteral<"structured">;
+    }, z.core.$strict>]>;
+  GMAIL_READ_TARGETS (packages/common/src/google/catalog.ts)
+    const GMAIL_READ_TARGETS: readonly ["thread", "message", "draft", "labels"];
+  GMAIL_READ_TOOL_NAMES (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_READ_TOOL_NAMES: readonly GmailReadToolName[];
+  GMAIL_SEARCH_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_SEARCH_CONTRACT: ToolContract<"brain_google_gmail_search", z.ZodObject<{
+        cursor: z.ZodOptional<z.ZodString>;
+        limit: z.ZodOptional<z.ZodNumber>;
+        query: z.ZodString;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>>;
+  GMAIL_SEARCH_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_SEARCH_INPUT: z.ZodObject<{
+        cursor: z.ZodOptional<z.ZodString>;
+        limit: z.ZodOptional<z.ZodNumber>;
+        query: z.ZodString;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>;
+  GMAIL_SEARCH_PAYLOAD_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_SEARCH_PAYLOAD_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        kind: z.ZodLiteral<"search">;
+        next_cursor: z.ZodNullable<z.ZodString>;
+        result_size_estimate: z.ZodNullable<z.ZodNumber>;
+        threads: z.ZodArray<z.ZodObject<{
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            message_count: z.ZodNullable<z.ZodNumber>;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodString;
+            unread: z.ZodNullable<z.ZodBoolean>;
+        }, z.core.$strict>>;
+        view: z.ZodLiteral<"structured">;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"search">;
+        next_cursor: z.ZodNullable<z.ZodString>;
+        result_size_estimate: z.ZodNullable<z.ZodNumber>;
+        threads: z.ZodArray<z.ZodObject<{
+            has_attachment: z.ZodNullable<z.ZodBoolean>;
+            labels: z.ZodArray<z.ZodObject<{
+                id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>;
+                name: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>>;
+            latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            message_count: z.ZodNullable<z.ZodNumber>;
+            size_bucket: z.ZodNullable<z.ZodEnum<{
+                "1mb_or_more": "1mb_or_more";
+                under_100kb: "under_100kb";
+                under_10kb: "under_10kb";
+                under_1mb: "under_1mb";
+            }>>;
+            starred: z.ZodNullable<z.ZodBoolean>;
+            thread_id: z.ZodString;
+            unread: z.ZodNullable<z.ZodBoolean>;
+            untrusted: z.ZodObject<{
+                cc: z.ZodNullable<z.ZodString>;
+                from: z.ZodNullable<z.ZodString>;
+                snippet: z.ZodNullable<z.ZodString>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>>;
+        view: z.ZodLiteral<"content">;
+    }, z.core.$strict>], "view">;
+  GMAIL_SEND_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_SEND_CONTRACT: ToolContract<"brain_google_gmail_send", z.ZodObject<{
+        draft_id: z.ZodString;
+    }, z.core.$strict>>;
+  GMAIL_SEND_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_SEND_INPUT: z.ZodObject<{
+        draft_id: z.ZodString;
+    }, z.core.$strict>;
+  GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_STRUCTURED_LABEL_ENTRY_SCHEMA: z.ZodObject<{
+        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+            BLUE_INFO: "BLUE_INFO";
+            BLUE_STAR: "BLUE_STAR";
+            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+            CHAT: "CHAT";
+            DRAFT: "DRAFT";
+            GREEN_CHECK: "GREEN_CHECK";
+            GREEN_CIRCLE: "GREEN_CIRCLE";
+            GREEN_STAR: "GREEN_STAR";
+            IMPORTANT: "IMPORTANT";
+            INBOX: "INBOX";
+            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+            ORANGE_STAR: "ORANGE_STAR";
+            PURPLE_QUESTION: "PURPLE_QUESTION";
+            PURPLE_STAR: "PURPLE_STAR";
+            RED_BANG: "RED_BANG";
+            RED_CIRCLE: "RED_CIRCLE";
+            RED_STAR: "RED_STAR";
+            SENT: "SENT";
+            SPAM: "SPAM";
+            STARRED: "STARRED";
+            TRASH: "TRASH";
+            UNREAD: "UNREAD";
+            YELLOW_BANG: "YELLOW_BANG";
+            YELLOW_STAR: "YELLOW_STAR";
+        }>]>;
+        messages_total: z.ZodNullable<z.ZodNumber>;
+        messages_unread: z.ZodNullable<z.ZodNumber>;
+        name: z.ZodNullable<z.ZodString>;
+        threads_total: z.ZodNullable<z.ZodNumber>;
+        threads_unread: z.ZodNullable<z.ZodNumber>;
+        type: z.ZodEnum<{
+            system: "system";
+            user: "user";
+        }>;
+    }, z.core.$strict>;
+  GMAIL_STRUCTURED_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_STRUCTURED_MESSAGE_SCHEMA: z.ZodObject<{
+        attachment_count: z.ZodNullable<z.ZodNumber>;
+        has_attachment: z.ZodNullable<z.ZodBoolean>;
+        internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        labels: z.ZodArray<z.ZodObject<{
+            id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>;
+            name: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>>;
+        message_id: z.ZodString;
+        size_bucket: z.ZodNullable<z.ZodEnum<{
+            "1mb_or_more": "1mb_or_more";
+            under_100kb: "under_100kb";
+            under_10kb: "under_10kb";
+            under_1mb: "under_1mb";
+        }>>;
+        starred: z.ZodNullable<z.ZodBoolean>;
+        thread_id: z.ZodNullable<z.ZodString>;
+        unread: z.ZodNullable<z.ZodBoolean>;
+    }, z.core.$strict>;
+  GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA: z.ZodObject<{
+        has_attachment: z.ZodNullable<z.ZodBoolean>;
+        labels: z.ZodArray<z.ZodObject<{
+            id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>;
+            name: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>>;
+        latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        message_count: z.ZodNullable<z.ZodNumber>;
+        size_bucket: z.ZodNullable<z.ZodEnum<{
+            "1mb_or_more": "1mb_or_more";
+            under_100kb: "under_100kb";
+            under_10kb: "under_10kb";
+            under_1mb: "under_1mb";
+        }>>;
+        starred: z.ZodNullable<z.ZodBoolean>;
+        thread_id: z.ZodString;
+        unread: z.ZodNullable<z.ZodBoolean>;
+    }, z.core.$strict>;
+  GMAIL_TOOL_NAMES (packages/common/src/google/catalog.ts)
+    const GMAIL_TOOL_NAMES: Readonly<{
+        readonly draft: "brain_google_gmail_draft";
+        readonly modify: "brain_google_gmail_modify";
+        readonly read: "brain_google_gmail_read";
+        readonly search: "brain_google_gmail_search";
+        readonly send: "brain_google_gmail_send";
+        readonly trash: "brain_google_gmail_trash";
+    }>;
+  GMAIL_TRASH_CONTRACT (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_TRASH_CONTRACT: ToolContract<"brain_google_gmail_trash", z.ZodObject<{
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>;
+  GMAIL_TRASH_INPUT (packages/common/src/google/catalog.ts)
+    const GMAIL_TRASH_INPUT: z.ZodObject<{
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>;
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_UNDO_UNAVAILABLE_SCHEMA: z.ZodObject<{
+        fields: z.ZodArray<z.ZodEnum<{
+            bcc: "bcc";
+            body: "body";
+            cc: "cc";
+            subject: "subject";
+            to: "to";
+        }>>;
+        reason: z.ZodEnum<{
+            snapshot_not_restorable: "snapshot_not_restorable";
+            undo_would_clear: "undo_would_clear";
+        }>;
+    }, z.core.$strict>;
+  GMAIL_UNTRUSTED_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_UNTRUSTED_MESSAGE_SCHEMA: z.ZodObject<{
+        attachments: z.ZodArray<z.ZodObject<{
+            filename: z.ZodNullable<z.ZodString>;
+            mime_type: z.ZodNullable<z.ZodString>;
+            size: z.ZodNullable<z.ZodNumber>;
+        }, z.core.$strict>>;
+        bcc: z.ZodNullable<z.ZodString>;
+        body_length: z.ZodNullable<z.ZodNumber>;
+        body_text: z.ZodNullable<z.ZodString>;
+        body_truncated: z.ZodBoolean;
+        cc: z.ZodNullable<z.ZodString>;
+        date: z.ZodNullable<z.ZodString>;
+        from: z.ZodNullable<z.ZodString>;
+        reply_to: z.ZodNullable<z.ZodString>;
+        snippet: z.ZodNullable<z.ZodString>;
+        subject: z.ZodNullable<z.ZodString>;
+        to: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>;
+  GMAIL_WRITE_TOOL_NAMES (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_WRITE_TOOL_NAMES: readonly GmailWriteToolName[];
+  GOOGLE_APPROVAL_CARD_BYTES (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_APPROVAL_CARD_BYTES: 256000;
+  GOOGLE_APPROVAL_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_APPROVAL_MESSAGE_SCHEMA: z.ZodObject<{
+        bcc: z.ZodArray<z.ZodObject<{
+            address: z.ZodString;
+            display_name: z.ZodNullable<z.ZodString>;
+            domain: z.ZodString;
+            local: z.ZodString;
+        }, z.core.$strict>>;
+        body_text: z.ZodString;
+        bytes: z.ZodNumber;
+        cc: z.ZodArray<z.ZodObject<{
+            address: z.ZodString;
+            display_name: z.ZodNullable<z.ZodString>;
+            domain: z.ZodString;
+            local: z.ZodString;
+        }, z.core.$strict>>;
+        digest: z.ZodString;
+        from: z.ZodObject<{
+            address: z.ZodString;
+            display_name: z.ZodNullable<z.ZodString>;
+            domain: z.ZodString;
+            local: z.ZodString;
+        }, z.core.$strict>;
+        in_reply_to: z.ZodArray<z.ZodString>;
+        references: z.ZodArray<z.ZodString>;
+        reply_to: z.ZodArray<z.ZodObject<{
+            address: z.ZodString;
+            display_name: z.ZodNullable<z.ZodString>;
+            domain: z.ZodString;
+            local: z.ZodString;
+        }, z.core.$strict>>;
+        subject: z.ZodNullable<z.ZodString>;
+        to: z.ZodArray<z.ZodObject<{
+            address: z.ZodString;
+            display_name: z.ZodNullable<z.ZodString>;
+            domain: z.ZodString;
+            local: z.ZodString;
+        }, z.core.$strict>>;
+    }, z.core.$strict>;
+  GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA: z.ZodObject<{
+        error: z.ZodObject<{
+            code: z.ZodEnum<{
+                already_sent: "already_sent";
+                approval_declined: "approval_declined";
+                approval_denied: "approval_denied";
+                draft_locked: "draft_locked";
+                draft_not_displayable: "draft_not_displayable";
+                forbidden: "forbidden";
+                invalid_input: "invalid_input";
+                not_found: "not_found";
+                outcome_unknown: "outcome_unknown";
+                policy_denied: "policy_denied";
+                rate_limited: "rate_limited";
+                recording_unavailable: "recording_unavailable";
+                transport_incompatible: "transport_incompatible";
+                unavailable: "unavailable";
+                upstream_error: "upstream_error";
+            }>;
+            message: z.ZodString;
+            reason: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>;
+  GOOGLE_ERROR_CODES (packages/common/src/google/catalog.ts)
+    const GOOGLE_ERROR_CODES: readonly ["invalid_input", "unavailable", "policy_denied", "approval_declined", "not_found", "forbidden", "rate_limited", "upstream_error", "already_sent", "draft_not_displayable", "draft_locked", "recording_unavailable", "transport_incompatible", "outcome_unknown", "approval_denied"];
+  GOOGLE_ERROR_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_ERROR_SCHEMA: z.ZodObject<{
+        code: z.ZodEnum<{
+            already_sent: "already_sent";
+            approval_declined: "approval_declined";
+            approval_denied: "approval_denied";
+            draft_locked: "draft_locked";
+            draft_not_displayable: "draft_not_displayable";
+            forbidden: "forbidden";
+            invalid_input: "invalid_input";
+            not_found: "not_found";
+            outcome_unknown: "outcome_unknown";
+            policy_denied: "policy_denied";
+            rate_limited: "rate_limited";
+            recording_unavailable: "recording_unavailable";
+            transport_incompatible: "transport_incompatible";
+            unavailable: "unavailable";
+            upstream_error: "upstream_error";
+        }>;
+        message: z.ZodString;
+        reason: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>;
+  GOOGLE_MAIL_APPROVAL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_MAIL_APPROVAL_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        effect: z.ZodEnum<{
+            irreversible: "irreversible";
+            reversible: "reversible";
+        }>;
+        entities: z.ZodArray<z.ZodString>;
+        offers: z.ZodObject<{
+            allow_always: z.ZodBoolean;
+            allow_for_session: z.ZodBoolean;
+        }, z.core.$strict>;
+        operation: z.ZodLiteral<"gmail.modify">;
+        payload: z.ZodObject<{
+            add_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>>;
+            message_ids: z.ZodArray<z.ZodString>;
+            remove_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>>;
+        }, z.core.$strict>;
+        tainted: z.ZodBoolean;
+    }, z.core.$strict>, z.ZodObject<{
+        effect: z.ZodLiteral<"irreversible">;
+        entities: z.ZodArray<z.ZodString>;
+        offers: z.ZodObject<{
+            allow_always: z.ZodBoolean;
+            allow_for_session: z.ZodBoolean;
+        }, z.core.$strict>;
+        operation: z.ZodLiteral<"gmail.trash">;
+        payload: z.ZodObject<{
+            message_ids: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>;
+        tainted: z.ZodBoolean;
+    }, z.core.$strict>, z.ZodObject<{
+        effect: z.ZodEnum<{
+            irreversible: "irreversible";
+            reversible: "reversible";
+        }>;
+        entities: z.ZodArray<z.ZodString>;
+        offers: z.ZodObject<{
+            allow_always: z.ZodBoolean;
+            allow_for_session: z.ZodBoolean;
+        }, z.core.$strict>;
+        operation: z.ZodLiteral<"gmail.draft.save">;
+        payload: z.ZodObject<{
+            action: z.ZodEnum<{
+                create: "create";
+                reply: "reply";
+                update: "update";
+            }>;
+            draft_id: z.ZodNullable<z.ZodString>;
+            message: z.ZodObject<{
+                bcc: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                body_text: z.ZodString;
+                bytes: z.ZodNumber;
+                cc: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                digest: z.ZodString;
+                from: z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>;
+                in_reply_to: z.ZodArray<z.ZodString>;
+                references: z.ZodArray<z.ZodString>;
+                reply_to: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+            }, z.core.$strict>;
+            quoted_original: z.ZodOptional<z.ZodObject<{
+                appended_by: z.ZodLiteral<"google">;
+                body_text: z.ZodString;
+                message_id: z.ZodString;
+            }, z.core.$strict>>;
+            thread_id: z.ZodNullable<z.ZodString>;
+            undo_unavailable: z.ZodOptional<z.ZodObject<{
+                fields: z.ZodArray<z.ZodEnum<{
+                    bcc: "bcc";
+                    body: "body";
+                    cc: "cc";
+                    subject: "subject";
+                    to: "to";
+                }>>;
+                reason: z.ZodEnum<{
+                    snapshot_not_restorable: "snapshot_not_restorable";
+                    undo_would_clear: "undo_would_clear";
+                }>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>;
+        tainted: z.ZodBoolean;
+    }, z.core.$strict>, z.ZodObject<{
+        effect: z.ZodLiteral<"irreversible">;
+        entities: z.ZodArray<z.ZodString>;
+        offers: z.ZodObject<{
+            allow_always: z.ZodBoolean;
+            allow_for_session: z.ZodBoolean;
+        }, z.core.$strict>;
+        operation: z.ZodLiteral<"gmail.draft.send">;
+        payload: z.ZodObject<{
+            draft_id: z.ZodString;
+            include_signature: z.ZodLiteral<false>;
+            message: z.ZodObject<{
+                bcc: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                body_text: z.ZodString;
+                bytes: z.ZodNumber;
+                cc: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                digest: z.ZodString;
+                from: z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>;
+                in_reply_to: z.ZodArray<z.ZodString>;
+                references: z.ZodArray<z.ZodString>;
+                reply_to: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+                subject: z.ZodNullable<z.ZodString>;
+                to: z.ZodArray<z.ZodObject<{
+                    address: z.ZodString;
+                    display_name: z.ZodNullable<z.ZodString>;
+                    domain: z.ZodString;
+                    local: z.ZodString;
+                }, z.core.$strict>>;
+            }, z.core.$strict>;
+            recipient_matches: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                address: z.ZodString;
+                entry: z.ZodNullable<z.ZodString>;
+                field: z.ZodEnum<{
+                    bcc: "bcc";
+                    cc: "cc";
+                    to: "to";
+                }>;
+            }, z.core.$strict>>>;
+            thread_id: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        tainted: z.ZodBoolean;
+    }, z.core.$strict>], "operation">;
+  GOOGLE_NOTE_BODY_ALLOW (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_ALLOW: "WRITE_ONCE";
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodLiteral<"WRITE_ONCE">;
+    }, z.core.$strict>;
+  GOOGLE_NOTE_BODY_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_SCHEMA: z.ZodObject<{
+        check: z.ZodEnum<{
+            copy: "copy";
+            unverified: "unverified";
+        }>;
+        omitted: z.ZodNumber;
+        path: z.ZodNullable<z.ZodString>;
+        preview: z.ZodArray<z.ZodObject<{
+            field: z.ZodString;
+            text: z.ZodString;
+        }, z.core.$strict>>;
+        request: z.ZodLiteral<"note_body">;
+        words: z.ZodNumber;
+    }, z.core.$strict>;
+  GOOGLE_NOTE_CHECKS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_CHECKS: readonly ["copy", "unverified"];
+  GOOGLE_NOTE_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_LIMITS: Readonly<{
+        fieldChars: 256;
+        pathChars: 1024;
+        previewChars: 32768;
+        previewParts: 64;
+    }>;
+  GOOGLE_NOTE_RUN_WORDS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_RUN_WORDS: 40;
+  GOOGLE_NOTE_SOURCE_LINE (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_SOURCE_LINE: "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
+  GOOGLE_PERMISSION_INPUT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_PERMISSION_INPUT_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
+        arguments: z.ZodObject<{
+            draftId: z.ZodOptional<z.ZodString>;
+            messageFormat: z.ZodOptional<z.ZodString>;
+            messageId: z.ZodOptional<z.ZodString>;
+            pageSize: z.ZodOptional<z.ZodNumber>;
+            query: z.ZodOptional<z.ZodString>;
+            threadId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+        argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+        choices: z.ZodArray<z.ZodString>;
+        item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>, z.ZodObject<{
+            known: z.ZodLiteral<false>;
+            reason: z.ZodEnum<{
+                not_returned: "not_returned";
+                unavailable: "unavailable";
+            }>;
+        }, z.core.$strict>], "known">>;
+        labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+        message: z.ZodOptional<z.ZodString>;
+        messageTruncated: z.ZodOptional<z.ZodBoolean>;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        question: z.ZodOptional<z.ZodString>;
+        questionTruncated: z.ZodOptional<z.ZodBoolean>;
+        request: z.ZodLiteral<"read">;
+        sessionGrant: z.ZodBoolean;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+    }, z.core.$strict>, z.ZodObject<{
+        account: z.ZodString;
+        recipient: z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        request: z.ZodLiteral<"training">;
+    }, z.core.$strict>, z.ZodObject<{
+        check: z.ZodEnum<{
+            copy: "copy";
+            unverified: "unverified";
+        }>;
+        omitted: z.ZodNumber;
+        path: z.ZodNullable<z.ZodString>;
+        preview: z.ZodArray<z.ZodObject<{
+            field: z.ZodString;
+            text: z.ZodString;
+        }, z.core.$strict>>;
+        request: z.ZodLiteral<"note_body">;
+        words: z.ZodNumber;
+    }, z.core.$strict>]>;
+  GOOGLE_READ_ANSWERED_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ANSWERED_SCHEMA: z.ZodObject<{
+        answeredBy: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            id: z.ZodString;
+            kind: z.ZodLiteral<"grant">;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"search">;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"write">;
+        }, z.core.$strict>], "kind">;
+        approval: z.ZodObject<{
+            arguments: z.ZodObject<{
+                draftId: z.ZodOptional<z.ZodString>;
+                messageFormat: z.ZodOptional<z.ZodString>;
+                messageId: z.ZodOptional<z.ZodString>;
+                pageSize: z.ZodOptional<z.ZodNumber>;
+                query: z.ZodOptional<z.ZodString>;
+                threadId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+            argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+            choices: z.ZodArray<z.ZodString>;
+            item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+                date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                known: z.ZodLiteral<true>;
+                sender: z.ZodNullable<z.ZodString>;
+                senderTruncated: z.ZodOptional<z.ZodBoolean>;
+                subject: z.ZodNullable<z.ZodString>;
+                subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+            }, z.core.$strict>, z.ZodObject<{
+                known: z.ZodLiteral<false>;
+                reason: z.ZodEnum<{
+                    not_returned: "not_returned";
+                    unavailable: "unavailable";
+                }>;
+            }, z.core.$strict>], "known">>;
+            labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+            message: z.ZodOptional<z.ZodString>;
+            messageTruncated: z.ZodOptional<z.ZodBoolean>;
+            operation: z.ZodEnum<{
+                "gmail.draft.get": "gmail.draft.get";
+                "gmail.labels.list": "gmail.labels.list";
+                "gmail.message.get": "gmail.message.get";
+                "gmail.search": "gmail.search";
+                "gmail.thread.get": "gmail.thread.get";
+            }>;
+            question: z.ZodOptional<z.ZodString>;
+            questionTruncated: z.ZodOptional<z.ZodBoolean>;
+            request: z.ZodLiteral<"read">;
+            sessionGrant: z.ZodBoolean;
+            tool: z.ZodEnum<{
+                get_draft: "get_draft";
+                get_message: "get_message";
+                get_thread: "get_thread";
+                list_labels: "list_labels";
+                search_threads: "search_threads";
+            }>;
+        }, z.core.$strict>;
+        at: z.ZodNumber;
+        choice: z.ZodLiteral<"ALLOW_ONCE">;
+        id: z.ZodString;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        sessionId: z.ZodString;
+        sourceToolUseId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+        turnId: z.ZodString;
+        withheld: z.ZodOptional<z.ZodObject<{
+            reason: z.ZodString;
+        }, z.core.$strict>>;
+    }, z.core.$strict>;
+  GOOGLE_READ_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodString;
+    }, z.core.$strict>;
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_ITEM_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        known: z.ZodLiteral<true>;
+        sender: z.ZodNullable<z.ZodString>;
+        senderTruncated: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodNullable<z.ZodString>;
+        subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+    }, z.core.$strict>, z.ZodObject<{
+        known: z.ZodLiteral<false>;
+        reason: z.ZodEnum<{
+            not_returned: "not_returned";
+            unavailable: "unavailable";
+        }>;
+    }, z.core.$strict>], "known">;
+  GOOGLE_READ_APPROVAL_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_LIMITS: Readonly<{
+        choiceChars: 128;
+        choices: 16;
+        formatChars: 64;
+        idChars: 256;
+        labelChars: 256;
+        messageChars: 4096;
+        queryChars: 2048;
+        questionChars: 512;
+        senderChars: 256;
+        subjectChars: 512;
+    }>;
+  GOOGLE_READ_APPROVAL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_SCHEMA: z.ZodObject<{
+        arguments: z.ZodObject<{
+            draftId: z.ZodOptional<z.ZodString>;
+            messageFormat: z.ZodOptional<z.ZodString>;
+            messageId: z.ZodOptional<z.ZodString>;
+            pageSize: z.ZodOptional<z.ZodNumber>;
+            query: z.ZodOptional<z.ZodString>;
+            threadId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+        argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+        choices: z.ZodArray<z.ZodString>;
+        item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>, z.ZodObject<{
+            known: z.ZodLiteral<false>;
+            reason: z.ZodEnum<{
+                not_returned: "not_returned";
+                unavailable: "unavailable";
+            }>;
+        }, z.core.$strict>], "known">>;
+        labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+        message: z.ZodOptional<z.ZodString>;
+        messageTruncated: z.ZodOptional<z.ZodBoolean>;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        question: z.ZodOptional<z.ZodString>;
+        questionTruncated: z.ZodOptional<z.ZodBoolean>;
+        request: z.ZodLiteral<"read">;
+        sessionGrant: z.ZodBoolean;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+    }, z.core.$strict>;
+  GOOGLE_READ_ITEM_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ITEM_OPERATIONS: readonly ["gmail.thread.get", "gmail.message.get"];
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ITEM_UNKNOWN_REASONS: readonly ["not_returned", "unavailable"];
+  GOOGLE_READ_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"];
+  GOOGLE_RESULT_SCHEMAS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_RESULT_SCHEMAS: {
+        readonly brain_google_gmail_draft: z.ZodUnion<readonly [z.ZodObject<{
+            admission: z.ZodEnum<{
+                card: "card";
+                policy: "policy";
+                remembered_approval: "remembered_approval";
+                session_allowance: "session_allowance";
+            }>;
+            effect: z.ZodEnum<{
+                irreversible: "irreversible";
+                reversible: "reversible";
+            }>;
+            ok: z.ZodLiteral<true>;
+            operation: z.ZodLiteral<"gmail.draft.save">;
+            result: z.ZodObject<{
+                draft_id: z.ZodString;
+                fingerprint: z.ZodString;
+                undo_unavailable: z.ZodOptional<z.ZodObject<{
+                    fields: z.ZodArray<z.ZodEnum<{
+                        bcc: "bcc";
+                        body: "body";
+                        cc: "cc";
+                        subject: "subject";
+                        to: "to";
+                    }>>;
+                    reason: z.ZodEnum<{
+                        snapshot_not_restorable: "snapshot_not_restorable";
+                        undo_would_clear: "undo_would_clear";
+                    }>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>;
+            standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+            tool: z.ZodLiteral<"brain_google_gmail_draft">;
+        }, z.core.$strict>, z.ZodObject<{
+            draft_id: z.ZodString;
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodLiteral<"brain_google_gmail_draft">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+        readonly brain_google_gmail_modify: z.ZodUnion<readonly [z.ZodObject<{
+            admission: z.ZodEnum<{
+                card: "card";
+                policy: "policy";
+                remembered_approval: "remembered_approval";
+                session_allowance: "session_allowance";
+            }>;
+            effect: z.ZodEnum<{
+                irreversible: "irreversible";
+                reversible: "reversible";
+            }>;
+            ok: z.ZodLiteral<true>;
+            operation: z.ZodLiteral<"gmail.modify">;
+            result: z.ZodObject<{
+                add_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>>;
+                message_ids: z.ZodArray<z.ZodString>;
+                remove_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                    BLUE_INFO: "BLUE_INFO";
+                    BLUE_STAR: "BLUE_STAR";
+                    CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                    CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                    CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                    CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                    CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                    CHAT: "CHAT";
+                    DRAFT: "DRAFT";
+                    GREEN_CHECK: "GREEN_CHECK";
+                    GREEN_CIRCLE: "GREEN_CIRCLE";
+                    GREEN_STAR: "GREEN_STAR";
+                    IMPORTANT: "IMPORTANT";
+                    INBOX: "INBOX";
+                    ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                    ORANGE_STAR: "ORANGE_STAR";
+                    PURPLE_QUESTION: "PURPLE_QUESTION";
+                    PURPLE_STAR: "PURPLE_STAR";
+                    RED_BANG: "RED_BANG";
+                    RED_CIRCLE: "RED_CIRCLE";
+                    RED_STAR: "RED_STAR";
+                    SENT: "SENT";
+                    SPAM: "SPAM";
+                    STARRED: "STARRED";
+                    TRASH: "TRASH";
+                    UNREAD: "UNREAD";
+                    YELLOW_BANG: "YELLOW_BANG";
+                    YELLOW_STAR: "YELLOW_STAR";
+                }>]>>;
+            }, z.core.$strict>;
+            standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+            tool: z.ZodLiteral<"brain_google_gmail_modify">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            partial: z.ZodObject<{
+                changed_message_ids: z.ZodArray<z.ZodString>;
+                unchanged_message_ids: z.ZodArray<z.ZodString>;
+                unknown_message_ids: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>;
+            tool: z.ZodLiteral<"brain_google_gmail_modify">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+        readonly brain_google_gmail_read: z.ZodUnion<readonly [z.ZodObject<{
+            ok: z.ZodLiteral<true>;
+            result: z.ZodUnion<readonly [z.ZodObject<{
+                kind: z.ZodLiteral<"thread">;
+                message_count: z.ZodNumber;
+                messages: z.ZodArray<z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                }, z.core.$strict>>;
+                thread_id: z.ZodString;
+                view: z.ZodLiteral<"structured">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"thread">;
+                message_count: z.ZodNumber;
+                messages: z.ZodArray<z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                    untrusted: z.ZodObject<{
+                        attachments: z.ZodArray<z.ZodObject<{
+                            filename: z.ZodNullable<z.ZodString>;
+                            mime_type: z.ZodNullable<z.ZodString>;
+                            size: z.ZodNullable<z.ZodNumber>;
+                        }, z.core.$strict>>;
+                        bcc: z.ZodNullable<z.ZodString>;
+                        body_length: z.ZodNullable<z.ZodNumber>;
+                        body_text: z.ZodNullable<z.ZodString>;
+                        body_truncated: z.ZodBoolean;
+                        cc: z.ZodNullable<z.ZodString>;
+                        date: z.ZodNullable<z.ZodString>;
+                        from: z.ZodNullable<z.ZodString>;
+                        reply_to: z.ZodNullable<z.ZodString>;
+                        snippet: z.ZodNullable<z.ZodString>;
+                        subject: z.ZodNullable<z.ZodString>;
+                        to: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>;
+                }, z.core.$strict>>;
+                thread_id: z.ZodString;
+                view: z.ZodLiteral<"content">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"message">;
+                message: z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                }, z.core.$strict>;
+                view: z.ZodLiteral<"structured">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"message">;
+                message: z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                    untrusted: z.ZodObject<{
+                        attachments: z.ZodArray<z.ZodObject<{
+                            filename: z.ZodNullable<z.ZodString>;
+                            mime_type: z.ZodNullable<z.ZodString>;
+                            size: z.ZodNullable<z.ZodNumber>;
+                        }, z.core.$strict>>;
+                        bcc: z.ZodNullable<z.ZodString>;
+                        body_length: z.ZodNullable<z.ZodNumber>;
+                        body_text: z.ZodNullable<z.ZodString>;
+                        body_truncated: z.ZodBoolean;
+                        cc: z.ZodNullable<z.ZodString>;
+                        date: z.ZodNullable<z.ZodString>;
+                        from: z.ZodNullable<z.ZodString>;
+                        reply_to: z.ZodNullable<z.ZodString>;
+                        snippet: z.ZodNullable<z.ZodString>;
+                        subject: z.ZodNullable<z.ZodString>;
+                        to: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>;
+                }, z.core.$strict>;
+                view: z.ZodLiteral<"content">;
+            }, z.core.$strict>, z.ZodObject<{
+                draft_id: z.ZodString;
+                kind: z.ZodLiteral<"draft">;
+                message: z.ZodNullable<z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                }, z.core.$strict>>;
+                view: z.ZodLiteral<"structured">;
+            }, z.core.$strict>, z.ZodObject<{
+                draft_id: z.ZodString;
+                kind: z.ZodLiteral<"draft">;
+                message: z.ZodNullable<z.ZodObject<{
+                    attachment_count: z.ZodNullable<z.ZodNumber>;
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    message_id: z.ZodString;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodNullable<z.ZodString>;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                    untrusted: z.ZodObject<{
+                        attachments: z.ZodArray<z.ZodObject<{
+                            filename: z.ZodNullable<z.ZodString>;
+                            mime_type: z.ZodNullable<z.ZodString>;
+                            size: z.ZodNullable<z.ZodNumber>;
+                        }, z.core.$strict>>;
+                        bcc: z.ZodNullable<z.ZodString>;
+                        body_length: z.ZodNullable<z.ZodNumber>;
+                        body_text: z.ZodNullable<z.ZodString>;
+                        body_truncated: z.ZodBoolean;
+                        cc: z.ZodNullable<z.ZodString>;
+                        date: z.ZodNullable<z.ZodString>;
+                        from: z.ZodNullable<z.ZodString>;
+                        reply_to: z.ZodNullable<z.ZodString>;
+                        snippet: z.ZodNullable<z.ZodString>;
+                        subject: z.ZodNullable<z.ZodString>;
+                        to: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>;
+                }, z.core.$strict>>;
+                view: z.ZodLiteral<"content">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"labels">;
+                labels: z.ZodArray<z.ZodObject<{
+                    id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                        BLUE_INFO: "BLUE_INFO";
+                        BLUE_STAR: "BLUE_STAR";
+                        CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                        CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                        CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                        CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                        CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                        CHAT: "CHAT";
+                        DRAFT: "DRAFT";
+                        GREEN_CHECK: "GREEN_CHECK";
+                        GREEN_CIRCLE: "GREEN_CIRCLE";
+                        GREEN_STAR: "GREEN_STAR";
+                        IMPORTANT: "IMPORTANT";
+                        INBOX: "INBOX";
+                        ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                        ORANGE_STAR: "ORANGE_STAR";
+                        PURPLE_QUESTION: "PURPLE_QUESTION";
+                        PURPLE_STAR: "PURPLE_STAR";
+                        RED_BANG: "RED_BANG";
+                        RED_CIRCLE: "RED_CIRCLE";
+                        RED_STAR: "RED_STAR";
+                        SENT: "SENT";
+                        SPAM: "SPAM";
+                        STARRED: "STARRED";
+                        TRASH: "TRASH";
+                        UNREAD: "UNREAD";
+                        YELLOW_BANG: "YELLOW_BANG";
+                        YELLOW_STAR: "YELLOW_STAR";
+                    }>]>;
+                    messages_total: z.ZodNullable<z.ZodNumber>;
+                    messages_unread: z.ZodNullable<z.ZodNumber>;
+                    name: z.ZodNullable<z.ZodString>;
+                    threads_total: z.ZodNullable<z.ZodNumber>;
+                    threads_unread: z.ZodNullable<z.ZodNumber>;
+                    type: z.ZodEnum<{
+                        system: "system";
+                        user: "user";
+                    }>;
+                }, z.core.$strict>>;
+                view: z.ZodLiteral<"structured">;
+            }, z.core.$strict>]>;
+            tool: z.ZodLiteral<"brain_google_gmail_read">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+        readonly brain_google_gmail_search: z.ZodUnion<readonly [z.ZodObject<{
+            ok: z.ZodLiteral<true>;
+            result: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                kind: z.ZodLiteral<"search">;
+                next_cursor: z.ZodNullable<z.ZodString>;
+                result_size_estimate: z.ZodNullable<z.ZodNumber>;
+                threads: z.ZodArray<z.ZodObject<{
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    message_count: z.ZodNullable<z.ZodNumber>;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodString;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                }, z.core.$strict>>;
+                view: z.ZodLiteral<"structured">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"search">;
+                next_cursor: z.ZodNullable<z.ZodString>;
+                result_size_estimate: z.ZodNullable<z.ZodNumber>;
+                threads: z.ZodArray<z.ZodObject<{
+                    has_attachment: z.ZodNullable<z.ZodBoolean>;
+                    labels: z.ZodArray<z.ZodObject<{
+                        id: z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                            BLUE_INFO: "BLUE_INFO";
+                            BLUE_STAR: "BLUE_STAR";
+                            CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                            CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                            CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                            CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                            CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                            CHAT: "CHAT";
+                            DRAFT: "DRAFT";
+                            GREEN_CHECK: "GREEN_CHECK";
+                            GREEN_CIRCLE: "GREEN_CIRCLE";
+                            GREEN_STAR: "GREEN_STAR";
+                            IMPORTANT: "IMPORTANT";
+                            INBOX: "INBOX";
+                            ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                            ORANGE_STAR: "ORANGE_STAR";
+                            PURPLE_QUESTION: "PURPLE_QUESTION";
+                            PURPLE_STAR: "PURPLE_STAR";
+                            RED_BANG: "RED_BANG";
+                            RED_CIRCLE: "RED_CIRCLE";
+                            RED_STAR: "RED_STAR";
+                            SENT: "SENT";
+                            SPAM: "SPAM";
+                            STARRED: "STARRED";
+                            TRASH: "TRASH";
+                            UNREAD: "UNREAD";
+                            YELLOW_BANG: "YELLOW_BANG";
+                            YELLOW_STAR: "YELLOW_STAR";
+                        }>]>;
+                        name: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    latest_internal_date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                    message_count: z.ZodNullable<z.ZodNumber>;
+                    size_bucket: z.ZodNullable<z.ZodEnum<{
+                        "1mb_or_more": "1mb_or_more";
+                        under_100kb: "under_100kb";
+                        under_10kb: "under_10kb";
+                        under_1mb: "under_1mb";
+                    }>>;
+                    starred: z.ZodNullable<z.ZodBoolean>;
+                    thread_id: z.ZodString;
+                    unread: z.ZodNullable<z.ZodBoolean>;
+                    untrusted: z.ZodObject<{
+                        cc: z.ZodNullable<z.ZodString>;
+                        from: z.ZodNullable<z.ZodString>;
+                        snippet: z.ZodNullable<z.ZodString>;
+                        subject: z.ZodNullable<z.ZodString>;
+                        to: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>;
+                }, z.core.$strict>>;
+                view: z.ZodLiteral<"content">;
+            }, z.core.$strict>], "view">;
+            tool: z.ZodLiteral<"brain_google_gmail_search">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+        readonly brain_google_gmail_send: z.ZodUnion<readonly [z.ZodObject<{
+            admission: z.ZodEnum<{
+                card: "card";
+                policy: "policy";
+                remembered_approval: "remembered_approval";
+                session_allowance: "session_allowance";
+            }>;
+            effect: z.ZodLiteral<"irreversible">;
+            ok: z.ZodLiteral<true>;
+            operation: z.ZodLiteral<"gmail.draft.send">;
+            result: z.ZodObject<{
+                draft_id: z.ZodString;
+                message_id: z.ZodString;
+                thread_id: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+            tool: z.ZodLiteral<"brain_google_gmail_send">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+        readonly brain_google_gmail_trash: z.ZodUnion<readonly [z.ZodObject<{
+            admission: z.ZodEnum<{
+                card: "card";
+                policy: "policy";
+                remembered_approval: "remembered_approval";
+                session_allowance: "session_allowance";
+            }>;
+            effect: z.ZodLiteral<"irreversible">;
+            ok: z.ZodLiteral<true>;
+            operation: z.ZodLiteral<"gmail.trash">;
+            result: z.ZodObject<{
+                message_ids: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>;
+            standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+            tool: z.ZodLiteral<"brain_google_gmail_trash">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            partial: z.ZodObject<{
+                changed_message_ids: z.ZodArray<z.ZodString>;
+                unchanged_message_ids: z.ZodArray<z.ZodString>;
+                unknown_message_ids: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>;
+            tool: z.ZodLiteral<"brain_google_gmail_trash">;
+        }, z.core.$strict>, z.ZodObject<{
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
+            tool: z.ZodEnum<{
+                brain_google_gmail_draft: "brain_google_gmail_draft";
+                brain_google_gmail_modify: "brain_google_gmail_modify";
+                brain_google_gmail_read: "brain_google_gmail_read";
+                brain_google_gmail_search: "brain_google_gmail_search";
+                brain_google_gmail_send: "brain_google_gmail_send";
+                brain_google_gmail_trash: "brain_google_gmail_trash";
+            }>;
+        }, z.core.$strict>]>;
+    };
+  GOOGLE_TOOL_CONTRACTS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TOOL_CONTRACTS: readonly [ToolContract<"brain_google_gmail_search", z.ZodObject<{
+        cursor: z.ZodOptional<z.ZodString>;
+        limit: z.ZodOptional<z.ZodNumber>;
+        query: z.ZodString;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>>, ToolContract<"brain_google_gmail_read", z.ZodObject<{
+        id: z.ZodOptional<z.ZodString>;
+        target: z.ZodEnum<{
+            draft: "draft";
+            labels: "labels";
+            message: "message";
+            thread: "thread";
+        }>;
+        view: z.ZodDefault<z.ZodEnum<{
+            content: "content";
+            structured: "structured";
+        }>>;
+    }, z.core.$strict>>, ToolContract<"brain_google_gmail_modify", z.ZodObject<{
+        add_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        remove_label_ids: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>, ToolContract<"brain_google_gmail_trash", z.ZodObject<{
+        message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>, ToolContract<"brain_google_gmail_draft", z.ZodObject<{
+        action: z.ZodEnum<{
+            create: "create";
+            reply: "reply";
+            update: "update";
+        }>;
+        bcc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        body: z.ZodOptional<z.ZodString>;
+        cc: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        draft_id: z.ZodOptional<z.ZodString>;
+        message_id: z.ZodOptional<z.ZodString>;
+        quote_message_id: z.ZodOptional<z.ZodString>;
+        reply_all: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodOptional<z.ZodString>;
+        to: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strict>>, ToolContract<"brain_google_gmail_send", z.ZodObject<{
+        draft_id: z.ZodString;
+    }, z.core.$strict>>];
+  GOOGLE_TOOL_NAMES (packages/common/src/google/catalog.ts)
+    const GOOGLE_TOOL_NAMES: readonly GoogleToolName[];
+  GOOGLE_TRAINING_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodLiteral<"PROCEED">;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_BILLING (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_BILLING: readonly ["subscription", "api", "unknown"];
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_CONFIRMATION_SCHEMA: z.ZodObject<{
+        account: z.ZodString;
+        confirmedAt: z.ZodNumber;
+        id: z.ZodString;
+        recipient: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"voice">;
+            provider: z.ZodEnum<{
+                "gemini-live": "gemini-live";
+                "gpt-live": "gpt-live";
+            }>;
+        }, z.core.$strict>], "kind">;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_LIMITS: Readonly<{
+        accountChars: 320;
+        backendChars: 64;
+        idChars: 200;
+        originChars: 2048;
+        vendorChars: 64;
+    }>;
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA: z.ZodObject<{
+        backend: z.ZodString;
+        billing: z.ZodEnum<{
+            api: "api";
+            subscription: "subscription";
+            unknown: "unknown";
+        }>;
+        kind: z.ZodLiteral<"model">;
+        origin: z.ZodString;
+        vendor: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_PROCEED (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_PROCEED: "PROCEED";
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_RECIPIENT_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        backend: z.ZodString;
+        billing: z.ZodEnum<{
+            api: "api";
+            subscription: "subscription";
+            unknown: "unknown";
+        }>;
+        kind: z.ZodLiteral<"model">;
+        origin: z.ZodString;
+        vendor: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"voice">;
+        provider: z.ZodEnum<{
+            "gemini-live": "gemini-live";
+            "gpt-live": "gpt-live";
+        }>;
+    }, z.core.$strict>], "kind">;
+  GOOGLE_TRAINING_REFUSAL_REASONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_REFUSAL_REASONS: readonly ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"];
+  GOOGLE_TRAINING_VOICE_PROVIDERS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_VOICE_PROVIDERS: readonly ["gpt-live", "gemini-live"];
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA: z.ZodObject<{
+        kind: z.ZodLiteral<"voice">;
+        provider: z.ZodEnum<{
+            "gemini-live": "gemini-live";
+            "gpt-live": "gpt-live";
+        }>;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_WARNING_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_WARNING_SCHEMA: z.ZodObject<{
+        account: z.ZodString;
+        recipient: z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        request: z.ZodLiteral<"training">;
+    }, z.core.$strict>;
+  GOOGLE_VIEWS (packages/common/src/google/catalog.ts)
+    const GOOGLE_VIEWS: readonly ["structured", "content"];
+  GOOGLE_WRITE_SUCCESS_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_WRITE_SUCCESS_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
+        admission: z.ZodEnum<{
+            card: "card";
+            policy: "policy";
+            remembered_approval: "remembered_approval";
+            session_allowance: "session_allowance";
+        }>;
+        effect: z.ZodEnum<{
+            irreversible: "irreversible";
+            reversible: "reversible";
+        }>;
+        ok: z.ZodLiteral<true>;
+        operation: z.ZodLiteral<"gmail.modify">;
+        result: z.ZodObject<{
+            add_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>>;
+            message_ids: z.ZodArray<z.ZodString>;
+            remove_label_ids: z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
+                BLUE_INFO: "BLUE_INFO";
+                BLUE_STAR: "BLUE_STAR";
+                CATEGORY_FORUMS: "CATEGORY_FORUMS";
+                CATEGORY_PERSONAL: "CATEGORY_PERSONAL";
+                CATEGORY_PROMOTIONS: "CATEGORY_PROMOTIONS";
+                CATEGORY_SOCIAL: "CATEGORY_SOCIAL";
+                CATEGORY_UPDATES: "CATEGORY_UPDATES";
+                CHAT: "CHAT";
+                DRAFT: "DRAFT";
+                GREEN_CHECK: "GREEN_CHECK";
+                GREEN_CIRCLE: "GREEN_CIRCLE";
+                GREEN_STAR: "GREEN_STAR";
+                IMPORTANT: "IMPORTANT";
+                INBOX: "INBOX";
+                ORANGE_GUILLEMET: "ORANGE_GUILLEMET";
+                ORANGE_STAR: "ORANGE_STAR";
+                PURPLE_QUESTION: "PURPLE_QUESTION";
+                PURPLE_STAR: "PURPLE_STAR";
+                RED_BANG: "RED_BANG";
+                RED_CIRCLE: "RED_CIRCLE";
+                RED_STAR: "RED_STAR";
+                SENT: "SENT";
+                SPAM: "SPAM";
+                STARRED: "STARRED";
+                TRASH: "TRASH";
+                UNREAD: "UNREAD";
+                YELLOW_BANG: "YELLOW_BANG";
+                YELLOW_STAR: "YELLOW_STAR";
+            }>]>>;
+        }, z.core.$strict>;
+        standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+        tool: z.ZodLiteral<"brain_google_gmail_modify">;
+    }, z.core.$strict>, z.ZodObject<{
+        admission: z.ZodEnum<{
+            card: "card";
+            policy: "policy";
+            remembered_approval: "remembered_approval";
+            session_allowance: "session_allowance";
+        }>;
+        effect: z.ZodLiteral<"irreversible">;
+        ok: z.ZodLiteral<true>;
+        operation: z.ZodLiteral<"gmail.trash">;
+        result: z.ZodObject<{
+            message_ids: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>;
+        standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+        tool: z.ZodLiteral<"brain_google_gmail_trash">;
+    }, z.core.$strict>, z.ZodObject<{
+        admission: z.ZodEnum<{
+            card: "card";
+            policy: "policy";
+            remembered_approval: "remembered_approval";
+            session_allowance: "session_allowance";
+        }>;
+        effect: z.ZodEnum<{
+            irreversible: "irreversible";
+            reversible: "reversible";
+        }>;
+        ok: z.ZodLiteral<true>;
+        operation: z.ZodLiteral<"gmail.draft.save">;
+        result: z.ZodObject<{
+            draft_id: z.ZodString;
+            fingerprint: z.ZodString;
+            undo_unavailable: z.ZodOptional<z.ZodObject<{
+                fields: z.ZodArray<z.ZodEnum<{
+                    bcc: "bcc";
+                    body: "body";
+                    cc: "cc";
+                    subject: "subject";
+                    to: "to";
+                }>>;
+                reason: z.ZodEnum<{
+                    snapshot_not_restorable: "snapshot_not_restorable";
+                    undo_would_clear: "undo_would_clear";
+                }>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>;
+        standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+        tool: z.ZodLiteral<"brain_google_gmail_draft">;
+    }, z.core.$strict>, z.ZodObject<{
+        admission: z.ZodEnum<{
+            card: "card";
+            policy: "policy";
+            remembered_approval: "remembered_approval";
+            session_allowance: "session_allowance";
+        }>;
+        effect: z.ZodLiteral<"irreversible">;
+        ok: z.ZodLiteral<true>;
+        operation: z.ZodLiteral<"gmail.draft.send">;
+        result: z.ZodObject<{
+            draft_id: z.ZodString;
+            message_id: z.ZodString;
+            thread_id: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+        tool: z.ZodLiteral<"brain_google_gmail_send">;
+    }, z.core.$strict>]>;
   GeoConfig (packages/geo/src/config.ts) recorded in api-report/geo.txt
   GeoConfigInput (packages/geo/src/config.ts) recorded in api-report/geo.txt
   GeoCoords (packages/ui-sdk/src/protocol.ts)
@@ -10319,6 +13520,151 @@ signatures (every public export and the types it is made of)
     export type GithubUser = z.infer<typeof GITHUB_USER_SCHEMA>;
   GithubWriteToolName (packages/ui-sdk/src/tool-contracts/github.ts)
     export type GithubWriteToolName = typeof GITHUB_TOOL_NAMES.create | typeof GITHUB_TOOL_NAMES.comment;
+  GmailContentMessagePayload (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailContentMessagePayload = z.infer<typeof GMAIL_CONTENT_MESSAGE_SCHEMA>;
+  GmailDraftInput (packages/common/src/google/catalog.ts)
+    export type GmailDraftInput = z.infer<typeof GMAIL_DRAFT_INPUT>;
+  GmailLabel (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailLabel = z.infer<typeof GMAIL_LABEL_SCHEMA>;
+  GmailMessageBody (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailMessageBody = z.infer<typeof GMAIL_MESSAGE_BODY_SCHEMA>;
+  GmailModifyInput (packages/common/src/google/catalog.ts)
+    export type GmailModifyInput = z.infer<typeof GMAIL_MODIFY_INPUT>;
+  GmailModifyPartial (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailModifyPartial = z.infer<typeof GMAIL_MODIFY_PARTIAL_SCHEMA>;
+  GmailReadInput (packages/common/src/google/catalog.ts)
+    export type GmailReadInput = z.infer<typeof GMAIL_READ_INPUT>;
+  GmailReadPayload (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
+  GmailReadTarget (packages/common/src/google/catalog.ts)
+    export type GmailReadTarget = (typeof GMAIL_READ_TARGETS)[number];
+  GmailReadToolName (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailReadToolName = typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read;
+  GmailSearchInput (packages/common/src/google/catalog.ts)
+    export type GmailSearchInput = z.infer<typeof GMAIL_SEARCH_INPUT>;
+  GmailSearchPayload (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailSearchPayload = z.infer<typeof GMAIL_SEARCH_PAYLOAD_SCHEMA>;
+  GmailSendInput (packages/common/src/google/catalog.ts)
+    export type GmailSendInput = z.infer<typeof GMAIL_SEND_INPUT>;
+  GmailStructuredMessagePayload (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailStructuredMessagePayload = z.infer<typeof GMAIL_STRUCTURED_MESSAGE_SCHEMA>;
+  GmailToolName (packages/common/src/google/catalog.ts)
+    export type GmailToolName = (typeof GMAIL_TOOL_NAMES)[keyof typeof GMAIL_TOOL_NAMES];
+  GmailTrashInput (packages/common/src/google/catalog.ts)
+    export type GmailTrashInput = z.infer<typeof GMAIL_TRASH_INPUT>;
+  GmailUndoUnavailable (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;
+  GmailWriteToolName (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
+  GoogleApprovalMessage (packages/ui-sdk/src/tool-contracts/google.ts)
+    export interface GoogleApprovalMessage {
+        digest: string;
+        bytes: number;
+        from: GoogleMailbox | null;
+        to: GoogleMailbox[];
+        cc: GoogleMailbox[];
+        bcc: GoogleMailbox[];
+        reply_to: GoogleMailbox[];
+        subject: string | null;
+        in_reply_to: string[];
+        references: string[];
+        body_text: string | null;
+    }
+  GoogleErrorCode (packages/common/src/google/catalog.ts)
+    export type GoogleErrorCode = (typeof GOOGLE_ERROR_CODES)[number];
+  GoogleMailApproval (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleMailApproval = z.infer<typeof GOOGLE_MAIL_APPROVAL_SCHEMA>;
+  GoogleMailbox (packages/common/src/google/address.ts)
+    export interface GoogleMailbox {
+        address: string;
+        local: string;
+        domain: string;
+        display_name: string | null;
+    }
+  GoogleNoteBody (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
+  GooglePermissionInput (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
+  GooglePermissionRequest (packages/ui-sdk/src/server/backend.ts)
+    export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
+        kind: "google";
+        input: import("../tool-contracts/google.js").GooglePermissionInput | import("../tool-contracts/google.js").GoogleMailApproval;
+    };
+  GoogleReadAnswered (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
+  GoogleReadApproval (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
+  GoogleReadApprovalItem (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadApprovalItem = z.infer<typeof GOOGLE_READ_APPROVAL_ITEM_SCHEMA>;
+  GoogleToolCall (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleToolCall = {
+        tool: typeof GMAIL_TOOL_NAMES.search;
+        input: GmailSearchInput;
+    } | {
+        tool: typeof GMAIL_TOOL_NAMES.read;
+        input: GmailReadInput;
+    } | {
+        tool: typeof GMAIL_TOOL_NAMES.modify;
+        input: GmailModifyInput;
+    } | {
+        tool: typeof GMAIL_TOOL_NAMES.trash;
+        input: GmailTrashInput;
+    } | {
+        tool: typeof GMAIL_TOOL_NAMES.draft;
+        input: GmailDraftInput;
+    } | {
+        tool: typeof GMAIL_TOOL_NAMES.send;
+        input: GmailSendInput;
+    };
+  GoogleToolError (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleToolError = z.infer<typeof GOOGLE_ERROR_SCHEMA>;
+  GoogleToolName (packages/common/src/google/catalog.ts)
+    export type GoogleToolName = GmailToolName;
+  GoogleToolResult (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleToolResult = {
+        ok: true;
+        tool: typeof GMAIL_TOOL_NAMES.search;
+        result: GmailSearchPayload;
+    } | {
+        ok: true;
+        tool: typeof GMAIL_TOOL_NAMES.read;
+        result: GmailReadPayload;
+    } | GoogleWriteSuccess | {
+        ok: false;
+        tool: typeof GMAIL_TOOL_NAMES.modify | typeof GMAIL_TOOL_NAMES.trash;
+        error: GoogleToolError;
+        partial: GmailModifyPartial;
+    } | {
+        ok: false;
+        tool: typeof GMAIL_TOOL_NAMES.draft;
+        error: GoogleToolError;
+        draft_id: string;
+    } | {
+        ok: false;
+        tool: GmailToolName;
+        error: GoogleToolError;
+    };
+  GoogleToolsBrief (packages/ui-sdk/src/server/system-prompt.ts)
+    export interface GoogleToolsBrief {
+        search: string;
+        read: string;
+        modify: string;
+        trash: string;
+        draft: string;
+        send: string;
+    }
+  GoogleTrainingConfirmation (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMATION_SCHEMA>;
+  GoogleTrainingModelRecipient (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingModelRecipient = z.infer<typeof GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA>;
+  GoogleTrainingRecipient (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
+  GoogleTrainingWarning (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEMA>;
+  GoogleView (packages/common/src/google/catalog.ts)
+    export type GoogleView = (typeof GOOGLE_VIEWS)[number];
+  GoogleWriteSuccess (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleWriteSuccess = z.infer<typeof GOOGLE_WRITE_SUCCESS_SCHEMA>;
   GovernedStatus (packages/ui-sdk/src/protocol.ts)
     export type GovernedStatus = {
         hostExecution: "worker" | "host";
@@ -11013,6 +14359,21 @@ signatures (every public export and the types it is made of)
         readonly stderr?: boolean;
         readonly truncated?: boolean;
     }
+  JournalGoogleAction (packages/ui-sdk/src/turn-journal.ts)
+    export interface JournalGoogleAction {
+        id: number;
+        at: number;
+        callId: string;
+        tool: string;
+        operation: string;
+        effect: "reversible";
+        target: string | null;
+        tainted: boolean;
+        decision: "allowed" | "approved" | "declined" | "refused";
+        admission: "policy" | "remembered_approval" | "session_allowance" | null;
+        revertible: false;
+        undoAvailable: false;
+    }
   JournalObservationReference (packages/ui-sdk/src/turn-journal.ts)
     export interface JournalObservationReference {
         turnId: string;
@@ -11021,10 +14382,15 @@ signatures (every public export and the types it is made of)
     }
   JournalOutwardAction (packages/ui-sdk/src/turn-journal.ts)
     export interface JournalOutwardAction {
+        google?: {
+            callId: string;
+            operation: string;
+            effect: "irreversible";
+        };
         id: number;
         at: number;
         tool: string;
-        action: "git_push" | "gh_write" | "mcp_tool" | "http_write" | "outward_host_connect" | "compute_run";
+        action: "git_push" | "gh_write" | "mcp_tool" | "http_write" | "outward_host_connect" | "compute_run" | "google_write";
         target: string | null;
         decision: "policy_allowed" | "approved" | "declined" | "refused";
         historyRewrite: boolean;
@@ -11686,11 +15052,13 @@ signatures (every public export and the types it is made of)
         behavior: "allow";
         updatedInput?: Record<string, unknown>;
         always?: boolean;
+        forSession?: boolean;
         networkScope?: import("../protocol.js").NetworkApprovalScope;
         grantedByGrant?: boolean;
     } | {
         behavior: "deny";
         message: string;
+        userDenied?: boolean;
     };
   PermissionProbe (packages/ui-sdk/src/testing/index.ts)
     export interface PermissionProbe {
@@ -11704,10 +15072,11 @@ signatures (every public export and the types it is made of)
   PermissionRequest (packages/ui-sdk/src/server/backend.ts)
     export interface PermissionRequest {
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
-        kind?: "tool" | "command" | "policy" | "actor";
+        kind?: "tool" | "command" | "policy" | "actor" | "google";
         outsideEnforcedAllowlist?: boolean;
         display?: import("../protocol.js").ApprovalDisplay;
         revision?: string;
@@ -14039,6 +17408,11 @@ signatures (every public export and the types it is made of)
     } & {
         onAny?: (frame: ConsumerServerMessage) => void;
     };
+  ServerGoogleReadAnswered (packages/ui-sdk/src/protocol.ts)
+    export interface ServerGoogleReadAnswered extends SessionScoped {
+        type: "google_read_answered";
+        answer: import("./tool-contracts/google.js").GoogleReadAnswered;
+    }
   ServerHandoffDraft (packages/ui-sdk/src/protocol.ts)
     export interface ServerHandoffDraft {
         type: "handoff_draft";
@@ -14115,7 +17489,7 @@ signatures (every public export and the types it is made of)
         instruction?: string;
     }
   ServerMessage (packages/ui-sdk/src/protocol.ts)
-    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings | ServerNetworkGrants;
+    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerGoogleReadAnswered | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings | ServerNetworkGrants;
   ServerMessageBlocks (packages/ui-sdk/src/protocol.ts)
     export interface ServerMessageBlocks extends SessionScoped {
         type: "message_blocks";
@@ -14243,10 +17617,11 @@ signatures (every public export and the types it is made of)
     export interface ServerToolApprovalRequest extends SessionScoped {
         type: "tool_approval_request";
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
-        kind?: "tool" | "command" | "policy" | "actor";
+        kind?: "tool" | "command" | "policy" | "actor" | "google";
         rememberable?: boolean;
         display?: ApprovalDisplay;
         revision?: string;
@@ -15323,6 +18698,7 @@ signatures (every public export and the types it is made of)
         Output?: ComponentType<{
             tool: ToolCallView;
         }>;
+        copyText?(tool: ToolCallView): string;
     }
   ToolRendererRegistry (packages/ui-sdk/src/client/renderers.ts)
     export interface ToolRendererRegistry {
@@ -15528,6 +18904,8 @@ signatures (every public export and the types it is made of)
             path: string;
             reason: string;
         }[];
+        googleActions?: JournalGoogleAction[];
+        googleActionsTruncated?: boolean;
         outwardActions?: JournalOutwardAction[];
         outwardActionsTruncated?: boolean;
     }
@@ -15650,6 +19028,10 @@ signatures (every public export and the types it is made of)
     }
   UnpinnedReason (packages/ui-sdk/src/places.ts)
     export type UnpinnedReason = "no position" | "0, 0 is usually a missing value" | "beyond the map's ±85°";
+  UnreadableGoogleApproval (packages/ui-sdk/src/protocol.ts)
+    export type UnreadableGoogleApproval = Pick<ServerToolApprovalRequest, "type" | "toolUseId" | "toolName" | "input" | "sessionId" | "turnId" | "revision"> & {
+        kind: "google";
+    };
   V1ResolutionEffect (packages/ui-sdk/src/protocol.ts)
     export type V1ResolutionEffect = Exclude<ResolutionEffect, {
         kind: "write_policy" | "open_session";
@@ -16098,6 +19480,7 @@ signatures (every public export and the types it is made of)
         webSearch?: WebSearchBrief;
         webTools?: boolean;
         githubTools?: GithubToolsBrief;
+        googleTools?: GoogleToolsBrief;
     }): string;
   checkEditedApproval (packages/ui-sdk/src/server/permission-gate.ts)
     export function checkEditedApproval(options: EditedApprovalCheckInput): string | null;
@@ -16335,6 +19718,8 @@ signatures (every public export and the types it is made of)
         owner: string;
         repo: string;
     } | null, q: string): string | null;
+  googleTrainingRecipientKey (packages/ui-sdk/src/tool-contracts/google.ts)
+    export function googleTrainingRecipientKey(recipient: GoogleTrainingRecipient): string;
   handleApifyTool (packages/ui-sdk/src/server/bridge-tools/apify.ts)
     export function handleApifyTool(name: ApifyToolName, input: unknown, bridge: Pick<BackendBridge, "apify">): Promise<{
         text: string;
@@ -16357,6 +19742,11 @@ signatures (every public export and the types it is made of)
     export function handleGetCurrentLocation(input: GetCurrentLocationInput, bridge: BackendBridge, options: LocationHandlerOptions): Promise<LocationPayload>;
   handleGithubTool (packages/ui-sdk/src/server/bridge-tools/github.ts)
     export function handleGithubTool(name: GithubToolName, input: unknown, bridge: Pick<BackendBridge, "github">): Promise<{
+        text: string;
+        isError: boolean;
+    }>;
+  handleGoogleTool (packages/ui-sdk/src/server/bridge-tools/google.ts)
+    export function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string): Promise<{
         text: string;
         isError: boolean;
     }>;
@@ -16472,6 +19862,10 @@ signatures (every public export and the types it is made of)
     } | null, q: string): boolean;
   isGithubToolName (packages/ui-sdk/src/tool-contracts/github.ts)
     const isGithubToolName: (name: string) => name is GithubToolName;
+  isGmailReadToolName (packages/ui-sdk/src/tool-contracts/google.ts)
+    const isGmailReadToolName: (name: string) => name is GmailReadToolName;
+  isGoogleToolName (packages/common/src/google/catalog.ts)
+    const isGoogleToolName: (value: unknown) => value is GoogleToolName;
   isOutputSpeed (packages/ui-sdk/src/protocol.ts)
     export function isOutputSpeed(v: unknown): v is OutputSpeed;
   isPricingRoute (packages/ui-sdk/src/protocol.ts)
@@ -17081,6 +20475,7 @@ signatures (every public export and the types it is made of)
                 egress_connection: "egress_connection";
                 fetching_command: "fetching_command";
                 github_result: "github_result";
+                google_result: "google_result";
                 legacy_unknown: "legacy_unknown";
                 mcp_document: "mcp_document";
                 staged_share: "staged_share";
@@ -17247,6 +20642,7 @@ signatures (every public export and the types it is made of)
             egress_connection: "egress_connection";
             fetching_command: "fetching_command";
             github_result: "github_result";
+            google_result: "google_result";
             legacy_unknown: "legacy_unknown";
             mcp_document: "mcp_document";
             staged_share: "staged_share";
@@ -17788,6 +21184,7 @@ signatures (every public export and the types it is made of)
                 egress_connection: "egress_connection";
                 fetching_command: "fetching_command";
                 github_result: "github_result";
+                google_result: "google_result";
                 legacy_unknown: "legacy_unknown";
                 mcp_document: "mcp_document";
                 staged_share: "staged_share";
@@ -17875,6 +21272,8 @@ signatures (every public export and the types it is made of)
     const serverDialogueHistorySchema: z.ZodType<ServerDialogueHistory>;
   serverErrorSchema (packages/ui-sdk/src/schemas.ts)
     const serverErrorSchema: z.ZodType<ServerError>;
+  serverGoogleReadAnsweredSchema (packages/ui-sdk/src/schemas.ts)
+    const serverGoogleReadAnsweredSchema: z.ZodType<ServerGoogleReadAnswered>;
   serverHandoffDraftSchema (packages/ui-sdk/src/schemas.ts)
     const serverHandoffDraftSchema: z.ZodType<ServerHandoffDraft>;
   serverHandoffReceiptSchema (packages/ui-sdk/src/schemas.ts)
@@ -18030,6 +21429,7 @@ signatures (every public export and the types it is made of)
                     egress_connection: "egress_connection";
                     fetching_command: "fetching_command";
                     github_result: "github_result";
+                    google_result: "google_result";
                     legacy_unknown: "legacy_unknown";
                     mcp_document: "mcp_document";
                     staged_share: "staged_share";
@@ -18220,6 +21620,7 @@ signatures (every public export and the types it is made of)
                     egress_connection: "egress_connection";
                     fetching_command: "fetching_command";
                     github_result: "github_result";
+                    google_result: "google_result";
                     legacy_unknown: "legacy_unknown";
                     mcp_document: "mcp_document";
                     staged_share: "staged_share";

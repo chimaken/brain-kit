@@ -425,6 +425,16 @@ export const mountLifetimes: Record<string, { shared: boolean; effects: string }
     effects:
       "Reads the retirement ledger only; an unknown operation writes, admits and cleans nothing.",
   },
+  "GET /api/google/disconnect": {
+    shared: true,
+    effects:
+      "Probes the unconfigured Google home and reads the chat markers; writes and sends nothing.",
+  },
+  "POST /api/google/disconnect": {
+    shared: false,
+    effects:
+      "Disconnect may revoke, remove the Google home's files, purge Google stores and retire chats; fresh host and catalog.",
+  },
   "POST /api/sessions/:sessionId/turns/:turnId/revert": {
     shared: false,
     effects:

@@ -78,6 +78,9 @@ export const BOOLEAN_FLAGS = new Set([
   "notify-success",
   "approve",
   "overview",
+  "write",
+  "remote",
+  "yes",
 ]);
 
 /** Flags that take a value. Used together with BOOLEAN_FLAGS to reject typos. */
@@ -181,6 +184,15 @@ export const VALUE_FLAGS = new Set([
   "max-total-chars",
   "max-item-chars",
   "path-prefix",
+  "view",
+  "auth-url",
+  "credentials",
+  "add",
+  "remove",
+  "cc",
+  "bcc",
+  "subject",
+  "body",
 ]);
 
 const KNOWN_FLAGS = new Set<string>([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);

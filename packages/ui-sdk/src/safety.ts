@@ -80,6 +80,7 @@ const source = z.enum([
   "compute_output",
   "apify_result",
   "github_result",
+  "google_result",
   "egress_connection",
   "legacy_unknown",
 ]);

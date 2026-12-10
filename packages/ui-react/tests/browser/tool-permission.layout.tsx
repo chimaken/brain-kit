@@ -7,7 +7,7 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { SubagentView } from "../../src/components/chat/subagent-view.js";
-import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
+import { activeChat, useChatStore, type ToolCall } from "../../src/stores/chat-store.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 
 let renderer: Root | undefined,
@@ -104,8 +104,8 @@ for (const width of [320, 1280])
           replies.push(message);
           return true;
         };
-        const decide = (id: string, approved: boolean, always?: boolean) =>
-          replyToToolApproval(root!, null, send, id, approved, always);
+        const decide = (drawn: ToolCall, approved: boolean, always?: boolean) =>
+          replyToToolApproval(root!, null, send, drawn, approved, always);
         function View() {
           const calls = useChatStore((s) => activeChat(s).messages.at(-1)?.toolCalls ?? []);
           return (

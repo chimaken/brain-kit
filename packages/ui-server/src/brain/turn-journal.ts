@@ -21,6 +21,7 @@ import type {
   TurnJournalDetails,
   TurnJournalSummary,
   JournalOutwardAction,
+  JournalGoogleAction,
   JournalObservationReference,
 } from "@schlessera/brain-ui-sdk/protocol";
 import {
@@ -3018,6 +3019,29 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         decision: event.payload.decision as JournalOutwardAction["decision"],
         historyRewrite: event.payload.historyRewrite === true,
         revertible: false,
+        ...(event.payload.google
+          ? { google: event.payload.google as JournalOutwardAction["google"] }
+          : {}),
+      }));
+      const google = queryGovernanceEvents(db, {
+        sessionId,
+        turnId,
+        kinds: ["google_reversible_action"],
+        limit: 1001,
+      });
+      const googleActions: JournalGoogleAction[] = google.slice(0, 1000).map((event) => ({
+        id: event.id,
+        at: event.at,
+        callId: String(event.payload.callId),
+        tool: String(event.payload.tool),
+        operation: String(event.payload.operation),
+        effect: "reversible",
+        target: event.payload.target as string | null,
+        tainted: event.payload.tainted === true,
+        decision: event.payload.decision as JournalGoogleAction["decision"],
+        admission: event.payload.admission as JournalGoogleAction["admission"],
+        revertible: false,
+        undoAvailable: false,
       }));
       const codeChanges = (
         codeReceiptTablesExist(db)
@@ -3037,6 +3061,9 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         sessionId,
         summary: summary(turnId),
         changes,
+        ...(googleActions.length
+          ? { googleActions, googleActionsTruncated: google.length > 1000 }
+          : {}),
         ...(codeChanges.length ? { codeChanges } : {}),
         ...(outwardActions.length
           ? { outwardActions, outwardActionsTruncated: outward.length > 1000 }

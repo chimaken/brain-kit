@@ -19,7 +19,7 @@ export function PolicyChangeCard({
   onApproval,
 }: {
   toolCall: ToolCall;
-  onApproval?: (id: string, approved: boolean, always?: boolean) => boolean | void;
+  onApproval?: (drawn: ToolCall, approved: boolean, always?: boolean) => unknown;
 }) {
   const root = useBrainUiRoot(),
     api = useBrainApi();
@@ -177,7 +177,8 @@ export function PolicyChangeCard({
     )
       return;
     sent.current = true;
-    if (onApproval(toolCall.id, approved) === false) {
+    // The answer names the request this card drew: the reply path sends nothing once the host made it another (#5560).
+    if (onApproval(toolCall, approved) === false) {
       sent.current = false;
       return;
     }

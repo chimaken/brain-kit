@@ -244,6 +244,122 @@ describe("validation", () => {
   });
 });
 
+describe("a Google approval this client cannot read (#5478)", () => {
+  const unreadable = {
+    type: "tool_approval_request",
+    toolUseId: "loom",
+    toolName: "brain_google_gmail_modify",
+    kind: "google",
+    input: { operation: "gmail.modify", payload: { message_ids: ["shroud"] } },
+    sessionId: "ithaca",
+    turnId: "voyage",
+    revision: "rev-1",
+    rememberable: true,
+    description: "Weave the shroud",
+  };
+  /** A client whose consumer takes unreadable Google approvals. */
+  function keeping() {
+    const kept: unknown[] = [];
+    const seen: unknown[] = [];
+    const sockets: FakeSocket[] = [];
+    const errors: ProtocolError[] = [];
+    const client = ownedClient({
+      url: "ws://test/ws",
+      handlers: { onAny: (frame) => seen.push(frame) },
+      onProtocolError: (e) => errors.push(e),
+      onUnreadableGoogleApproval: (approval) => kept.push(approval),
+      socketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
+    });
+    client.connect();
+    const socket = sockets[0]!;
+    socket.open();
+    const replies = () =>
+      socket.sent.map((text) => JSON.parse(text)).filter((m) => m.type !== "client_hello");
+    return { client, socket, kept, seen, errors, replies };
+  }
+
+  test("is kept with only its identity and input, never reported as dropped, and its denial echoes its turn", () => {
+    const { client, socket, kept, seen, errors, replies } = keeping();
+    socket.deliver(unreadable);
+    expect(kept, "WS_UNREADABLE_GOOGLE_KEPT").toEqual([
+      {
+        type: "tool_approval_request",
+        kind: "google",
+        toolUseId: "loom",
+        toolName: "brain_google_gmail_modify",
+        input: unreadable.input,
+        sessionId: "ithaca",
+        turnId: "voyage",
+        revision: "rev-1",
+      },
+    ]);
+    expect(seen, "WS_UNREADABLE_GOOGLE_NOT_A_FRAME").toEqual([]);
+    expect(errors, "WS_UNREADABLE_GOOGLE_NOT_DROPPED").toEqual([]);
+    expect(client.hello, "WS_UNREADABLE_GOOGLE_SETTLES_HANDSHAKE").toBe("absent");
+    client.send({
+      type: "tool_denial",
+      toolUseId: "loom",
+      message: "Denied by user",
+      channel: "card",
+    });
+    expect(replies(), "WS_UNREADABLE_GOOGLE_DENIAL_ECHOES_TURN").toEqual([
+      {
+        type: "tool_denial",
+        toolUseId: "loom",
+        message: "Denied by user",
+        channel: "card",
+        turnId: "voyage",
+      },
+    ]);
+  });
+
+  test("is dropped and reported as before when the consumer does not take it", () => {
+    const { socket, errors, replies, client } = setup({ onAny: () => {} });
+    socket.deliver(unreadable);
+    expect(
+      errors.map((e) => e.reason),
+      "WS_UNREADABLE_GOOGLE_DROPPED_UNASKED",
+    ).toEqual(["parse_error"]);
+    // The dropped request is not remembered, so its denial names no turn. Until a valid
+    // frame says otherwise the host is taken to require the echo, and a reply that
+    // names no turn is refused instead of sent (#5436).
+    expect(
+      client.send({ type: "tool_denial", toolUseId: "loom", message: "Denied by user" } as never),
+      "WS_UNREADABLE_GOOGLE_NO_TURN_UNASKED",
+    ).toBe(false);
+    expect(replies(), "WS_UNREADABLE_GOOGLE_UNBOUND_DENIAL_NOT_SENT").toEqual([]);
+  });
+
+  test("leaves every other frame as it was: a readable one dispatches, a malformed one drops and is reported", () => {
+    const { socket, kept, seen, errors } = keeping();
+    socket.deliver({ type: "server_hello", protocolRev: 5, capabilities: {} });
+    socket.deliver({ ...unreadable, kind: "tool", input: "not a record" });
+    socket.deliver({ ...unreadable, input: "not a record" });
+    socket.deliver({ type: "text_delta", text: 7 });
+    socket.deliverRaw("{not json");
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "loom",
+      toolName: "Write",
+      input: {},
+      kind: "tool",
+    });
+    expect(kept, "WS_UNREADABLE_GOOGLE_ONLY_KEEPS_GOOGLE").toEqual([]);
+    expect(
+      errors.map((e) => e.reason),
+      "WS_MALFORMED_STILL_REPORTED",
+    ).toEqual(["parse_error", "parse_error", "parse_error", "parse_error"]);
+    expect(
+      seen.map((frame) => (frame as { type: string }).type),
+      "WS_READABLE_STILL_DISPATCHED",
+    ).toEqual(["server_hello", "tool_approval_request"]);
+  });
+});
+
 describe("server_hello", () => {
   test("is captured, so protocolRev stops being advisory", () => {
     const { client, socket } = setup({});

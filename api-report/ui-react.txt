@@ -519,6 +519,15 @@ signatures (every public export and the types it is made of)
         fields: FrontmatterField[];
         body: string;
     }
+  GoogleReadGrantRow (packages/ui-react/src/stores/chat-state.ts)
+    export interface GoogleReadGrantRow {
+        id: string;
+        operation: GoogleReadAnswered["operation"];
+        grantedAt: number;
+        expiresAt: number;
+        answeredCount: number;
+        limit: number;
+    }
   GraphMode (packages/ui-react/src/stores/graph-state.ts)
     export type GraphMode = "clusters" | "discovery" | "local" | "maintenance";
   GraphPage (packages/ui-react/src/lazy-pages.tsx)
@@ -791,6 +800,8 @@ signatures (every public export and the types it is made of)
         messages: ChatMessage[];
         networkApprovals?: PendingNetworkApproval[];
         networkReceipts?: NetworkApprovalReceipt[];
+        googleReadAnswers?: GoogleReadAnswered[];
+        googleGrantCallsSettled?: string[];
         isStreaming: boolean;
         askUser: AskUserExchange | null;
         lastTouched: number;
@@ -940,14 +951,20 @@ signatures (every public export and the types it is made of)
         isError?: boolean;
         hostStop?: HostStopCause;
         status: "streaming" | "pending_approval" | "approved" | "denied" | "complete";
-        approvalKind?: "tool" | "command" | "policy" | "actor";
+        approvalKind?: "tool" | "command" | "policy" | "actor" | "google";
         approvalRememberable?: false;
         approvalDescription?: string;
         approvalDisplay?: ApprovalDisplay;
         approvalRevision?: string;
+        approvalSourceToolUseId?: string;
         approvalOrigin?: string;
         approvalNetwork?: NetworkApprovalOffer;
         approvalSending?: boolean;
+        googleAnswer?: {
+            choice: string;
+            forSession?: boolean;
+        };
+        googleClosed?: "answered" | "expired" | "unlisted";
         restored?: true;
         approvalTurnId?: string;
         readOnly?: RestoredApprovalClosure;
@@ -1307,6 +1324,9 @@ signatures (every public export and the types it is made of)
         createLivePersona: (request: LivePersonaCreateRequest) => Promise<LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<DictationSettings>;
+        endGoogleReadGrant: (sessionId: string, id: string) => Promise<{
+            ended: boolean;
+        }>;
         fileResolve: (path: string) => Promise<{
             ancestors: string[];
             exists: boolean;
@@ -1327,6 +1347,9 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<HygieneReviewRead>;
         hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) => Promise<HygienePreviewResponse>;
         hygieneReview: () => Promise<HygieneReviewRead>;
+        listGoogleReadGrants: (sessionId: string) => Promise<{
+            grants: import("../stores/chat-state.js").GoogleReadGrantRow[];
+        }>;
         listNetworkGrants: (sessionId: string) => Promise<SessionNetworkGrantsResponse>;
         livePersona: (id: string) => Promise<LivePersona>;
         livePersonas: () => Promise<LivePersonaListResponse>;
@@ -2480,6 +2503,9 @@ signatures (every public export and the types it is made of)
         createLivePersona: (request: import("@schlessera/brain-ui-sdk").LivePersonaCreateRequest) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<import("@schlessera/brain-ui-sdk").DictationSettings>;
+        endGoogleReadGrant: (sessionId: string, id: string) => Promise<{
+            ended: boolean;
+        }>;
         fileResolve: (path: string) => Promise<{
             ancestors: string[];
             exists: boolean;
@@ -2500,6 +2526,9 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
         hygienePreview: (request: import("@schlessera/brain-ui-sdk").HygienePreviewRequest, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").HygienePreviewResponse>;
         hygieneReview: () => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
+        listGoogleReadGrants: (sessionId: string) => Promise<{
+            grants: import("./stores/chat-state.js").GoogleReadGrantRow[];
+        }>;
         listNetworkGrants: (sessionId: string) => Promise<import("@schlessera/brain-ui-sdk").SessionNetworkGrantsResponse>;
         livePersona: (id: string) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         livePersonas: () => Promise<import("@schlessera/brain-ui-sdk").LivePersonaListResponse>;

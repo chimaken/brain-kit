@@ -1,0 +1,68 @@
+{
+  "tools": [
+    { "name": "search_threads", "inputSchema": { "type": "object", "properties": {
+      "query": { "type": "string", "x-mcp-header": "Query" }, "pageSize": { "type": "integer" },
+      "pageToken": { "type": "string" }, "view": { "type": "string", "enum": ["THREAD_VIEW_IDS_ONLY", "THREAD_VIEW_MINIMAL"] }
+    } } },
+    { "name": "get_thread", "inputSchema": { "type": "object", "required": ["threadId"], "properties": {
+      "threadId": { "type": "string" }, "messageFormat": { "type": "string" }
+    } } },
+    { "name": "get_message", "inputSchema": { "type": "object", "required": ["messageId"], "properties": {
+      "messageId": { "type": "string" }, "messageFormat": { "type": "string" }
+    } } },
+    { "name": "get_draft", "inputSchema": { "type": "object", "required": ["draftId"], "properties": {
+      "draftId": { "type": "string" }, "messageFormat": { "type": "string" }
+    } } },
+    { "name": "list_labels", "inputSchema": { "type": "object", "properties": {} } },
+    { "name": "update_message_labels", "inputSchema": { "type": "object", "required": ["messageId"], "properties": {
+      "messageId": { "type": "string" }, "addLabelIds": { "type": "array", "items": { "type": "string" } },
+      "removeLabelIds": { "type": "array", "items": { "type": "string" } }
+    } } },
+    { "name": "create_draft", "inputSchema": { "type": "object", "properties": {
+      "to": { "type": "array", "items": { "type": "string" } }, "cc": { "type": "array", "items": { "type": "string" } },
+      "bcc": { "type": "array", "items": { "type": "string" } }, "subject": { "type": "string" }, "body": { "type": "string" },
+      "htmlBody": { "type": "string" }, "replyToMessageId": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } },
+      "includeSignature": { "type": "boolean" }
+    } } },
+    { "name": "update_draft", "inputSchema": { "type": "object", "required": ["draftId"], "properties": {
+      "draftId": { "type": "string" }, "to": { "type": "array", "items": { "type": "string" } },
+      "cc": { "type": "array", "items": { "type": "string" } }, "bcc": { "type": "array", "items": { "type": "string" } },
+      "subject": { "type": "string" }, "body": { "type": "string" }, "htmlBody": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } }
+    } } },
+    { "name": "send_message", "inputSchema": { "type": "object", "properties": {
+      "to": { "type": "array", "items": { "type": "string" } }, "cc": { "type": "array", "items": { "type": "string" } },
+      "bcc": { "type": "array", "items": { "type": "string" } }, "subject": { "type": "string" }, "body": { "type": "string" },
+      "htmlBody": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } },
+      "includeSignature": { "type": "boolean" }, "draftId": { "type": "string" }, "replyToMessageId": { "type": "string" },
+      "replyThreadId": { "type": "string" }
+    } } },
+    { "name": "trash_message", "inputSchema": { "type": "object", "required": ["messageId"], "properties": {
+      "messageId": { "type": "string" }
+    } } }
+  ],
+  "steps": { "search_threads": [{ "data": { "threads": [{ "id": "abc1" }] } }] },
+  "message": {
+    "id": "abc2", "threadId": "abc1", "sender": "penelope@example.com",
+    "toRecipients": ["odysseus@example.com"], "ccRecipients": ["telemachus@example.com"], "bccRecipients": ["athena@example.com"],
+    "subject": "The loom", "snippet": "The weaving continues", "plaintextBody": "The loom is ready.", "htmlBody": "<p>The loom is ready.</p>",
+    "labelIds": ["INBOX", "Label_12"], "date": "2026-07-12T09:30:00Z", "internalDate": "1783848600000",
+    "viewUrl": "https://example.com/ithaca", "sizeEstimate": 812, "attachmentIds": ["loom"],
+    "attachments": [{ "id": "loom", "mimeType": "text/plain", "filename": "loom.txt", "partId": "1" }],
+    "addressDisplayNames": [{ "emailAddress": "penelope@example.com", "displayName": "Penelope" }],
+    "historyId": "42", "originalMessageId": "abc0", "raw": "aXRoYWNh"
+  },
+  "draft": {
+    "id": "r-12", "messageId": "abc2", "threadId": "abc1", "sender": "penelope@example.com",
+    "toRecipients": ["odysseus@example.com"], "ccRecipients": ["telemachus@example.com"], "bccRecipients": ["athena@example.com"],
+    "subject": "The loom", "snippet": "The weaving continues", "plaintextBody": "The loom is ready.", "htmlBody": "<p>The loom is ready.</p>",
+    "labelIds": ["DRAFT"], "date": "2026-07-12T09:30:00Z", "viewUrl": "https://example.com/ithaca", "raw": "aXRoYWNh"
+  },
+  "label": {
+    "labelId": "Label_12", "name": "Ithaca", "color": { "textColor": "#ffffff", "backgroundColor": "#000000" },
+    "colorPreset": "LABEL_COLOR_PRESET_BLUE", "labelType": "USER", "messageListVisibility": "SHOW", "labelListVisibility": "LABEL_SHOW",
+    "threadsTotal": 3, "threadsUnread": 1, "messagesTotal": 6, "messagesUnread": 2
+  }
+}

@@ -5,7 +5,8 @@
  * nodes across in-place revision updates, arms newly-arrived or updated cards
  * for 500 ms with zero layout shift, shows `"Sending…"` until the host's
  * `tool_resolution` settles the card, collapses to a count bar when the mobile
- * soft keyboard is open, and keeps keyboard `a` on the narrowest choice (`once`).
+ * soft keyboard is open, and keeps keyboard `a` on the narrowest choice a card
+ * draws, printed on that choice (#5579).
  */
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import {
@@ -14,6 +15,7 @@ import {
   type NetworkApprovalScopeChoice,
   type NetworkApprovalState,
 } from "@schlessera/brain-ui-kit";
+import { networkAllowKeyChoice } from "@schlessera/brain-ui-kit/internal";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { activeChat, useChatStore, type PendingNetworkApproval } from "../../stores/chat-store.js";
@@ -233,20 +235,16 @@ export function ChatApprovalStack({
     if (key !== "a" && key !== "d") return;
     event.preventDefault();
     if (key === "a") {
-      // Keyboard shortcut `a` ALWAYS picks the narrowest advertised choice: once < origin < session (#3595),
-      // or legacy unscoped allow when the host did not advertise explicit scopes.
-      if (group.scopes.length === 0) {
-        decideGroup(group, { approved: true });
-        return;
-      }
-      const narrowest: NetworkApprovalScopeChoice | undefined = group.scopes.includes("once")
-        ? "once"
-        : group.scopes.includes("origin")
-          ? "origin"
-          : group.scopes.includes("session")
-            ? "session"
-            : undefined;
-      if (narrowest) decideGroup(group, { approved: true, scope: narrowest });
+      // Keyboard shortcut `a` picks the narrowest choice the card draws: once < origin < session (#3595),
+      // or legacy unscoped allow when the host did not advertise explicit scopes. The card prints `a` on
+      // that same choice (`networkAllowKeyChoice`), so with none drawn `a` makes none (#5579).
+      const choice = networkAllowKeyChoice({
+        scopes: group.scopes,
+        managedReference: group.managedReference,
+        hideSessionButton: showAllowAll,
+      });
+      if (choice === "legacy") decideGroup(group, { approved: true });
+      else if (choice) decideGroup(group, { approved: true, scope: choice });
     } else {
       decideGroup(group, { approved: false });
     }

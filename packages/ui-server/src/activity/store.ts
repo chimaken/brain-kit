@@ -54,6 +54,12 @@ import { resolveStandalonePricingConfig } from "../config/env.js";
 import { createModelPricing, type PricingRates } from "../pricing/model-pricing.js";
 import type { PrincipalKind } from "../db/principals.js";
 import { ACTIVITY_SQL } from "./sql.js";
+import {
+  GOOGLE_SPAN_PRUNE_BATCH,
+  GOOGLE_SPAN_RETENTION_MS,
+  GOOGLE_TOOL_SPAN_NAMES,
+  isGoogleToolSpan,
+} from "./google-spans.js";
 
 export const SPAN_OUTCOMES = [
   "success",
@@ -358,7 +364,8 @@ export interface PruneOptions {
   digestFloorAt: number;
   /** Minimum age (ms since ended) a run must reach before the digest floor
    *  may prune its detail. 0 reproduces floor-only pruning. The hard
-   *  ceiling ignores it. */
+   *  ceiling ignores it, and so does a Google tool span, pruned at
+   *  `GOOGLE_SPAN_RETENTION_MS` whatever this says (#5125). */
   detailRetentionMs: number;
   /** Runs older than this are pruned REGARDLESS of the digest floor. */
   hardCeilingMs: number;
@@ -695,11 +702,17 @@ export function createActivityStore(
     // SDK's modelUsage) already includes subagent consumption — summing the
     // tree would double-count every fan-out. Verified empirically (plan U3
     // smoke test).
+    // A Google tool span's reason is a Google failure pattern, kept at most
+    // GOOGLE_SPAN_RETENTION_MS; the rollup is kept forever, so it never
+    // takes its reason from one (#5125).
     const failure =
       root.outcome === "success"
         ? null
         : (spans.find(
-            (s) => (s.outcome === "error" || s.outcome === "timeout") && s.outcomeReason != null,
+            (s) =>
+              (s.outcome === "error" || s.outcome === "timeout") &&
+              s.outcomeReason != null &&
+              !isGoogleToolSpan(s),
           )?.outcomeReason ?? (root.outcome === "interrupted" ? "interrupted" : null));
 
     // Only a valid root-span attribute establishes this run's billing.
@@ -1401,6 +1414,21 @@ export function createActivityStore(
           const res = db.query(ACTIVITY_SQL.deleteSpansByRun).run(run_id);
           spansDeleted += res.changes;
           db.query(ACTIVITY_SQL.deleteChangesByRun).run(run_id);
+        }
+        // A Google tool span and its events go once they are this old,
+        // whatever the retention and the digest floor (#5125). The rest of
+        // the run keeps its own retention.
+        const google = db
+          .query(ACTIVITY_SQL.googleSpansStartedBefore)
+          .all(
+            now - GOOGLE_SPAN_RETENTION_MS,
+            JSON.stringify(GOOGLE_TOOL_SPAN_NAMES),
+            GOOGLE_SPAN_PRUNE_BATCH,
+          ) as Array<{ span_id: string }>;
+        if (google.length > 0) {
+          const ids = JSON.stringify(google.map((row) => row.span_id));
+          db.query(ACTIVITY_SQL.deleteEventsBySpanIds).run(ids);
+          spansDeleted += db.query(ACTIVITY_SQL.deleteSpansBySpanIds).run(ids).changes;
         }
         // The change log only serves live polling; rows this deep in the past
         // are unreachable by any live cursor. Keep runs with open spans.

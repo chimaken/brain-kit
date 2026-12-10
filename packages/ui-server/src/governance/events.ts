@@ -1,3 +1,4 @@
+import { GOOGLE_OPERATIONS } from "@schlessera/brain-common/internal/google-operations";
 import { safetyAdmissionSchema } from "@schlessera/brain-ui-sdk/internal";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
@@ -22,6 +23,10 @@ import { redactCredentials } from "../activity/runtime-status.js";
 
 const path = z.string().min(1).max(4096);
 const text = z.string().max(2000);
+const googleOperation = z.enum(GOOGLE_OPERATIONS);
+const googleCallId = z.string().min(1).max(128);
+const googleAdmission = z.enum(["policy", "remembered_approval", "session_allowance"]).nullable();
+const googleDecision = z.enum(["allowed", "approved", "declined", "refused"]);
 const count = z.number().int().nonnegative();
 const amount = z.number().finite().nonnegative();
 /** Tool input as recorded: emitters cap it and say so, never a silent cut. */
@@ -382,23 +387,78 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
   /** An action outside the brain in the user's name, allowed or not (#1664). */
   outward_action: kind(
     1,
-    z.strictObject({
-      ...toolInput,
-      // `compute_run` (additive, #3108): a hosted external compute job start, its target the instance.
-      action: z.enum([
-        "git_push",
-        "gh_write",
-        "mcp_tool",
-        "http_write",
-        "outward_host_connect",
-        "compute_run",
-      ]),
-      target: text.nullable(),
-      historyRewrite: z.boolean(),
-      tainted: z.boolean(),
-      decision: z.enum(["policy_allowed", "approved", "declined", "refused"]),
-      rule: policyRule(["outward.allow"]).nullable(),
-    }),
+    z
+      .strictObject({
+        ...toolInput,
+        // `compute_run` (additive, #3108): a hosted external compute job start, its target the instance.
+        action: z.enum([
+          "git_push",
+          "gh_write",
+          "mcp_tool",
+          "http_write",
+          "outward_host_connect",
+          "compute_run",
+          "google_write",
+        ]),
+        target: text.nullable(),
+        historyRewrite: z.boolean(),
+        tainted: z.boolean(),
+        decision: z.enum(["policy_allowed", "approved", "declined", "refused"]),
+        rule: policyRule(["outward.allow"]).nullable(),
+        google: z
+          .strictObject({
+            callId: googleCallId,
+            operation: googleOperation,
+            effect: z.literal("irreversible"),
+          })
+          .optional(),
+      })
+      .superRefine((value, ctx) => {
+        if (
+          value.action === "google_write" &&
+          (!value.google ||
+            value.decision === "policy_allowed" ||
+            value.historyRewrite ||
+            value.inputTruncated ||
+            value.rule !== null)
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Google outward decisions require irreversible metadata and per-use admission",
+          });
+        }
+      }),
+  ),
+  /** Admission receipt only; snapshots live in session-owned Google storage. */
+  google_reversible_action: kind(
+    1,
+    z
+      .strictObject({
+        callId: googleCallId,
+        tool: z.string().min(1).max(200),
+        operation: googleOperation,
+        effect: z.literal("reversible"),
+        target: text.nullable(),
+        tainted: z.boolean(),
+        decision: googleDecision,
+        admission: googleAdmission,
+        inverseId: googleCallId.nullable(),
+      })
+      .superRefine((value, ctx) => {
+        const admitted = value.decision === "allowed" || value.decision === "approved";
+        if (admitted !== (value.inverseId !== null))
+          ctx.addIssue({
+            code: "custom",
+            path: ["inverseId"],
+            message: "admitted reversible calls require an inverse; refusals have none",
+          });
+        if ((value.decision === "allowed") !== (value.admission !== null))
+          ctx.addIssue({
+            code: "custom",
+            path: ["admission"],
+            message: "only card-less allowed decisions require standing admission",
+          });
+      }),
   ),
   /** Every independently observed untrusted-input occurrence. */
   taint: kind(
@@ -420,6 +480,8 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         "apify_result",
         // Additive (#3797): issue and pull request text a host GitHub tool returned.
         "github_result",
+        // Additive (#4207): mail text a host Gmail tool returned in its content view.
+        "google_result",
         "legacy_unknown",
       ]),
       tool: z.string().min(1).max(200).nullable(),
@@ -432,6 +494,116 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
     z.strictObject({
       occurrenceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
       state: z.enum(["finalized", "interrupted_unknown"]),
+    }),
+  ),
+  /**
+   * Additive (#4207): one host Google call and how it ended (plan §6 step 13),
+   * a model's tool call or the owner's display read. Never safety evidence:
+   * the safety projection reads only taint records, and nothing Google
+   * returned is in it. Additive (#5573): `callId`, the call's own opaque id
+   * (absent on lines recorded before it), and the outcome `withheld`, which
+   * corrects the same call's earlier `returned` line; optional `cause`, why a
+   * refusal's reason holds where the reason alone does not say:
+   * `credential_unclassified` for `training_recipient_unknown` when the turn's
+   * relay credential has no billing class. Additive (#5547): the cause
+   * `retained_google_data` on a line whose `tool` is
+   * `google_retained_history`, a turn's inference (or a handoff's summary run)
+   * refused because its chat already holds Google results that the turn's
+   * recipient is not confirmed for; no Google call was made.
+   */
+  google_call: kind(
+    1,
+    z.strictObject({
+      callId: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,128}$/)
+        .optional(),
+      tool: z.string().min(1).max(200),
+      operation: z
+        .string()
+        .regex(/^[a-z]+(?:\.[a-z_]+)+$/)
+        .max(64)
+        .nullable(),
+      view: z.enum(["structured", "content"]).nullable(),
+      outcome: z.enum(["returned", "refused", "withheld"]),
+      code: z
+        .string()
+        .regex(/^[a-z_]{1,64}$/)
+        .nullable(),
+      reason: z.string().max(64).nullable(),
+      effect: z.enum(["read", "reversible", "irreversible"]).optional(),
+      target: text.nullable().optional(),
+      decision: googleDecision.optional(),
+      admission: googleAdmission.optional(),
+      decisionEventId: count.nullable().optional(),
+      standingFailures: z
+        .array(
+          z.strictObject({
+            store: z.enum(["remembered_approvals", "session_allowances"]),
+            site: z.enum(["read", "reconcile", "grant", "reserve"]),
+            errorClass: z.string().max(128),
+            message: z.string().max(500),
+          }),
+        )
+        .max(4)
+        .optional(),
+      approvals: z
+        .array(
+          z.strictObject({
+            tool: z.string().min(1).max(64),
+            answeredBy: z.enum(["card", "grant", "search", "write", "undo", "none"]),
+            choice: z.string().max(128).nullable(),
+            reason: z.string().max(64).nullable(),
+            // The chosen answer never left (#5576): `choice` is null and `reason` says why.
+            withheld: z.literal(true).optional(),
+          }),
+        )
+        .max(128)
+        .optional(),
+      confirmations: z
+        .array(
+          z.strictObject({
+            tool: z.string().min(1).max(64),
+            choices: z.array(z.string().min(1).max(128)).max(16),
+            answeredBy: z.enum(["card", "undo", "none"]),
+            choice: z.string().max(128).nullable(),
+            reason: z.string().max(64).nullable(),
+          }),
+        )
+        .max(26)
+        .optional(),
+      omitted: z
+        .strictObject({
+          count: z.number().int().min(1).max(25),
+          causes: z
+            .array(
+              z.strictObject({
+                code: z.string().regex(/^[a-z_]{1,64}$/),
+                reason: z.string().max(64).nullable(),
+              }),
+            )
+            .min(1)
+            .max(25),
+        })
+        .refine((omitted) => omitted.count === omitted.causes.length)
+        .optional(),
+      cause: z.enum(["credential_unclassified", "retained_google_data"]).optional(),
+    }),
+  ),
+  /**
+   * Additive (#5537, #5553): a read of a chat's Google data mark (#5124) that
+   * failed, so the reader restricted that chat as one holding Google data: a
+   * turn's Activity kept no model text (`activity_turn`), or a Google
+   * disconnect's deletion of the chat was refused (`chat_deletion`). It names
+   * the chat and the error, never anything Google returned.
+   */
+  google_mark_unreadable: kind(
+    1,
+    z.strictObject({
+      read: z.enum(["activity_turn", "chat_deletion"]),
+      sessionId: z.string().min(1).max(2048),
+      errorClass: z.string().min(1).max(64),
+      message: z.string().max(500),
     }),
   ),
   /** A provider a worker command needed but could not reach without a key (#1666). */

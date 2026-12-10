@@ -16,6 +16,7 @@ import { createActivityStore } from "../src/activity/store.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import {
   bindTurnEvents,
+  governanceEventRow,
   GOVERNANCE_EVENT_SCHEMAS,
   GOVERNANCE_PAYLOAD_MAX_BYTES,
   GovernanceEventError,
@@ -34,6 +35,40 @@ const EVENT_KINDS = Object.keys(GOVERNANCE_EVENT_SCHEMAS) as GovernanceEventKind
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
 
+test("google_call omission diagnostics retain bounded codes and reasons without mail fields", () => {
+  const cause = { code: "transport_incompatible", reason: "unexpected_shape" };
+  const payload = {
+    tool: "brain_google_gmail_search",
+    operation: "gmail.search",
+    view: "structured",
+    outcome: "returned",
+    code: null,
+    reason: null,
+  } as const;
+  const spec = GOVERNANCE_EVENT_SCHEMAS.google_call.payload;
+  const row = governanceEventRow({
+    kind: "google_call",
+    payload: { ...payload, omitted: { count: 25, causes: Array(25).fill(cause) } },
+    actor: "interactive",
+    sessionId: "sess-ithaca",
+    turnId: "turn-ithaca",
+    model: null,
+    profile: null,
+    at: Date.parse("2026-07-12T09:00:00Z"),
+  });
+  expect(JSON.parse(row.payload).omitted).toEqual({ count: 25, causes: Array(25).fill(cause) });
+  for (const omitted of [
+    { count: 26, causes: Array(26).fill(cause) },
+    { count: 0, causes: [] },
+    { count: 2, causes: [cause] },
+    { count: 1, causes: [{ ...cause, id: "abc1" }] },
+    { count: 1, causes: [{ ...cause, message: "Penelope waits" }] },
+    { count: 1, causes: [{ code: "x".repeat(65), reason: null }] },
+    { count: 1, causes: [{ ...cause, reason: "x".repeat(65) }] },
+  ])
+    expect(spec.safeParse({ ...payload, omitted }).success).toBe(false);
+});
+
 /** One valid v1 payload per kind, in the Odysseus world. */
 const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> } = {
   safety_admission_expired: {
@@ -44,6 +79,31 @@ const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> }
     reason: "safety_changed",
   },
   taint_exposure: { occurrenceId: "ithaca-exposure", state: "interrupted_unknown" },
+  google_reversible_action: {
+    callId: "call-ithaca",
+    tool: "gmail_modify",
+    operation: "gmail.modify",
+    effect: "reversible",
+    target: "abcdef123",
+    tainted: false,
+    decision: "approved",
+    admission: null,
+    inverseId: "inverse-ithaca",
+  },
+  google_call: {
+    tool: "brain_google_gmail_search",
+    operation: "gmail.search",
+    view: "structured",
+    outcome: "returned",
+    code: null,
+    reason: null,
+  },
+  google_mark_unreadable: {
+    read: "activity_turn",
+    sessionId: "sess-ithaca",
+    errorClass: "SQLiteError:SQLITE_ERROR",
+    message: "no such table: google_chat_markers",
+  },
   egress_connection: {
     host: "ithaca.invalid",
     port: 443,
@@ -619,4 +679,43 @@ test("migration 038 applies over a populated catalog and cascades from it", () =
   ).toThrow();
   d.query("DELETE FROM sessions WHERE id = 'sess-ithaca'").run();
   expect(count(d)).toBe(0);
+});
+
+test("google governance requires irreversible metadata and coherent reversible admission", () => {
+  const outward = GOVERNANCE_EVENT_SCHEMAS.outward_action.payload;
+  const card = { ...SAMPLE_PAYLOADS.outward_action, action: "google_write" };
+  expect(outward.safeParse(card).success).toBe(false);
+  expect(
+    outward.safeParse({
+      ...card,
+      google: { callId: "call", operation: "gmail.draft.send", effect: "irreversible" },
+    }).success,
+  ).toBe(true);
+  expect(
+    outward.safeParse({
+      ...card,
+      google: {
+        callId: "call",
+        operation: "gmail.draft.send",
+        effect: "irreversible",
+        body: "mail",
+      },
+    }).success,
+  ).toBe(false);
+  const reversible = GOVERNANCE_EVENT_SCHEMAS.google_reversible_action.payload;
+  for (const invalid of [
+    { ...SAMPLE_PAYLOADS.google_reversible_action, inverseId: null },
+    { ...SAMPLE_PAYLOADS.google_reversible_action, decision: "refused" },
+    { ...SAMPLE_PAYLOADS.google_reversible_action, decision: "allowed" },
+    { ...SAMPLE_PAYLOADS.google_reversible_action, admission: "policy" },
+    { ...SAMPLE_PAYLOADS.google_reversible_action, snapshot: "mail" },
+  ])
+    expect(reversible.safeParse(invalid).success).toBe(false);
+  expect(
+    reversible.safeParse({
+      ...SAMPLE_PAYLOADS.google_reversible_action,
+      decision: "allowed",
+      admission: "session_allowance",
+    }).success,
+  ).toBe(true);
 });

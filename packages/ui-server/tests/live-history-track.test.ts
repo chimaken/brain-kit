@@ -10,7 +10,7 @@ import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { WsHost } from "../src/ws/host.js";
 import { handleClientMessage } from "../src/ws/dispatch.js";
 import { stageShare } from "../src/share/staging.js";
-import { readLiveHistory } from "../src/ws/live-history.js";
+import { readLiveHistory } from "./helpers/live-history.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization, testPrincipal } from "./helpers/principal.js";
 import { until } from "../../../tests/helpers/until";

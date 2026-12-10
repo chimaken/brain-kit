@@ -101,6 +101,7 @@ export interface TurnJournalChange {
 
 /** An admission receipt, not a claim that the external action completed. */
 export interface JournalOutwardAction {
+  google?: { callId: string; operation: string; effect: "irreversible" };
   id: number;
   at: number;
   tool: string;
@@ -111,12 +112,29 @@ export interface JournalOutwardAction {
     | "mcp_tool"
     | "http_write"
     | "outward_host_connect"
-    | "compute_run";
+    | "compute_run"
+    | "google_write";
   target: string | null;
   decision: "policy_allowed" | "approved" | "declined" | "refused";
   historyRewrite: boolean;
   /** Restoring local files cannot undo an external action. */
   revertible: false;
+}
+
+/** A reversible Google admission, never evidence of external completion or available undo. */
+export interface JournalGoogleAction {
+  id: number;
+  at: number;
+  callId: string;
+  tool: string;
+  operation: string;
+  effect: "reversible";
+  target: string | null;
+  tainted: boolean;
+  decision: "allowed" | "approved" | "declined" | "refused";
+  admission: "policy" | "remembered_approval" | "session_allowance" | null;
+  revertible: false;
+  undoAvailable: false;
 }
 
 /** One checkout's endpoint evidence, retained with its turn, never sent to a provider. */
@@ -140,6 +158,8 @@ export interface TurnJournalDetails {
   summary: TurnJournalSummary;
   changes: TurnJournalChange[];
   missing: { path: string; reason: string }[];
+  googleActions?: JournalGoogleAction[];
+  googleActionsTruncated?: boolean;
   outwardActions?: JournalOutwardAction[];
   /** The details endpoint bounds rows; retained governance records remain queryable. */
   outwardActionsTruncated?: boolean;

@@ -509,6 +509,161 @@ export {
 } from "./github/GitHubDetailSection.js";
 export { githubHref, type GitHubPerson, type GitHubState } from "./github/shared.js";
 
+/* Gmail: presentational, props and callbacks only (#4209, rulings G1–G5). */
+export {
+  GmailResultList,
+  type GmailContentThread,
+  type GmailResultListProps,
+  type GmailStructuredThread,
+} from "./google/GmailResultList.js";
+export { GmailThread, type GmailThreadProps } from "./google/GmailThread.js";
+export {
+  GmailMessage,
+  type GmailAttachment,
+  type GmailBodyDetail,
+  type GmailContentMessage,
+  type GmailDetailState,
+  type GmailMessageProps,
+  type GmailStructuredMessage,
+} from "./google/GmailMessage.js";
+export { GmailLabels, type GmailLabelsProps } from "./google/GmailLabels.js";
+/* Google's approval of a read, answered on the owner's card (#5208, ruling 8, D1–D7). */
+export {
+  GoogleReadApprovalCard,
+  type GoogleReadAnswer,
+  type GoogleReadApprovalCardProps,
+  type GoogleReadClosure,
+  type GoogleReadItem,
+  type GoogleReadOperation,
+  type GoogleReadRequest,
+} from "./google/GoogleReadApprovalCard.js";
+/* Google's reads answered without a card, and the chat's read grants (#5215). */
+export {
+  GoogleReadAnsweredLine,
+  type GoogleReadAnsweredBy,
+  type GoogleReadAnsweredEntry,
+  type GoogleReadAnsweredLineProps,
+  type GoogleReadGrantState,
+} from "./google/GoogleReadAnsweredLine.js";
+export {
+  GoogleReadGrantList,
+  type GoogleReadGrant,
+  type GoogleReadGrantListProps,
+} from "./google/GoogleReadGrantList.js";
+/* Brain's warning before a Gmail result first reaches a model provider the owner has not confirmed (#5127). */
+export {
+  GoogleTrainingWarningCard,
+  trainingRecipientName,
+  type GoogleTrainingAnswer,
+  type GoogleTrainingRecipientView,
+  type GoogleTrainingWarningCardProps,
+} from "./google/GoogleTrainingWarningCard.js";
+/* Brain's card before a write puts a whole mail from the chat into the brain (#5126). */
+export {
+  GoogleNoteBodyCard,
+  type GoogleNoteBodyAnswer,
+  type GoogleNoteBodyCardProps,
+} from "./google/GoogleNoteBodyCard.js";
+export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
+/* The shared pure helper every Google component reveals hidden characters with (G4). */
+export {
+  invisibleSegments,
+  revealInvisibles,
+  type InvisibleSegment,
+} from "./google/reveal-invisibles.js";
+/* Gmail standing permissions: presentational, props and callbacks only (#4212). */
+export { GoogleApprovalList, type GoogleApprovalListProps } from "./google/GoogleApprovalList.js";
+export {
+  GoogleAllowanceList,
+  type GoogleAllowanceListProps,
+} from "./google/GoogleAllowanceList.js";
+export {
+  GOOGLE_UNDO_WORDS,
+  GoogleJournalCalls,
+  googleOperationWords,
+  type GoogleCallUndo,
+  type GoogleJournalCall,
+  type GoogleJournalCallsProps,
+  type GoogleUndoReason,
+} from "./google/GoogleJournalCalls.js";
+export {
+  GoogleUnknownChanges,
+  googleUnknownCount,
+  type GoogleUnknownChange,
+  type GoogleUnknownChangesProps,
+} from "./google/GoogleUnknownChanges.js";
+export {
+  googleActionWords,
+  type GoogleHostTime,
+  type GoogleStandingAction,
+} from "./google/shared.js";
+/* Gmail approval cards: presentational, props and callbacks only (#4215, M1–M6). */
+export {
+  GoogleMailApprovalCard,
+  type GoogleMailApprovalCardProps,
+  type GoogleMailbox,
+  type GoogleMailDraftSaveProps,
+  type GoogleMailMessage,
+  type GoogleMailModifyProps,
+  type GoogleMailSendMessage,
+  type GoogleMailSendProps,
+  type GoogleMailTarget,
+  type GoogleMailThread,
+  type GoogleMailTrashProps,
+  type GoogleQuotedOriginal,
+  type GoogleRecipientMatch,
+  type GoogleStandingOffers,
+  type GoogleUndoUnavailable,
+} from "./google/GoogleMailApprovalCard.js";
+export {
+  GOOGLE_SEND_RECIPIENT_REFUSAL,
+  googleApprovalKeys,
+  type GoogleEffect,
+} from "./google/mail-approval.js";
+/* A Google approval the app cannot read: raw input and Don't allow only (#5471). */
+export {
+  GoogleUnreadableApprovalCard,
+  type GoogleUnreadableApprovalCardProps,
+} from "./google/GoogleUnreadableApprovalCard.js";
+/* Settings › Google: presentational, props and callbacks only; policy edits are proposals (#4218). */
+export {
+  GoogleSettingsSection,
+  type GoogleSettingsSectionProps,
+} from "./google/GoogleSettingsSection.js";
+export {
+  GooglePolicyControls,
+  type GooglePolicyControlsProps,
+} from "./google/GooglePolicyControls.js";
+export {
+  GoogleTrainingConfirmations,
+  type GoogleTrainingConfirmationsProps,
+} from "./google/GoogleTrainingConfirmations.js";
+export {
+  GoogleDisconnectFlow,
+  type GoogleDisconnectFlowProps,
+} from "./google/GoogleDisconnectFlow.js";
+export {
+  GOOGLE_SETTINGS_CLASS_MODES,
+  type GoogleAccountView,
+  type GoogleDisconnectAnswer,
+  type GoogleDisconnectChoice,
+  type GoogleDisconnectPreview,
+  type GoogleEffectClassView,
+  type GoogleEndpointView,
+  type GoogleMarkedChatView,
+  type GoogleOperationOverrideView,
+  type GooglePolicyEdit,
+  type GooglePolicyField,
+  type GooglePolicyModesView,
+  type GooglePolicyModeView,
+  type GooglePolicyView,
+  type GoogleRevocationView,
+  type GoogleScopeView,
+  type GoogleTrainingConfirmation,
+  // Settings' recipient (a model or a voice provider): the warning card's model-only type (#5127) has the plain name.
+  type GoogleTrainingRecipientView as GoogleTrainingConfirmationRecipientView,
+} from "./google/google-settings.js";
+
 /* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */
 export {
   CapacityGauge,

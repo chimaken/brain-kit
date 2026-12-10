@@ -279,6 +279,9 @@ signatures (every public export and the types it is made of)
         listAllProviders(options?: {
             includeHidden?: boolean;
         }): Promise<ProviderInfo[]>;
+        runProfile?(backendId: string, profileId: string | undefined): Promise<{
+            id: string;
+        } | undefined>;
         listUnavailableProviders(): Promise<UnavailableProfileInfo[]>;
         getPreferredProfileId(): Promise<string | null>;
         getBackendsInfo(): Promise<Record<string, {
@@ -639,6 +642,14 @@ signatures (every public export and the types it is made of)
     }
   FlatAttributes (packages/ui-server/src/observability/types.ts)
     export type FlatAttributes = Record<string, string | number | boolean>;
+  GMAIL_OPERATIONS (packages/common/src/google/catalog.ts)
+    const GMAIL_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list", "gmail.modify", "gmail.trash", "gmail.draft.save", "gmail.draft.send"];
+  GOOGLE_POLICY_MODES (packages/common/src/google/policy.ts)
+    const GOOGLE_POLICY_MODES: readonly ["deny", "ask", "allow"];
+  GOOGLE_READ_ITEM_GAP_CAUSES (packages/ui-server/src/google/read-grants.ts)
+    const GOOGLE_READ_ITEM_GAP_CAUSES: readonly ["record_failed", "evicted", "predates_record"];
+  GOOGLE_SERVICES (packages/common/src/google/catalog.ts)
+    const GOOGLE_SERVICES: readonly ["gmail"];
   GOVERNANCE_EVENT_SCHEMAS (packages/ui-server/src/governance/events.ts)
     const GOVERNANCE_EVENT_SCHEMAS: {
         readonly budget_block: {
@@ -761,6 +772,138 @@ signatures (every public export and the types it is made of)
             }, z.core.$strict>;
             version: number;
         };
+        readonly google_call: {
+            payload: z.ZodObject<{
+                admission: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
+                    policy: "policy";
+                    remembered_approval: "remembered_approval";
+                    session_allowance: "session_allowance";
+                }>>>;
+                approvals: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    answeredBy: z.ZodEnum<{
+                        card: "card";
+                        grant: "grant";
+                        none: "none";
+                        search: "search";
+                        undo: "undo";
+                        write: "write";
+                    }>;
+                    choice: z.ZodNullable<z.ZodString>;
+                    reason: z.ZodNullable<z.ZodString>;
+                    tool: z.ZodString;
+                    withheld: z.ZodOptional<z.ZodLiteral<true>>;
+                }, z.core.$strict>>>;
+                callId: z.ZodOptional<z.ZodString>;
+                cause: z.ZodOptional<z.ZodEnum<{
+                    credential_unclassified: "credential_unclassified";
+                    retained_google_data: "retained_google_data";
+                }>>;
+                code: z.ZodNullable<z.ZodString>;
+                confirmations: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    answeredBy: z.ZodEnum<{
+                        card: "card";
+                        none: "none";
+                        undo: "undo";
+                    }>;
+                    choice: z.ZodNullable<z.ZodString>;
+                    choices: z.ZodArray<z.ZodString>;
+                    reason: z.ZodNullable<z.ZodString>;
+                    tool: z.ZodString;
+                }, z.core.$strict>>>;
+                decision: z.ZodOptional<z.ZodEnum<{
+                    allowed: "allowed";
+                    approved: "approved";
+                    declined: "declined";
+                    refused: "refused";
+                }>>;
+                decisionEventId: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+                effect: z.ZodOptional<z.ZodEnum<{
+                    irreversible: "irreversible";
+                    read: "read";
+                    reversible: "reversible";
+                }>>;
+                omitted: z.ZodOptional<z.ZodObject<{
+                    causes: z.ZodArray<z.ZodObject<{
+                        code: z.ZodString;
+                        reason: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    count: z.ZodNumber;
+                }, z.core.$strict>>;
+                operation: z.ZodNullable<z.ZodString>;
+                outcome: z.ZodEnum<{
+                    refused: "refused";
+                    returned: "returned";
+                    withheld: "withheld";
+                }>;
+                reason: z.ZodNullable<z.ZodString>;
+                standingFailures: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    errorClass: z.ZodString;
+                    message: z.ZodString;
+                    site: z.ZodEnum<{
+                        grant: "grant";
+                        read: "read";
+                        reconcile: "reconcile";
+                        reserve: "reserve";
+                    }>;
+                    store: z.ZodEnum<{
+                        remembered_approvals: "remembered_approvals";
+                        session_allowances: "session_allowances";
+                    }>;
+                }, z.core.$strict>>>;
+                target: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+                tool: z.ZodString;
+                view: z.ZodNullable<z.ZodEnum<{
+                    content: "content";
+                    structured: "structured";
+                }>>;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly google_mark_unreadable: {
+            payload: z.ZodObject<{
+                errorClass: z.ZodString;
+                message: z.ZodString;
+                read: z.ZodEnum<{
+                    activity_turn: "activity_turn";
+                    chat_deletion: "chat_deletion";
+                }>;
+                sessionId: z.ZodString;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly google_reversible_action: {
+            payload: z.ZodObject<{
+                admission: z.ZodNullable<z.ZodEnum<{
+                    policy: "policy";
+                    remembered_approval: "remembered_approval";
+                    session_allowance: "session_allowance";
+                }>>;
+                callId: z.ZodString;
+                decision: z.ZodEnum<{
+                    allowed: "allowed";
+                    approved: "approved";
+                    declined: "declined";
+                    refused: "refused";
+                }>;
+                effect: z.ZodLiteral<"reversible">;
+                inverseId: z.ZodNullable<z.ZodString>;
+                operation: z.ZodEnum<{
+                    "gmail.draft.get": "gmail.draft.get";
+                    "gmail.draft.save": "gmail.draft.save";
+                    "gmail.draft.send": "gmail.draft.send";
+                    "gmail.labels.list": "gmail.labels.list";
+                    "gmail.message.get": "gmail.message.get";
+                    "gmail.modify": "gmail.modify";
+                    "gmail.search": "gmail.search";
+                    "gmail.thread.get": "gmail.thread.get";
+                    "gmail.trash": "gmail.trash";
+                }>;
+                tainted: z.ZodBoolean;
+                target: z.ZodNullable<z.ZodString>;
+                tool: z.ZodString;
+            }, z.core.$strict>;
+            version: number;
+        };
         readonly network_grant: {
             payload: z.ZodObject<{
                 grantId: z.ZodString;
@@ -800,6 +943,7 @@ signatures (every public export and the types it is made of)
                     compute_run: "compute_run";
                     gh_write: "gh_write";
                     git_push: "git_push";
+                    google_write: "google_write";
                     http_write: "http_write";
                     mcp_tool: "mcp_tool";
                     outward_host_connect: "outward_host_connect";
@@ -810,6 +954,21 @@ signatures (every public export and the types it is made of)
                     policy_allowed: "policy_allowed";
                     refused: "refused";
                 }>;
+                google: z.ZodOptional<z.ZodObject<{
+                    callId: z.ZodString;
+                    effect: z.ZodLiteral<"irreversible">;
+                    operation: z.ZodEnum<{
+                        "gmail.draft.get": "gmail.draft.get";
+                        "gmail.draft.save": "gmail.draft.save";
+                        "gmail.draft.send": "gmail.draft.send";
+                        "gmail.labels.list": "gmail.labels.list";
+                        "gmail.message.get": "gmail.message.get";
+                        "gmail.modify": "gmail.modify";
+                        "gmail.search": "gmail.search";
+                        "gmail.thread.get": "gmail.thread.get";
+                        "gmail.trash": "gmail.trash";
+                    }>;
+                }, z.core.$strict>>;
                 historyRewrite: z.ZodBoolean;
                 input: z.ZodString;
                 inputTruncated: z.ZodBoolean;
@@ -1223,6 +1382,7 @@ signatures (every public export and the types it is made of)
                     egress_connection: "egress_connection";
                     fetching_command: "fetching_command";
                     github_result: "github_result";
+                    google_result: "google_result";
                     legacy_unknown: "legacy_unknown";
                     mcp_document: "mcp_document";
                     staged_share: "staged_share";
@@ -1262,6 +1422,71 @@ signatures (every public export and the types it is made of)
             version: number;
         };
     };
+  GmailOperation (packages/common/src/google/catalog.ts)
+    export type GmailOperation = (typeof GMAIL_OPERATIONS)[number];
+  GoogleIrreversibleMode (packages/common/src/google/policy.ts)
+    export type GoogleIrreversibleMode = "deny" | "ask";
+  GoogleNoteGuard (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteGuard {
+        check(turn: GoogleNoteTurn, write: {
+            toolUseId: string;
+            toolName: string;
+            input: unknown;
+        }): Promise<string | null>;
+    }
+  GoogleNoteTurn (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteTurn {
+        readonly principalId: string;
+        readonly sessionId: () => string | null;
+        readonly posture: "interactive" | "voice";
+        readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
+        readonly isCurrent: () => boolean;
+        readonly connectedPrincipals: () => readonly string[];
+    }
+  GoogleOperation (packages/common/src/google/catalog.ts)
+    export type GoogleOperation = GmailOperation;
+  GooglePolicy (packages/common/src/google/policy.ts)
+    export interface GooglePolicy {
+        enabled: boolean;
+        account: string | null;
+        services: GoogleService[];
+        modes: {
+            read: GoogleReadMode;
+            reversible: GoogleReversibleMode;
+            irreversible: GoogleIrreversibleMode;
+        };
+        operations: Partial<Record<GoogleOperation, GooglePolicyMode>>;
+        gmail: {
+            send_to: string[];
+            max_recipients: number;
+            hidden_labels: string[];
+        };
+        standalone: {
+            reversible: "deny" | "allow";
+        };
+        limits: {
+            items_per_call: number;
+            reversible_per_turn: number;
+        };
+    }
+  GooglePolicyMode (packages/common/src/google/policy.ts)
+    export type GooglePolicyMode = (typeof GOOGLE_POLICY_MODES)[number];
+  GoogleReadGrantContext (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
+  GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
+  GoogleReadItemGapCause (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadItemGapCause = (typeof GOOGLE_READ_ITEM_GAP_CAUSES)[number];
+  GoogleReadItemRecord (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
+  GoogleReadMode (packages/common/src/google/policy.ts)
+    export type GoogleReadMode = "deny" | "allow";
+  GoogleReadWithheld (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadWithheld = NonNullable<GoogleReadAnswered["withheld"]>;
+  GoogleReversibleMode (packages/common/src/google/policy.ts)
+    export type GoogleReversibleMode = "deny" | "ask" | "allow";
+  GoogleService (packages/common/src/google/catalog.ts)
+    export type GoogleService = (typeof GOOGLE_SERVICES)[number];
   GovernanceCommandRuleIndices (packages/common/src/governance-policy.ts)
     export interface GovernanceCommandRuleIndices {
         deny: number[];
@@ -1367,6 +1592,58 @@ signatures (every public export and the types it is made of)
                 allowlist: "allowlist";
                 record: "record";
             }>>;
+        }, z.core.$strict>>;
+        google: z.ZodOptional<z.ZodObject<{
+            account: z.ZodOptional<z.ZodString>;
+            enabled: z.ZodOptional<z.ZodBoolean>;
+            gmail: z.ZodOptional<z.ZodObject<{
+                hidden_labels: z.ZodOptional<z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>>;
+                max_recipients: z.ZodOptional<z.ZodNumber>;
+                send_to: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>;
+            limits: z.ZodOptional<z.ZodObject<{
+                items_per_call: z.ZodOptional<z.ZodNumber>;
+                reversible_per_turn: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strict>>;
+            modes: z.ZodOptional<z.ZodObject<{
+                irreversible: z.ZodOptional<z.ZodEnum<{
+                    ask: "ask";
+                    deny: "deny";
+                }>>;
+                read: z.ZodOptional<z.ZodEnum<{
+                    allow: "allow";
+                    deny: "deny";
+                }>>;
+                reversible: z.ZodOptional<z.ZodEnum<{
+                    allow: "allow";
+                    ask: "ask";
+                    deny: "deny";
+                }>>;
+            }, z.core.$strict>>;
+            operations: z.ZodOptional<z.ZodRecord<z.ZodEnum<{
+                "gmail.draft.get": "gmail.draft.get";
+                "gmail.draft.save": "gmail.draft.save";
+                "gmail.draft.send": "gmail.draft.send";
+                "gmail.labels.list": "gmail.labels.list";
+                "gmail.message.get": "gmail.message.get";
+                "gmail.modify": "gmail.modify";
+                "gmail.search": "gmail.search";
+                "gmail.thread.get": "gmail.thread.get";
+                "gmail.trash": "gmail.trash";
+            }> & z.core.$partial, z.ZodEnum<{
+                allow: "allow";
+                ask: "ask";
+                deny: "deny";
+            }>>>;
+            services: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                gmail: "gmail";
+            }>>>;
+            standalone: z.ZodOptional<z.ZodObject<{
+                reversible: z.ZodOptional<z.ZodEnum<{
+                    allow: "allow";
+                    deny: "deny";
+                }>>;
+            }, z.core.$strict>>;
         }, z.core.$strict>>;
         outward: z.ZodOptional<z.ZodObject<{
             allow: z.ZodOptional<z.ZodPipe<z.ZodArray<z.ZodObject<{
@@ -1493,6 +1770,20 @@ signatures (every public export and the types it is made of)
         };
         refresh(lock: KeyedLock, turnId?: string): void;
         close(): Promise<void>;
+    }
+  GrantRow (packages/ui-server/src/google/read-grants.ts)
+    interface GrantRow {
+        id: string;
+        session_id: string;
+        principal_id: string;
+        brain_id: string;
+        account_identity: string;
+        operation: Operation;
+        host_epoch: string;
+        policy_hash: string;
+        granted_at: number;
+        expires_at: number;
+        answered_count: number;
     }
   HostChatStore (packages/ui-server/src/ws/chat-store-cleanup.ts)
     export type HostChatStore = Exclude<ChatStore, "native">;
@@ -1946,6 +2237,8 @@ signatures (every public export and the types it is made of)
     export interface OpenBrainDbOptions {
         minSchemaVersion?: number;
     }
+  Operation (packages/ui-server/src/google/read-grants.ts)
+    type Operation = (typeof GOOGLE_READ_OPERATIONS)[number];
   PhaseTimer (packages/ui-server/src/activity/turn-lifecycle.ts)
     export type PhaseTimer = (name: string, details?: StepDetails) => StepEnd;
   Principal (packages/ui-server/src/db/principals.ts)
@@ -1980,6 +2273,16 @@ signatures (every public export and the types it is made of)
     }) & {
         readonly ms?: Readonly<Record<string, number>>;
     };
+  ProcedureArgs (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureArgs<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: infer A) => unknown ? A : never;
+  ProcedureCall (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureCall<P extends WriteProcedures = WriteProcedures> = <K extends ProcedureName<P>>(name: K, ...args: string extends keyof P ? unknown[] : ProcedureArgs<P, K>) => Promise<string extends keyof P ? unknown : ProcedureResult<P, K>>;
+  ProcedureName (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureName<P extends WriteProcedures> = {
+        [K in keyof P & string]: K extends "close" ? never : NonNullable<P[K]> extends WriteProcedure ? K : never;
+    }[keyof P & string];
+  ProcedureResult (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureResult<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: never[]) => infer R ? Awaited<R> : never;
   ProtectedWorkerPath (packages/ui-sdk/src/server/host-types.ts)
     export interface ProtectedWorkerPath {
         readonly rel: string;
@@ -2059,6 +2362,9 @@ signatures (every public export and the types it is made of)
         };
         removableBackends: readonly string[];
         at: number;
+        googleDisconnect?: {
+            authMode: AuthMode;
+        };
     }
   RetireChatResult (packages/ui-server/src/ws/chat-lifecycle.ts)
     export type RetireChatResult = {
@@ -2321,6 +2627,13 @@ signatures (every public export and the types it is made of)
         costUsd?: number;
         model?: string;
     }
+  SqliteWriter (packages/ui-server/src/db/write-worker.ts)
+    export interface SqliteWriter {
+        readonly offloop: boolean;
+        channel<O, P extends WriteProcedures = WriteProcedures>(module: WriteModule<O, P>, options: O, revive?: WireErrorReviver): WriteChannel<P>;
+        idle(): Promise<void>;
+        close(): Promise<void>;
+    }
   StartSpanInput (packages/ui-server/src/activity/store.ts)
     export interface StartSpanInput {
         spanId: string;
@@ -2448,6 +2761,14 @@ signatures (every public export and the types it is made of)
         origins: string[];
         allowLoopbackOrigin: boolean;
     }
+  WireError (packages/ui-server/src/db/write-worker.ts)
+    export interface WireError {
+        name: string;
+        message: string;
+        fields: Record<string, unknown>;
+    }
+  WireErrorReviver (packages/ui-server/src/db/write-worker.ts)
+    export type WireErrorReviver = (error: WireError) => Error | undefined;
   WorkerArea (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerArea {
         readonly name: WorkerAreaName;
@@ -2543,12 +2864,33 @@ signatures (every public export and the types it is made of)
         allowanceBytes: number;
         budgetBytes: number;
     }
+  WriteChannel (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteChannel<P extends WriteProcedures = WriteProcedures> {
+        readonly ready: Promise<void>;
+        call: ProcedureCall<P>;
+        close(): Promise<void>;
+    }
+  WriteModule (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteModule<O, P extends WriteProcedures = WriteProcedures> {
+        url: string;
+        setup(db: Database, options: O): P;
+    }
+  WriteProcedure (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedure = (...args: never[]) => unknown;
+  WriteProcedures (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedures = {
+        [name: string]: WriteProcedure | undefined;
+        close?: () => void;
+    };
   WsHost (packages/ui-server/src/ws/host.ts)
     export class WsHost {
         chatDeletion?: import("./chat-deletion.js").ChatDeletion;
         readonly journal?: import("../brain/turn-journal.js").TurnJournal;
         readonly brainPath?: string;
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
+        readonly googleOwner?: (principal: Principal) => boolean;
+        readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
@@ -2567,6 +2909,9 @@ signatures (every public export and the types it is made of)
   WsHostOptions (packages/ui-server/src/ws/host.ts)
     export interface WsHostOptions {
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
+        googleOwner?: (principal: Principal) => boolean;
+        googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;
@@ -2637,6 +2982,17 @@ signatures (every public export and the types it is made of)
         sessionId: z.ZodNullable<z.ZodString>;
         turnId: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  contextSchema (packages/ui-server/src/google/read-grants.ts)
+    const contextSchema: z.ZodObject<{
+        accountIdentity: z.ZodString;
+        authorized: z.ZodBoolean;
+        brainId: z.ZodString;
+        hostEpoch: z.ZodString;
+        now: z.ZodNumber;
+        policyHash: z.ZodString;
+        principalId: z.ZodString;
+        sessionId: z.ZodString;
+    }, z.core.$strict>;
   createApp (packages/ui-server/src/app.ts)
     export function createApp(options?: CreateAppOptions): Promise<BrainUiApp>;
   createBrainClient (packages/ui-server/src/brain/client.ts)
@@ -2646,11 +3002,39 @@ signatures (every public export and the types it is made of)
         delete(input: Omit<RetireChatInput, "at" | "removableBackends">): Promise<ChatDeletionResult>;
         read(operationId: string, principalId: string): Promise<ChatDeletionReceipt | null>;
         reconcile(): Promise<void>;
+        resume(operationId: string): Promise<ChatDeletionReceipt | null>;
     };
   createConsoleLoggerProvider (packages/ui-server/src/observability/loggers.ts)
     export function createConsoleLoggerProvider(options?: ConsoleLoggerProviderOptions): LoggerProvider;
   createGeminiConversationProvider (packages/ui-server/src/voice/gemini-conversation.ts)
     export function createGeminiConversationProvider(apiKey: string): LiveConversationProvider;
+  createGoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, report?: (message: string) => void): {
+        answers(sessionId: string): GoogleReadAnswered[];
+        clearOldEpochs: (epoch: string) => Promise<void>;
+        discardAnswer: (sessionId: string, answerId: string) => Promise<void>;
+        end: (sessionId: string, principalId: string, brainId: string, grantId: string) => Promise<boolean>;
+        grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => Promise<void>;
+        invalidate: (brainId: string) => Promise<void>;
+        item(sessionId: string, kind: "message" | "thread", itemId: string): GoogleReadApprovalItem;
+        list(raw: GoogleReadGrantContext): {
+            answeredCount: number;
+            expiresAt: number;
+            grantedAt: number;
+            id: string;
+            limit: 100;
+            operation: "gmail.draft.get" | "gmail.labels.list" | "gmail.message.get" | "gmail.search" | "gmail.thread.get";
+        }[];
+        markItemGap: (sessionId: string, since: number, cause: GoogleReadItemGapCause, detail: null | string) => Promise<void>;
+        reconcile: (c: GoogleReadGrantContext) => Promise<void>;
+        recordAnswer: (answer: GoogleReadAnswered) => Promise<void>;
+        recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number, cut?: number) => Promise<void>;
+        reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
+        selectAnswer: (sessionId: string, answerId: string) => Promise<void>;
+        serveAnswer(answerId: string): void;
+        withdraw(grantId: string): void;
+        withholdAnswer: (sessionId: string, answerId: string, mark: GoogleReadWithheld) => Promise<void>;
+    };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;
   createInMemoryMeterProvider (packages/ui-server/src/observability/meter.ts)
@@ -2849,6 +3233,22 @@ signatures (every public export and the types it is made of)
         worktrees(turnId: string): string[];
         writeOperation(statements: readonly JournalStatement[]): Promise<number[]>;
     };
+  itemRecord (packages/ui-server/src/google/read-grants.ts)
+    const itemRecord: z.ZodObject<{
+        id: z.ZodString;
+        item: z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>;
+        kind: z.ZodEnum<{
+            message: "message";
+            thread: "thread";
+        }>;
+    }, z.core.$strict>;
   maintain (packages/ui-server/src/brain/turn-journal.ts)
     function maintain(): Promise<void>;
   normaliseLabel (packages/ui-server/src/labels/normalise.ts)
@@ -2900,6 +3300,7 @@ signatures (every public export and the types it is made of)
             max_bytes_per_turn?: number | undefined;
             mode: "allowlist" | "record";
         };
+        google: import("./google/policy.js").GooglePolicy;
         outward: {
             allow: Array<{
                 command: string;

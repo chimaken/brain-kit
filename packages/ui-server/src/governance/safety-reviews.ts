@@ -255,6 +255,14 @@ export function prepareSafetyReview(
       const requestId = crypto.randomUUID(),
         operationId = crypto.randomUUID();
       const projection = safetyProjection(db, null, body.session.sessionId);
+      if (projection.restriction === "normal") {
+        db.query(`DELETE FROM google_session_allowances WHERE session_id=? OR session_id IN
+            (SELECT session_id FROM safety_sessions WHERE history_owner_id=? AND generation=?)`).run(
+          body.session.sessionId,
+          body.session.historyOwnerId,
+          body.session.historyGeneration,
+        );
+      }
       const problem =
         eligible(db, body, actor) ??
         (projection.evidenceRevision !== body.expectedEvidenceRevision ? "stale_revision" : null);
@@ -348,6 +356,14 @@ export function commitSafetyReview(
         return JSON.parse(row.receipt) as SafetyReviewReceipt;
       }
       let projection = safetyProjection(db, null, body.session.sessionId);
+      if (projection.restriction === "normal") {
+        db.query(`DELETE FROM google_session_allowances WHERE session_id=? OR session_id IN
+            (SELECT session_id FROM safety_sessions WHERE history_owner_id=? AND generation=?)`).run(
+          body.session.sessionId,
+          body.session.historyOwnerId,
+          body.session.historyGeneration,
+        );
+      }
       const eligibility = eligible(db, body, actor),
         at = clock(now);
       const reason = !authorized(db, actor, at)
@@ -380,6 +396,14 @@ export function commitSafetyReview(
           actor.channel,
         );
         projection = safetyProjection(db, null, body.session.sessionId);
+        if (projection.restriction === "normal") {
+          db.query(`DELETE FROM google_session_allowances WHERE session_id=? OR session_id IN
+            (SELECT session_id FROM safety_sessions WHERE history_owner_id=? AND generation=?)`).run(
+            body.session.sessionId,
+            body.session.historyOwnerId,
+            body.session.historyGeneration,
+          );
+        }
       }
       const result = receipt(
         body,

@@ -46,9 +46,9 @@ import { loadLocalExchanges, type LocalExchangeRecord } from "./local-exchanges.
 import { loadConversation } from "./conversation-storage.js";
 import type { HostChatStore } from "./chat-store-cleanup.js";
 import {
-  authorizedOwner,
-  chatOwnedBy,
+  authorizedToRetire,
   chatRetirement,
+  retirableBy,
   isRetired,
   resolveChat,
   unfinishedChatRetirements,
@@ -449,10 +449,11 @@ export function createSessionCatalog(
   ): Promise<RetireChatResult> => {
     await written.tail();
     // The current clock, after the wait above: never the request's stamp.
-    if (!authorizedOwner(db(), input.principalId, Date.now()))
+    if (!authorizedToRetire(db(), input, Date.now()))
       return { status: "refused", reason: "unauthorized" };
     const preview = resolveChat(db(), input.target);
-    if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId))
+    // Not retirable, or a mark it could not read: the writer decides at commit, and keeps an unreadable mark's cause.
+    if ("refused" in preview || retirableBy(db(), preview, input) !== true)
       return submit("retireChat", input);
     if (busy(preview.identities)) return { status: "refused", reason: "busy" };
     const result = await submit("retireChat", input);

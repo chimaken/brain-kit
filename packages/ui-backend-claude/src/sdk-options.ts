@@ -47,6 +47,8 @@ import {
   COMPUTE_TOOL_CONTRACTS,
   GITHUB_READ_TOOL_NAMES,
   GITHUB_TOOL_NAMES,
+  GMAIL_TOOL_NAMES,
+  GOOGLE_TOOL_NAMES,
   READ_ATTACHMENT_TOOL_NAME,
   visibleToolName,
 } from "@schlessera/brain-ui-sdk/server";
@@ -531,6 +533,12 @@ export function computeToolRoster(
         visibleToolName(GITHUB_TOOL_NAMES.create, "claude"),
         visibleToolName(GITHUB_TOOL_NAMES.comment, "claude"),
       );
+    // Gmail (#4207): the host decides every call under the turn's policy,
+    // posture included (a voice turn runs only what standing admission
+    // admits, ruling 6), and asks on its own card where one is needed; a
+    // runtime card would ask twice and offer a rememberable grant.
+    if (req.bridge.google)
+      allowed.push(...GOOGLE_TOOL_NAMES.map((name) => visibleToolName(name, "claude")));
     // No side effect and no host handler: the block is part of the answer, and
     // an approval card for drawing a table would be the surface asking
     // permission to answer.
@@ -724,6 +732,7 @@ export function assemblePromptContext(
         reference: Boolean(req.bridge.referenceAccess),
         compute: Boolean(req.bridge.compute),
         github: Boolean(req.bridge.github),
+        google: Boolean(req.bridge.google),
       },
       req.turnBudgetMs,
     );
@@ -754,6 +763,7 @@ export function assemblePromptContext(
               reference: true,
               compute: true,
               github: true,
+              google: true,
             },
             undefined,
           ),
@@ -1272,6 +1282,8 @@ function turnMcpServer(
     ...(!req.autonomous ? { apify: req.bridge } : {}),
     // Interactive sessions only, whether or not the host holds a GitHub credential (#3797).
     ...(!req.autonomous ? { github: req.bridge } : {}),
+    // Interactive sessions only, whether or not the host's policy enables Google (#4207).
+    ...(!req.autonomous ? { google: req.bridge } : {}),
     // Every interactive session, with or without attachments, so a file never changes the roster.
     ...(!req.autonomous ? { attachments: req.bridge } : {}),
     ...(turnTempTool
@@ -1380,6 +1392,7 @@ function buildAppend(
     reference: boolean;
     compute: boolean;
     github: boolean;
+    google: boolean;
   },
   turnBudgetMs: number | undefined,
 ): string {
@@ -1399,6 +1412,19 @@ function buildAppend(
               search: visibleToolName(GITHUB_TOOL_NAMES.search, "claude"),
               create: visibleToolName(GITHUB_TOOL_NAMES.create, "claude"),
               comment: visibleToolName(GITHUB_TOOL_NAMES.comment, "claude"),
+            },
+          }
+        : {}),
+      // The host Gmail tools (#4207), in every interactive roster.
+      ...(tools.google
+        ? {
+            googleTools: {
+              search: visibleToolName(GMAIL_TOOL_NAMES.search, "claude"),
+              read: visibleToolName(GMAIL_TOOL_NAMES.read, "claude"),
+              modify: visibleToolName(GMAIL_TOOL_NAMES.modify, "claude"),
+              trash: visibleToolName(GMAIL_TOOL_NAMES.trash, "claude"),
+              draft: visibleToolName(GMAIL_TOOL_NAMES.draft, "claude"),
+              send: visibleToolName(GMAIL_TOOL_NAMES.send, "claude"),
             },
           }
         : {}),

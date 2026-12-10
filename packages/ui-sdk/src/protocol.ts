@@ -992,6 +992,8 @@ export interface ClientToolApproval {
    * kind "command" requests, which stay per-use).
    */
   always?: boolean;
+  /** Google card choice; scoped to this session, never a generic tool grant. */
+  forSession?: boolean;
   /** The channel the grant was made on. "voice" is refused by the host. */
   channel?: ApprovalChannel;
   /** Echo of the request's turnId (rev 2, additive) for host-side correlation. */
@@ -1075,6 +1077,7 @@ export type ServerMessage =
   | ServerToolUseComplete
   | ServerToolResult
   | ServerToolApprovalRequest
+  | ServerGoogleReadAnswered
   | ServerResultMessage
   | ServerError
   | ServerStatus
@@ -1430,6 +1433,8 @@ export interface ServerToolResult extends SessionScoped {
 export interface ServerToolApprovalRequest extends SessionScoped {
   type: "tool_approval_request";
   toolUseId: string;
+  /** Causing tool call for a host-raised card (additive, #5288); display only. Answers still name toolUseId. */
+  sourceToolUseId?: string;
   toolName: string;
   input: Record<string, unknown>;
   description?: string;
@@ -1439,7 +1444,7 @@ export interface ServerToolApprovalRequest extends SessionScoped {
    * "command" — a destructive-pattern confirmation for an otherwise
    * auto-allowed tool (bash); always per-use, never rememberable.
    */
-  kind?: "tool" | "command" | "policy" | "actor";
+  kind?: "tool" | "command" | "policy" | "actor" | "google";
   /**
    * Whether the host will keep an "always allow" given on this card (rev 4,
    * additive). Sent as `false` when the host will refuse to remember the
@@ -1467,6 +1472,19 @@ export interface ServerToolApprovalRequest extends SessionScoped {
   /** Host-advertised scopes and destination tuple for a tainted Network card (additive, #3595). */
   network?: NetworkApprovalOffer;
 }
+
+/**
+ * What a client keeps of a `google` approval request whose `input` parses as
+ * neither the read nor the mail schema (#5478). `parseServerMessage` refuses
+ * such a frame. `BrainUiClient` hands this to `onUnreadableGoogleApproval`
+ * instead of dropping it, so the owner can see the raw input and refuse it.
+ * It carries no other field of the frame, and nothing in it can be approved:
+ * the only answer the host takes for it is a `tool_denial`.
+ */
+export type UnreadableGoogleApproval = Pick<
+  ServerToolApprovalRequest,
+  "type" | "toolUseId" | "toolName" | "input" | "sessionId" | "turnId" | "revision"
+> & { kind: "google" };
 
 /** Host-verified facts an approval card may show (#4154). Display only. */
 export interface ApprovalDisplay {
@@ -5221,6 +5239,7 @@ export type {
   TurnRevertPlan,
   TurnRevertReceipt,
   JournalOutwardAction,
+  JournalGoogleAction,
   ConfigurationCoverageRead,
 } from "./turn-journal.js";
 
@@ -5438,4 +5457,10 @@ export interface ClientDialogueRead {
 export interface ServerDialogueHistory extends DialoguePage {
   type: "dialogue_history";
   requestId?: string;
+}
+
+/** Display only; id deduplicates live delivery and session-resume replay. */
+export interface ServerGoogleReadAnswered extends SessionScoped {
+  type: "google_read_answered";
+  answer: import("./tool-contracts/google.js").GoogleReadAnswered;
 }

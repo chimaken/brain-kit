@@ -164,6 +164,7 @@ import type {
   ServerTextDelta,
   ServerThinkingDelta,
   ServerToolApprovalRequest,
+  ServerGoogleReadAnswered,
   ServerToolInputDelta,
   ServerToolResolution,
   ServerToolResult,
@@ -390,6 +391,8 @@ export const serverNetworkGrantsSchema: z.ZodType<ServerNetworkGrants> =
   raw.serverNetworkGrantsSchema;
 export const serverToolApprovalRequestSchema: z.ZodType<ServerToolApprovalRequest> =
   raw.serverToolApprovalRequestSchema;
+export const serverGoogleReadAnsweredSchema: z.ZodType<ServerGoogleReadAnswered> =
+  raw.serverGoogleReadAnsweredSchema;
 export const stateRoomObservationSchema: z.ZodType<StateRoomObservation> =
   raw.stateRoomObservationSchema;
 export const serverResultSchema: z.ZodType<ServerResultMessage> = raw.serverResultSchema;

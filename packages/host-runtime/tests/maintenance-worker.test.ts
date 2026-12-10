@@ -337,6 +337,66 @@ describe("maintenance worker (#1648)", () => {
 });
 
 describe("maintenance launch refusals", () => {
+  test("server identity masks follow execution identity and leave separate and transport envelopes unchanged", () => {
+    const f = fixture();
+    const base = {
+      brainPath: f.brain,
+      command: ["/bin/true"],
+      env: {},
+      maskPaths: ["/opt/ithaca/private-state"],
+      serverMaskPaths: ["/opt/odysseus/google-home"],
+    };
+    const credentialed = maintenanceLaunch({ ...base, credentials: true });
+    expect(credentialed.maintenance?.maskPaths, "SERVER_IDENTITY_ADDS_PRIVATE_MASKS").toEqual([
+      "/opt/ithaca/private-state",
+      "/opt/odysseus/google-home",
+    ]);
+    expect(credentialed.maintenance?.exactMaskPaths, "SERVER_IDENTITY_MASKS_DO_NOT_WIDEN").toEqual([
+      "/opt/odysseus/google-home",
+    ]);
+    const separate = maintenanceLaunch({ ...base, credentials: false }, "separate");
+    expect(separate.maintenance?.maskPaths, "SEPARATE_IDENTITY_MASKS_UNCHANGED").toEqual([
+      "/opt/ithaca/private-state",
+    ]);
+    expect(
+      separate.maintenance?.exactMaskPaths,
+      "SEPARATE_IDENTITY_MASKS_KEEP_WIDENING",
+    ).toBeUndefined();
+    // #5565: the launcher credits a directory the separate identity cannot search only to a launch marked as that identity's.
+    expect(separate.maintenance?.separateIdentity, "SEPARATE_IDENTITY_MARKED_ON_ITS_ENVELOPE").toBe(
+      true,
+    );
+    expect(
+      credentialed.maintenance?.separateIdentity,
+      "SERVER_IDENTITY_NOT_MARKED_SEPARATE",
+    ).toBeUndefined();
+    const server = maintenanceLaunch({ ...base, credentials: false }, "server");
+    expect(server.maintenance?.maskPaths, "CREDENTIAL_FREE_SERVER_MASKS").toEqual(
+      credentialed.maintenance?.maskPaths,
+    );
+    expect(server.maintenance?.exactMaskPaths, "CREDENTIAL_FREE_SERVER_MASKS_ARE_EXACT").toEqual(
+      credentialed.maintenance?.exactMaskPaths,
+    );
+    const previousHelper = process.env.BRAIN_UI_WORKER_IDENTITY_HELPER;
+    delete process.env.BRAIN_UI_WORKER_IDENTITY_HELPER;
+    try {
+      expect(
+        maintenanceLaunch({ ...base, credentials: false }).maintenance?.exactMaskPaths,
+        "UNBROKERED_MAINTENANCE_USES_SERVER_MASKS",
+      ).toEqual(credentialed.maintenance?.exactMaskPaths);
+    } finally {
+      if (previousHelper === undefined) delete process.env.BRAIN_UI_WORKER_IDENTITY_HELPER;
+      else process.env.BRAIN_UI_WORKER_IDENTITY_HELPER = previousHelper;
+    }
+    const transport = maintenanceLaunch({
+      ...base,
+      credentials: true,
+      transport: { mirror: f.host, readPaths: [] },
+    });
+    expect(transport.maintenance, "TRANSPORT_HAS_NO_HOST_ROOT_ENVELOPE").toBeUndefined();
+    expect(transport.transport).toMatchObject({ mirror: f.host, readPaths: [] });
+  });
+
   test("a mask inside the brain, a home inside the brain and a writable file inside the brain are refused", () => {
     if (!supported) return;
     const f = fixture();
@@ -345,6 +405,17 @@ describe("maintenance launch refusals", () => {
       workerCommand(
         maintenanceLaunch({ ...base, credentials: false, maskPaths: [join(f.brain, "notes")] }),
       ),
+    ).toThrow("cannot mask");
+    expect(
+      () =>
+        workerCommand(
+          maintenanceLaunch({
+            ...base,
+            credentials: true,
+            serverMaskPaths: [join(f.brain, "notes")],
+          }),
+        ),
+      "EXACT_SERVER_MASK_STILL_REFUSES_BRAIN_OVERLAP",
     ).toThrow("cannot mask");
     expect(() =>
       workerCommand(

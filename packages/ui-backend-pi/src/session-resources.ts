@@ -4,7 +4,11 @@ import {
   SettingsManager,
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import { buildSystemPromptAppend, GITHUB_TOOL_NAMES } from "@schlessera/brain-ui-sdk/server";
+import {
+  buildSystemPromptAppend,
+  GITHUB_TOOL_NAMES,
+  GMAIL_TOOL_NAMES,
+} from "@schlessera/brain-ui-sdk/server";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 
@@ -71,6 +75,7 @@ export function createSessionResources(options: {
         attachments: caps.attachments,
         web: caps.web,
         github: caps.github,
+        google: caps.google,
       },
     });
     return { tools, turnContext };
@@ -154,6 +159,7 @@ export function createSessionResources(options: {
                 compute: true,
                 web: true,
                 github: true,
+                google: true,
               },
             },
             subagentTool,
@@ -242,6 +248,19 @@ function buildAppend(
               search: GITHUB_TOOL_NAMES.search,
               create: GITHUB_TOOL_NAMES.create,
               comment: GITHUB_TOOL_NAMES.comment,
+            },
+          }
+        : {}),
+      // The host Gmail tools (#4207), listed in every interactive session.
+      ...(env.caps.google
+        ? {
+            googleTools: {
+              search: GMAIL_TOOL_NAMES.search,
+              read: GMAIL_TOOL_NAMES.read,
+              modify: GMAIL_TOOL_NAMES.modify,
+              trash: GMAIL_TOOL_NAMES.trash,
+              draft: GMAIL_TOOL_NAMES.draft,
+              send: GMAIL_TOOL_NAMES.send,
             },
           }
         : {}),

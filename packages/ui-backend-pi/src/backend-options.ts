@@ -202,6 +202,8 @@ export interface SessionCaps {
   web?: boolean;
   /** The host GitHub read tools (#3797); interactive sessions only, never an autonomous turn. */
   github?: boolean;
+  /** The host Gmail tools (#4207); interactive sessions only, never an autonomous turn. */
+  google?: boolean;
 }
 
 /** What one session's system prompt and toolset are conditioned on. */
@@ -219,6 +221,8 @@ export interface SessionEnv {
   workerStarted?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["workerStarted"];
   /** Host-only per-call execution evidence (#2834); never serialized into a worker. */
   toolExecution?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["toolExecution"];
+  /** Host-only report of the origin the turn's inference relay forwards to (#5550); never serialized into a worker. */
+  inferenceRelayOrigin?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["inferenceRelayOrigin"];
   workerSandbox?: import("@schlessera/brain-host-runtime/internal").WorkerSandbox;
   /** Host-admitted provider masks for the restricted envelope; never serialized into a worker. */
   workerProviderMasks?: import("@schlessera/brain-host-runtime/internal").WorkerProviderMasks;
@@ -264,6 +268,7 @@ export function capsOf(bridge: BackendBridge): SessionCaps {
     attachments: Boolean(bridge.readAttachment),
     web: Boolean(bridge.webAccess),
     github: Boolean(bridge.github),
+    google: Boolean(bridge.google),
   };
 }
 
@@ -286,4 +291,5 @@ export const INTERACTIVE_SESSION_CAPS: Readonly<SessionCaps> = Object.freeze({
   attachments: true,
   web: true,
   github: true,
+  google: true,
 });

@@ -743,6 +743,23 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
       const refusal = recheckEdit(toolName, input, decision.updatedInput, opts.toolUseID);
       if (refusal) return { behavior: "deny", message: refusal };
     }
+    // The Google note rule (#5126 review F2), on the input that will run and
+    // before the lock: a permission answer may have replaced the input the
+    // PreToolUse hook checked, and another hook may have rewritten it. The
+    // host binds a card's consent to the call and the exact input it was
+    // raised for, so the same input the hook already asked about goes on.
+    if (decision.behavior === "allow") {
+      const effective = decision.updatedInput ?? input;
+      const note = await req.bridge.googleNoteRule?.({
+        toolUseId: opts.toolUseID,
+        toolName,
+        input: effective,
+      });
+      if (note) {
+        observe(outwardPlan, toolName, effective, opts.toolUseID, "refused");
+        return { behavior: "deny", message: note };
+      }
+    }
     // A mutating tool runs inside this subprocess the moment we return
     // "allow", so take its lock BEFORE allowing and hold it until the tool's
     // result frame is observed (see the stream loop) or the turn ends. Denials
@@ -988,6 +1005,26 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
     }
 
     const finalInput = edited ?? hookInput.tool_input;
+    // The Google note rule (#5126), on the input that will run and before
+    // the lock: a write that would put a copied mail into the brain waits for
+    // the owner's card, and what never enters a note is refused. Every
+    // native writer and the shell pass here whatever admitted them.
+    const note = await req.bridge.googleNoteRule?.({
+      toolUseId: hookInput.tool_use_id,
+      toolName: hookInput.tool_name,
+      input: finalInput,
+    });
+    if (note) {
+      observe(outwardPlan, hookInput.tool_name, finalInput, hookInput.tool_use_id, "refused");
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: note,
+        },
+      };
+    }
     // Only a card this hook actually showed answers canUseTool's: a policy
     // allowance is re-evaluated there, against taint recorded meanwhile (G6).
 
@@ -1198,6 +1235,21 @@ function createRewriteHooks(ctx: PermissionContext, options: PermissionWiringOpt
               hookEventName: "PreToolUse",
               permissionDecision: "deny",
               permissionDecisionReason: refusal,
+            },
+          };
+        // The Google note rule (#5126 review F2): the rewrite is what runs, so it is checked as the original was.
+        const note = await req.bridge.googleNoteRule?.({
+          toolUseId: args[0].tool_use_id,
+          toolName,
+          input: output.hookSpecificOutput.updatedInput,
+        });
+        if (note)
+          return {
+            continue: true,
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: note,
             },
           };
         try {

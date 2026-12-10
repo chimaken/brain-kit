@@ -178,6 +178,8 @@ export const VOICE_ALLOWED_TOOLS: readonly string[] = Object.freeze([
 export const MUTATING_TOOLS = new Set([
   "Bash",
   "Edit",
+  // A runtime that still offers it writes files like Edit; its hook asks the Google note rule (#5126).
+  "MultiEdit",
   "Write",
   "NotebookEdit",
   "mcp__brain-ui__brain_add",

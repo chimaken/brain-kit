@@ -22,6 +22,7 @@ Commands:
   doctor        Run the health check battery (add --fix to auto-repair)
   eval          Score a retrieval query set against this brain's index
   geo           Geocode, route, find POIs, measure tracks and export static maps
+  google        Google Workspace: status, connect, disconnect, Gmail reads and reversible writes under the governance policy
   graph         Inspect and rebuild the derived wiki-link graph
   hygiene       Reconcile, read and triage the content-hygiene log
   import        Mechanical frontmatter stamping for imported markdown
@@ -312,6 +313,61 @@ omissions/nullable proximity; map includes artifact {path,format,bytes} or null,
 complete source/text/legend and kind/reason, with no embedded PNG/SVG bytes.
 --human prints source, unknowns, partial status and applicable attribution.
 Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failure.
+"
+,
+  },
+  "google --help": {
+    "code": 0,
+    "stdout": 
+"brain google <command> [--json]
+
+  approvals                                        List remembered approvals
+  revoke <approval-id>                             Revoke a remembered approval
+  status                                           Report policy, home, identity and scopes
+  connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
+                                                   Connect a Desktop OAuth client
+  disconnect [--yes]                               Revoke the grant at Google and empty the home
+  gmail search <query…> [--view V] [--limit N]
+  gmail read thread|message|draft <id> [--view V]
+  gmail labels
+  gmail modify <message-id…> [--add LABELS] [--remove LABELS]
+  gmail draft create|update|reply [id] [--to ADDR,…] [--cc ADDR,…]
+      [--bcc ADDR,…] [--subject TEXT] --body TEXT
+  gmail send <draft-id> | trash <message-id…>
+
+gmail modify and gmail draft create run card-less only under the policy's
+google.standalone.reversible: allow, with BRAIN_GOOGLE_LEDGER set. A draft
+update needs a hosted card, and draft reply a hosted conversation. Send and
+trash always need the owner's card in a hosted conversation, so they refuse
+here before any credential, ledger or request.
+
+Connect prints an authorization URL on stderr; open it in your browser.
+--remote saves a ten-minute attempt; finish it with the same command plus
+--auth-url URL. --credentials reads a Desktop client JSON; reconnect can reuse
+its saved client. Connect asks for read access; --write also asks for Gmail's
+modify scope, which every Gmail write needs, and a write on a connection
+without it refuses. Reads use the governance policy and structured or content
+views (default content). Google approvals use the controlling terminal and
+decline without one. Search returns one page; --cursor refuses because host
+cursors require a server conversation.
+
+Disconnect revokes the grant at Google, then deletes the home's Google files,
+even when Google cannot be reached. It lists them and asks on the controlling
+terminal; --yes skips the question, and without a terminal it refuses. A host
+home is refused: the server's disconnect action purges the server's data too.
+
+The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
+else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.
+Set BRAIN_UI_GOOGLE_TOKEN_KEY for the host home, or BRAIN_GOOGLE_TOKEN_KEY
+for standalone (at least 32 characters). A local agent with shell access
+is inside the standalone boundary; this CLI has no session taint.
+
+With --json, commands print { ok, operation, data } or { ok: false, operation,
+error: { code, reason, message } }; a modify that stopped part way adds
+partial, and a draft write whose outcome is unknown or whose undo record
+could not be kept adds the draft_id Google returned. Otherwise successes
+print their data and refusals print their message on stderr. Commands
+exit 0 or 1; disconnect exits 1 unless its status is complete.
 "
 ,
   },

@@ -25,6 +25,7 @@ import {
 import { runJob } from "../cron/run-job.js";
 import { openSharedUiDb } from "../db/client.js";
 import { createHostExecution } from "../brain/host-execution.js";
+import { cronGoogleHomes, cronWorkerMaskPaths } from "../google/home.js";
 import type { Reconciliation } from "../brain/governed-manifest.js";
 
 /**
@@ -154,11 +155,14 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
       budgets: () => relayBudgets,
       report: (message) => process.stderr.write(`[brain-ui-cron] ${message}\n`),
     });
+    // Every job's worker view covers the host's Google home, as the server's do (#4206).
     const execution = createHostExecution({
       nativeManager: leases.client,
-      nativeMaskPaths: ready.privatePaths,
+      nativeMaskPaths: cronWorkerMaskPaths(config, ready.privatePaths),
       privateStatePaths,
       providerRelay,
+      serverMaskPaths: cronWorkerMaskPaths(config, [], true),
+      googleHomes: cronGoogleHomes(config),
       brainPath: config.brainPath,
       dbPath: config.dbPath,
       exec: config.exec,

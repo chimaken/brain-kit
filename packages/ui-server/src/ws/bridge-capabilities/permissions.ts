@@ -22,6 +22,12 @@ import { STORAGE_SETTLEMENT_MS } from "../../db/settlement.js";
 import { stopTurnForHost } from "../host-stop.js";
 import { expirySpanOutcome, type ApprovalExpiryCause } from "../turns.js";
 
+/** Why a host-raised card was withdrawn when its controller gave no reason (#5550). */
+const WITHDRAWN = "The request this card asked about stopped waiting.";
+/** Why a host-raised card nobody connected could answer was withdrawn at delivery (#5550). */
+const UNDELIVERABLE =
+  "Nobody who can answer this card is connected, so it was withdrawn instead of waiting for a reconnect.";
+
 /**
  * Permission requests: a remembered grant, a policy proposal's checkpoint, or
  * an approval card parked until the user answers. `self` is the composed
@@ -74,7 +80,7 @@ export function createPermissions(
       const rootSafety = bridge.admissionSafety;
       // Policy and actor cards represent host operations, not backend input.
       safety =
-        req.kind === "policy" || req.kind === "actor" || networkCard
+        req.kind === "policy" || req.kind === "actor" || req.kind === "google" || networkCard
           ? rootSafety
           : toolAdmissionSafety(bridge, req.toolUseId, req.toolName);
       snapshot = safety?.read();
@@ -190,6 +196,7 @@ export function createPermissions(
     // enforced posture forbids is answering from the store (here) and
     // adding to it (dispatch.ts) — not knowing what is in it.
     const remembered =
+      req.kind !== "google" &&
       req.kind !== "actor" &&
       req.kind !== "command" &&
       req.kind !== "policy" &&
@@ -219,11 +226,14 @@ export function createPermissions(
     return new Promise<PermissionDecision>((resolve) => {
       let unsubscribe: (() => void) | undefined;
       let detachOrphan: (() => void) | undefined;
+      let detachWithdrawal: (() => void) | undefined;
       const cleanupWatchers = () => {
         unsubscribe?.();
         unsubscribe = undefined;
         detachOrphan?.();
         detachOrphan = undefined;
+        detachWithdrawal?.();
+        detachWithdrawal = undefined;
       };
       // The decision stamps the wait/execution boundary on the tool span
       // (grant) or lands the denied outcome (deny) before the backend's
@@ -448,11 +458,49 @@ export function createPermissions(
         orphanSignal.addEventListener("abort", onOrphanAbort, { once: true });
         detachOrphan = () => orphanSignal.removeEventListener("abort", onOrphanAbort);
       }
+      // A host-raised card whose question stopped holding is withdrawn, never left to wait (#5550).
+      const withdrawal = req.withdrawal;
+      if (withdrawal) {
+        const withdraw = () => {
+          const reason = withdrawal.signal.reason;
+          coordinator.expireApproval(
+            req.toolUseId,
+            typeof reason === "string" && reason ? reason.slice(0, 500) : WITHDRAWN,
+            "operation_cancelled",
+            (p) => p.turn === turn && p.request.toolUseId === req.toolUseId,
+          );
+        };
+        if (withdrawal.signal.aborted) {
+          withdraw();
+          return;
+        }
+        withdrawal.signal.addEventListener("abort", withdraw, { once: true });
+        detachWithdrawal = () => withdrawal.signal.removeEventListener("abort", withdraw);
+      }
       if (safety && snapshot) {
         unsubscribe = safety.subscribe(invalidate);
         invalidate();
         if (!coordinator.pendingApprovals.has(req.toolUseId)) {
           cleanupWatchers();
+          return;
+        }
+      }
+      // Checked where the card is delivered, not only where it was asked for: one nobody connected could
+      // answer is withdrawn now instead of being parked for a reconnect (#5550).
+      if (withdrawal?.deliverable) {
+        let deliverable = false;
+        try {
+          deliverable = withdrawal.deliverable() === true;
+        } catch {
+          deliverable = false;
+        }
+        if (!deliverable) {
+          coordinator.expireApproval(
+            req.toolUseId,
+            UNDELIVERABLE,
+            "operation_cancelled",
+            (p) => p.turn === turn && p.request.toolUseId === req.toolUseId,
+          );
           return;
         }
       }

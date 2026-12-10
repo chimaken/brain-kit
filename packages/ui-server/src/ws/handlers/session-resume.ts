@@ -55,6 +55,21 @@ export const handleSessionResume: ClientMessageHandler<"session_resume"> = async
         );
         host.reportSessionResume(msg.sessionId, "loaded", { messages: messages.length });
         resumeReported = true;
+        // Session-owned display records, replayed by stable id; never backend context.
+        // A failure here never blocks the pending cards below.
+        try {
+          if (host.googleOwner?.(connection.principal))
+            for (const answer of host.googleReadGrants?.answers(msg.sessionId) ?? []) {
+              host.sendMessage(ws, {
+                type: "google_read_answered",
+                sessionId: msg.sessionId,
+                turnId: answer.turnId,
+                answer,
+              });
+            }
+        } catch {
+          /* The records stay stored; the next resume replays them. */
+        }
         // Replacing history may remove live cards: restore pending requests
         // after all chunks, then the whole waiting follow-up queue.
         resendPendingApprovals(host, ws, msg.sessionId);

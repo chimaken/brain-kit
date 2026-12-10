@@ -1,16 +1,18 @@
 import { tmpdir } from "node:os";
-import { afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   createNativeBrainManagerClient,
   maintenanceLaunch,
@@ -26,6 +28,7 @@ import {
   syncTransportCommand,
 } from "../src/brain/sync-mirror";
 import { createHostExecution } from "../src/brain/host-execution";
+import { googleHostLayout, googleWorkerMasks } from "../src/google/home";
 import { createUiDb } from "../src/db/client";
 import { createPolicyProposals } from "../src/brain/policy-proposal";
 import {
@@ -60,8 +63,10 @@ beforeAll(() => {
   }
 });
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "brain-sync-fixture-"));
+/** `base`: where the fixture lies; a Google home is masked, and so named, only outside the shared temp areas. */
+function fixture(base = tmpdir()) {
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, "brain-sync-fixture-"));
   roots.push(root);
   const brain = join(root, "brain");
   const remote = join(root, "remote.git");
@@ -1088,3 +1093,258 @@ test("an in-memory host uses its private temporary mirror for a real sync", asyn
   expect(result.result?.run.status, "TEMP_MIRROR_FILE_TRANSPORT_WORKS").toBe("complete");
   expect(git(f.brain, "rev-parse", "HEAD")).toBe(git(f.remote, "rev-parse", "main"));
 }, 120_000);
+
+/**
+ * #5540: a hosted sync's Git transport binds a local remote writable in a view
+ * that masks nothing, and the sync's mirror lies in the UI database's
+ * directory, where a masked Google home may lie too. Each home is masked and
+ * named as boot masks and names it (`googleWorkerMasks`), so the fixture lies
+ * under the repository's own tmp directory, outside the temp areas no home
+ * may overlap. The syncs are real: managed storage, real workers, a real remote.
+ */
+describe("hosted sync and the Google homes", () => {
+  const CONFIGURED = "the Google home BRAIN_UI_GOOGLE_HOME names";
+  /** A Google home at `path`, holding a token file, as an operator creates one. */
+  function placeHome(path: string): string {
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    chmodSync(path, 0o700);
+    writeFileSync(join(path, "token.enc"), "Odysseus's fixture credential", { mode: 0o600 });
+    return path;
+  }
+  /** The masks and names boot gives a configured home `home` on this fixture's host. */
+  const bootMasks = (f: ReturnType<typeof fixture>, home: string) =>
+    googleWorkerMasks(home, googleHostLayout({ brainPath: f.brain, dbPath: f.dbPath }));
+  /** One real hosted sync through a host boundary that knows the masked homes: its run status, or why it failed. */
+  async function sync(f: ReturnType<typeof fixture>, masks: ReturnType<typeof bootMasks>) {
+    const boundary = createHostBoundary({
+      brainPath: f.brain,
+      nativeManager: f.nativeManager,
+      dbPath: f.dbPath,
+      nativeMaskPaths: masks.paths,
+      serverMaskPaths: masks.serverPaths,
+      googleHomes: masks.homes,
+    });
+    try {
+      return await createBrainClient({ brainPath: f.brain, boundary, exec: {} })
+        .sync()
+        .then(
+          (result) => `run ${result.result?.run.status}`,
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+    } finally {
+      boundary.disposePrivateState?.();
+    }
+  }
+
+  const remotes: [
+    name: string,
+    verb: "is" | "holds",
+    place: (f: ReturnType<typeof fixture>) => string,
+  ][] = [
+    ["is the configured home", "is", (f) => placeHome(f.remote)],
+    [
+      "lies inside the configured home",
+      "is",
+      (f) => {
+        const home = placeHome(join(f.root, "vault")),
+          remote = join(home, "remote.git");
+        git(f.root, "clone", "--bare", f.remote, remote);
+        git(f.brain, "remote", "set-url", "origin", remote);
+        return home;
+      },
+    ],
+    [
+      "is a file: URL inside the configured home",
+      "is",
+      (f) => {
+        const home = placeHome(join(f.root, "vault")),
+          remote = join(home, "remote.git");
+        git(f.root, "clone", "--bare", f.remote, remote);
+        git(f.brain, "remote", "set-url", "origin", `file://${remote}`);
+        return home;
+      },
+    ],
+    // #5565 review F8: a mask inside the remote could change what the push does, so the transport refuses, as #5540 did.
+    ["holds the configured home", "holds", (f) => placeHome(join(f.remote, "google-home"))],
+  ];
+  for (const [name, verb, place] of remotes)
+    test(`a hosted sync whose local remote ${name} is refused before its transport binds the remote, naming the remote and the home`, async () => {
+      const f = fixture(join(ROOT, "tmp"));
+      const home = place(f),
+        masks = bootMasks(f, home);
+      expect(masks.homes, `REMOTE_PLACED_HOME_NAMED_AT_BOOT_CONTROL: ${name}`).toEqual([
+        { path: home, name: CONFIGURED },
+      ]);
+      const remote = git(f.brain, "remote", "get-url", "origin").replace(/^file:\/\//, "");
+      const before = git(remote, "rev-parse", "main");
+      const outcome = await sync(f, masks);
+      // Before the launcher's check (#5540), the transport bound the remote writable, home and all, and pushed to it.
+      expect(
+        git(remote, "rev-parse", "main"),
+        `SYNC_LOCAL_REMOTE_GOOGLE_HOME_NEVER_BOUND: ${name}`,
+      ).toBe(before);
+      expect(outcome, `SYNC_LOCAL_REMOTE_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(
+        `The brain's local Git remote ${verb} ${CONFIGURED}`,
+      );
+      expect(outcome, `SYNC_LOCAL_REMOTE_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(
+        f.root,
+      );
+    }, 120_000);
+
+  /** The operator moves the remote aside and leaves a link in its place: the brain's origin still names the link, which the sync resolves before its transport binds it. */
+  function moveRemote(f: ReturnType<typeof fixture>): string {
+    const moved = `${f.remote}-moved`;
+    renameSync(f.remote, moved);
+    symlinkSync(basename(moved), f.remote);
+    return moved;
+  }
+  // #5580: the sync canonicalizes its remote first; the launcher judges what that path resolves to against where each home now resolves.
+  const displaced: [
+    name: string,
+    place: (f: ReturnType<typeof fixture>) => string,
+    outcome: string | undefined,
+  ][] = [
+    [
+      "is the configured home",
+      (f) => placeHome(f.remote),
+      `reaches ${CONFIGURED}, which is now a symbolic link or is reached through one`,
+    ],
+    [
+      "holds the configured home",
+      (f) => placeHome(join(f.remote, "google-home")),
+      `reaches ${CONFIGURED}, which is now a symbolic link or is reached through one`,
+    ],
+    // The control: the same move with the only home apart from the remote, so the push goes through the link as before.
+    ["lies apart from every home", (f) => placeHome(join(f.root, "vault")), undefined],
+  ];
+  for (const [name, place, refused] of displaced)
+    test(`a hosted sync whose local remote ${name} and was moved behind a symbolic link is judged where it now resolves`, async () => {
+      const f = fixture(join(ROOT, "tmp"));
+      const home = place(f),
+        masks = bootMasks(f, home);
+      expect(masks.homes, `MOVED_REMOTE_HOME_NAMED_AT_BOOT_CONTROL: ${name}`).toEqual([
+        { path: home, name: CONFIGURED },
+      ]);
+      const moved = moveRemote(f);
+      const before = git(moved, "rev-parse", "main");
+      const outcome = await sync(f, masks);
+      if (!refused) {
+        expect(outcome, "SYNC_MOVED_REMOTE_APART_FROM_EVERY_HOME_RUNS_CONTROL").toBe(
+          "run complete",
+        );
+        expect(git(moved, "rev-parse", "main"), "SYNC_MOVED_REMOTE_APART_PUSHED_CONTROL").toBe(
+          git(f.brain, "rev-parse", "HEAD"),
+        );
+        return;
+      }
+      expect(git(moved, "rev-parse", "main"), `SYNC_MOVED_REMOTE_HOME_NEVER_PUSHED: ${name}`).toBe(
+        before,
+      );
+      expect(outcome, `SYNC_MOVED_REMOTE_HOME_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(refused);
+      expect(outcome, `SYNC_MOVED_REMOTE_HOME_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(
+        f.root,
+      );
+    }, 120_000);
+
+  test("a hosted sync whose local remote's hooks directory is a home is refused, so the remote's rejecting hook is never bypassed (#5565)", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const hooks = join(f.remote, "hooks");
+    // The remote's hook runs in the transport's worker, in the remote, and records each push it declines there.
+    const declinedLog = join(f.remote, "penelope-declined.log");
+    writeFileSync(
+      join(hooks, "pre-receive"),
+      "#!/bin/sh\necho declined >> penelope-declined.log\necho 'Penelope declines the suitors' push.' >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
+    // A commit of the brain's own, so the sync pushes.
+    writeFileSync(
+      join(f.brain, "notes", "loom.md"),
+      "---\ntitle: Loom\ntype: note\ncreated: 2026-07-12\nupdated: 2026-07-12\n---\n\nPenelope weaves by day.\n",
+    );
+    git(f.brain, "add", ".");
+    git(f.brain, "commit", "-m", "Weave the shroud");
+    const before = git(f.remote, "rev-parse", "main");
+    // The control: with the only home apart from the remote, the remote's own hook declines the push.
+    const declined = await sync(f, bootMasks(f, placeHome(join(f.root, "vault"))));
+    expect(declined, "SYNC_REJECTING_HOOK_DECLINES_THE_PUSH_CONTROL").not.toBe("run complete");
+    expect(git(f.remote, "rev-parse", "main"), "SYNC_REJECTING_HOOK_KEEPS_THE_REMOTE_CONTROL").toBe(
+      before,
+    );
+    expect(readFileSync(declinedLog, "utf8"), "SYNC_REJECTING_HOOK_RAN_CONTROL").toBe("declined\n");
+    // The hooks directory is a home: masking it would hide the hook and let the push land.
+    const masks = bootMasks(f, placeHome(hooks));
+    expect(masks.homes, "REMOTE_HOOKS_HOME_NAMED_AT_BOOT_CONTROL").toEqual([
+      { path: hooks, name: CONFIGURED },
+    ]);
+    const outcome = await sync(f, masks);
+    expect(git(f.remote, "rev-parse", "main"), "SYNC_HOOKS_HOME_PUSH_NEVER_ACCEPTED").toBe(before);
+    expect(readFileSync(declinedLog, "utf8"), "SYNC_HOOKS_HOME_TRANSPORT_NEVER_STARTED").toBe(
+      "declined\n",
+    );
+    expect(outcome, "SYNC_HOOKS_HOME_REFUSED_WITH_ITS_CAUSE").toContain(
+      `The brain's local Git remote holds ${CONFIGURED}`,
+    );
+    expect(outcome, "SYNC_HOOKS_HOME_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(f.root);
+  }, 120_000);
+
+  test("a hosted sync whose local remote lies apart from every home runs as before", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const masks = bootMasks(f, placeHome(join(f.root, "vault")));
+    expect(await sync(f, masks), "SYNC_LOCAL_REMOTE_APART_FROM_EVERY_HOME_RUNS").toBe(
+      "run complete",
+    );
+    expect(git(f.brain, "rev-parse", "HEAD"), "SYNC_LOCAL_REMOTE_APART_PUSHED").toBe(
+      git(f.remote, "rev-parse", "main"),
+    );
+  }, 120_000);
+
+  test("a hosted sync whose mirror holds a masked home is refused before it prepares or binds the mirror", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const mirror = syncMirrorPath(f.brain, f.dbPath);
+    const home = placeHome(join(mirror, "google-home")),
+      masks = bootMasks(f, home);
+    expect(masks.homes, "MIRROR_HELD_HOME_NAMED_AT_BOOT_CONTROL").toEqual([
+      { path: home, name: CONFIGURED },
+    ]);
+    const before = git(f.remote, "rev-parse", "main");
+    const outcome = await sync(f, masks);
+    // Its transport would bind the mirror writable in a view that masks nothing, and a sync worker its objects and refs writable.
+    expect(outcome, "SYNC_MIRROR_HOLDING_A_HOME_REFUSED_WITH_ITS_CAUSE").toContain(
+      `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), holds ${CONFIGURED}`,
+    );
+    expect(
+      git(f.remote, "rev-parse", "main"),
+      "NOTHING_SYNCED_THROUGH_A_MIRROR_HOLDING_A_HOME",
+    ).toBe(before);
+    expect(outcome, "SYNC_MIRROR_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(f.root);
+  }, 120_000);
+
+  test("a hosted sync whose mirror's place is a masked home is refused at every preparation, even after the home moved away, and runs once the setting moves", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const mirror = syncMirrorPath(f.brain, f.dbPath);
+    const masks = bootMasks(f, placeHome(mirror));
+    expect(masks.homes, "MIRROR_PLACED_HOME_NAMED_AT_BOOT_CONTROL").toEqual([
+      { path: mirror, name: CONFIGURED },
+    ]);
+    // The operator moves the home away. The boot masks still name its place until the server restarts,
+    // so a mirror a sync recreated there would be that home to the next one.
+    const moved = join(f.root, "google-home-moved");
+    renameSync(mirror, moved);
+    const before = git(f.remote, "rev-parse", "main");
+    for (const attempt of ["first", "second"]) {
+      const outcome = await sync(f, masks);
+      expect(outcome, `SYNC_REFUSED_WHILE_THE_MIRROR_PLACE_IS_A_MASKED_HOME: ${attempt}`).toContain(
+        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), is ${CONFIGURED}, or a path inside it`,
+      );
+      expect(existsSync(mirror), `NO_MIRROR_CREATED_AT_THE_HOME_PLACE: ${attempt}`).toBe(false);
+    }
+    expect(git(f.remote, "rev-parse", "main"), "NOTHING_SYNCED_WHILE_REFUSED").toBe(before);
+    // The setting follows the home, and the server restarts: boot names the new place, and the next sync runs.
+    const rebooted = bootMasks(f, moved);
+    expect(rebooted.homes, "MOVED_HOME_NAMED_AT_THE_NEXT_BOOT_CONTROL").toEqual([
+      { path: moved, name: CONFIGURED },
+    ]);
+    expect(await sync(f, rebooted), "SYNC_RUNS_ONCE_THE_SETTING_MOVES").toBe("run complete");
+    expect(existsSync(mirror), "MIRROR_CREATED_ONCE_THE_SETTING_MOVES").toBe(true);
+  }, 180_000);
+});

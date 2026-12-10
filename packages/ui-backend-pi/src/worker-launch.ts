@@ -201,6 +201,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
     workerStartupView,
     workerSignal,
     toolExecution,
+    inferenceRelayOrigin,
     cleanupActivity: _cleanupActivity,
     startupTiming: _startupTiming,
     ...workerSessionEnv
@@ -272,6 +273,15 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
         ...(env.workerSignal ? { signal: env.workerSignal } : {}),
       });
       Object.assign(init, { relayed: hostInference.worker });
+      // The one origin this relay forwards to, whatever the provider folders, and the class of what it
+      // sends for the model that runs (#5573): on a resumed session the saved model, not the profile.
+      // The host names the turn's Google training recipient from them (#5550). A report that fails
+      // names nothing.
+      try {
+        inferenceRelayOrigin?.(hostInference.origin, hostInference.billing);
+      } catch {
+        /* The host names no recipient. */
+      }
     }
     admissionObservation = checkSessionSize(init);
     const probed = startupTiming?.start("host_probe");
@@ -291,7 +301,8 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
     await hostInference?.settle();
     throw error;
   }
-  // The same model, credential store and admitted recipient the turn's own relay uses.
+  // The same model and credential store the turn's own relay uses, bound to the origin and credential class it
+  // reported (#5550), which is the admitted recipient's whenever provider folders named one (#2695).
   const webModel =
     hostInference && relayedModel
       ? piWebModelAccess({
@@ -299,7 +310,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
           modelId: relayedModel.id,
           agentDir,
           brainPath: backend.brainPath,
-          ...(recipient ? { recipientOrigin: recipient.origin } : {}),
+          primary: hostInference,
           environment: subprocessEnv(),
         })
       : undefined;
