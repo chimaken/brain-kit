@@ -32,6 +32,7 @@ import { timingSeed } from "./changed-unit-worker";
 import { invocationBuild, preparedWorkerEnvironment } from "./test-invocation";
 import { buildWorkQueue, startWorkQueueServer, type WorkQueueServer } from "./unit-queue-worker";
 import { selectBuildPackages } from "./publishable-packages";
+import { FINGERPRINT_FILE } from "./build-fingerprint";
 import { git } from "./lib/git";
 
 const WORKSPACE_GIT = {
@@ -68,6 +69,41 @@ function dependencyDirectories(root: string): string[] {
   if (!directories.includes("node_modules"))
     throw new Error("Unit workers need the parent's frozen dependency install");
   return directories;
+}
+
+/**
+ * The prepared tree's build seed (#5808): each package's recorded build
+ * fingerprint, build info and `dist/` in this checkout, copied into the
+ * prepared tree in that order. Its private build then reuses a package only
+ * while that fingerprint still matches the prepared tree's own inputs and the
+ * copied outputs, and compiles every other package, as a repeat `bun run build`
+ * does (docs/decisions/incremental-build.md). A checkout without outputs seeds
+ * nothing. Build outputs embed no checkout path, so a reused package is the
+ * same bytes the private build would write.
+ */
+function buildSeedCopies(root: string, template: string) {
+  return readdirSync(join(root, "packages"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(template, "packages", entry.name)))
+    .flatMap((entry) => {
+      const dir = join(root, "packages", entry.name);
+      const outputs = [FINGERPRINT_FILE, "tsconfig.build.tsbuildinfo", "dist"]
+        .map((name) => join(dir, name))
+        .filter((path) => existsSync(path));
+      return outputs.length
+        ? [
+            {
+              name: `prepared unit tree build seed packages/${entry.name}`,
+              argv: [
+                "cp",
+                "--archive",
+                "--reflink=auto",
+                ...outputs,
+                join(template, "packages", entry.name),
+              ],
+            },
+          ]
+        : [];
+    });
 }
 
 function removeOverlayScratch(path: string) {
@@ -797,6 +833,7 @@ async function bootstrapPreparedTree(
   let helperStarted = false;
   let checkoutMs = 0,
     dependencyCopyMs = 0,
+    buildSeedMs = 0,
     primaryFailure: unknown;
   const cleanupFailures: unknown[] = [];
   async function finishPreparedTree() {
@@ -857,6 +894,7 @@ async function bootstrapPreparedTree(
             preparedTree: {
               checkoutMs,
               dependencyCopyMs,
+              buildSeedMs,
               preparationMs: setup.preparationMs ?? null,
             },
           },
@@ -887,6 +925,9 @@ async function bootstrapPreparedTree(
       2,
     );
     dependencyCopyMs = performance.now() - copying;
+    const seeding = performance.now();
+    await runCommands(buildSeedCopies(root, template), root, 2);
+    buildSeedMs = performance.now() - seeding;
     const filesPath = join(container, "files.json");
     await Bun.write(filesPath, JSON.stringify(files));
     helperStarted = true;

@@ -16,7 +16,9 @@ import {
   CI_WORKFLOWS,
   checkCIWorkflows,
   mergeWorkflowProblems,
+  isSeedWait,
   publicationWorkflowProblems,
+  SEED_WAIT_MINUTES,
   WORKSPACE_BUILD_ARTIFACT,
   WORKSPACE_BUILD_CONSUMERS,
   workflowProblems,
@@ -330,7 +332,12 @@ describe("runtime environment setup and proof budgets", () => {
     test(`${name} retains a full proof budget after bounded environment setup`, () => {
       expect(setup["timeout-minutes"]).toBe(12);
       expect(proof["timeout-minutes"]).toBe(proofMinutes);
-      expect(job["timeout-minutes"]).toBe(12 + proofMinutes + 3);
+      // Unit also waits for the build started beside its setup, in its own step (#5808).
+      const seed = job.steps.find(isSeedWait);
+      const seedMinutes = name === "unit" ? SEED_WAIT_MINUTES : 0;
+      if (name === "unit") expect(seed?.["timeout-minutes"]).toBe(SEED_WAIT_MINUTES);
+      else expect(seed).toBeUndefined();
+      expect(job["timeout-minutes"]).toBe(12 + seedMinutes + proofMinutes + 3);
       expect(setup.if).toBeUndefined();
       expect(proof.if).toBeUndefined();
       expect(setup["continue-on-error"]).toBeUndefined();
@@ -1355,6 +1362,7 @@ describe("the shared local actions obey the workflow rules (#5259)", () => {
       "plan",
       "proof-diagnostics",
       "runtime-summary",
+      "seed-build",
       "setup",
       "workspace-build",
     ]);

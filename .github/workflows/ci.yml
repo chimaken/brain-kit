@@ -182,8 +182,9 @@ jobs:
     if: ${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.unit == 'true' }}
     runs-on: ubuntu-24.04
     # Separate network setup from the unchanged proof budget (#2658).
-    # 12 minutes setup + 30 minutes proof + 3 minutes for other steps.
-    timeout-minutes: 45
+    # 12 minutes setup + 5 minutes for the build started beside it (#5808)
+    # + 30 minutes proof + 3 minutes for other steps.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +198,12 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           backend: copyfile
+      # The prepared tree's private build otherwise starts only after planning,
+      # runtime setup and Chrome warm-up; it reuses what this build verifiably matches (#5808).
+      - name: Start the workspace build beside setup
+        uses: ./.github/actions/seed-build
+        with:
+          phase: start
       - name: Recompute affected proof on the actual checkout
         uses: ./.github/actions/plan
         with:
@@ -209,6 +216,11 @@ jobs:
         if: matrix.shard == 1
         timeout-minutes: 3
         run: sudo -n python3 scripts/offline-command-proof.py --uid "$(id -u)" --gid "$(id -g)" --groups "$(id -G | tr ' ' ',')"
+      - name: Finish the workspace build started beside setup
+        timeout-minutes: 5
+        uses: ./.github/actions/seed-build
+        with:
+          phase: wait
       - name: Docker-driving tests in network-disabled containers
         timeout-minutes: 30
         env:

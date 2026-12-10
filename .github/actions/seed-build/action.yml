@@ -1,0 +1,17 @@
+name: Workspace build beside unit setup
+description: >-
+  Starts `bun run build --jobs=2` in the background once dependencies are
+  installed, or waits for it and prints its log (#5808). The unit proof's
+  prepared tree copies each package's outputs and reuses only those whose
+  build fingerprint still matches; it compiles every other package itself.
+inputs:
+  phase:
+    description: "`start` the build, or `wait` for it to finish."
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SEED_PHASE: ${{ inputs.phase }}
+      run: bash scripts/ci-seed-build.sh "$SEED_PHASE"

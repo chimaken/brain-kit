@@ -374,7 +374,7 @@ test("the workflow is ci.yml's category jobs with per-PR cancellation and an agg
     ],
     [
       "DRIFTED_LIMIT",
-      text.replace("timeout-minutes: 45", "timeout-minutes: 44"),
+      text.replace("timeout-minutes: 50", "timeout-minutes: 49"),
       "unit: must be ci.yml's unit job",
     ],
     [
@@ -406,7 +406,7 @@ test("the workflow is ci.yml's category jobs with per-PR cancellation and an agg
   expect(
     heavyFeedbackWorkflowProblems(
       text,
-      ci.replace("timeout-minutes: 45", "timeout-minutes: 44"),
+      ci.replace("timeout-minutes: 50", "timeout-minutes: 49"),
     ).join("\n"),
     "CI_EDIT_ALONE",
   ).toContain("unit: must be ci.yml's unit job");

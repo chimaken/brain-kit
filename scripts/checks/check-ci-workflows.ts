@@ -114,6 +114,8 @@ const SHARED_STEPS: Record<string, readonly string[]> = {
     "browser_determinism",
   ],
   "workspace-build": ["pack", "browser", "layout", "endurance", "browser_determinism"],
+  // Started beside setup and waited for before the proof (#5808): the prepared tree reuses what it verifiably built.
+  "seed-build": ["unit"],
   "build-workspace": ["build"],
   "pack-probe": ["pack"],
   "runtime-summary": ["unit", "runtime", "runtime_host", "determinism"],
@@ -131,6 +133,17 @@ const SHARED_STEPS: Record<string, readonly string[]> = {
     "endurance",
   ],
 };
+
+/** The unit job's wait for the build started beside its setup; the seed script stops the build before it (#5808). */
+export const SEED_WAIT_MINUTES = 5;
+
+/** The seed build's wait step, as written or with its one-step local action expanded. */
+export function isSeedWait(step: Step): boolean {
+  return (
+    (step.uses === "./.github/actions/seed-build" && step.with?.phase === "wait") ||
+    (step.run === 'bash scripts/ci-seed-build.sh "$SEED_PHASE"' && step.env?.SEED_PHASE === "wait")
+  );
+}
 
 /** The diagnostic upload the shared action makes: kept after a failure, with every hidden file, for a week. */
 const DIAGNOSTIC_UPLOAD = {
@@ -509,8 +522,17 @@ export function workflowProblems(
         fail(`${name}: environment setup must have its separate 12-minute limit`);
       if (proof?.["timeout-minutes"] !== proofMinutes)
         fail(`${name}: proof must retain its ${proofMinutes}-minute limit`);
+      // The unit job waits for the build started beside its setup in a step of its own (#5808).
+      const seed = name === "unit" ? job?.steps?.find(isSeedWait) : undefined;
+      if (name === "unit" && seed?.["timeout-minutes"] !== SEED_WAIT_MINUTES)
+        fail(`unit: the seed build wait must have its separate ${SEED_WAIT_MINUTES}-minute limit`);
       const limit = job?.["timeout-minutes"];
-      if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 12 + proofMinutes + 3)
+      const seedMinutes = name === "unit" ? SEED_WAIT_MINUTES : 0;
+      if (
+        typeof limit !== "number" ||
+        !Number.isInteger(limit) ||
+        limit < 12 + seedMinutes + proofMinutes + 3
+      )
         fail(`${name}: job limit must cover setup, proof and 3 minutes of other steps`);
     }
     // Matrices, the merge path and the cost refresh share one shard table; a drifted matrix would strand a partition.

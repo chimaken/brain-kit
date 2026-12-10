@@ -989,3 +989,71 @@ test("fast file ${i}", async () => {
     rmSync(w2.root, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("the prepared tree reuses what its checkout built from the same inputs and compiles the rest (#5808)", async () => {
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
+  const { root, write } = fixture;
+  const reports = join(root, "tmp/prepared-seed-reports"),
+    shared = join(root, "tmp/shared");
+  mkdirSync(shared, { recursive: true });
+  write(
+    "tests/voyage.test.ts",
+    `import {test} from "bun:test";
+import {readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+test("the prepared tree's outputs", () => {
+  for (const name of ["ithaca","troy"])
+    writeFileSync(join(${JSON.stringify(shared)},name+".js"),readFileSync(join(process.cwd(),"packages",name,"dist/index.js"),"utf8"));
+});\n`,
+  );
+  runGit(root, "init", "-q");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "Seed fixture");
+  // The checkout builds both packages, as the hosted unit job's background build does.
+  const built = Bun.spawnSync([process.execPath, "scripts/build.ts", "--jobs=2"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(built.exitCode, new TextDecoder().decode(built.stderr)).toBe(0);
+  // Then troy's committed source moves on: the checkout's troy build no longer matches it.
+  write(
+    "packages/troy/src/index.ts",
+    'export const cargo = 2; export const port = (value?: { name?: string }) => value?.name ?? "Ithaca";\n',
+  );
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "Troy changes after the checkout built");
+  let passed = false;
+  try {
+    await runUnitWorkers(root, ["tests/voyage.test.ts"], undefined, reports, {
+      workers: 2,
+      preparedTree: true,
+    });
+    const receipts = readdirSync(reports).filter((name) =>
+      /^unit-prepared-build-.*-probe\.json$/.test(name),
+    );
+    expect(receipts).toHaveLength(1);
+    const probe = JSON.parse(readFileSync(join(reports, receipts[0]!), "utf8"));
+    const reused = Object.fromEntries(
+      probe.packages.map((pkg: { name: string; reused?: boolean }) => [
+        pkg.name,
+        pkg.reused === true,
+      ]),
+    );
+    expect(reused.ithaca, "SEEDED_PACKAGE_REUSED").toBe(true);
+    expect(reused.troy, "STALE_SEED_RECOMPILED").toBe(false);
+    expect(
+      readFileSync(join(shared, "troy.js"), "utf8"),
+      "TROY_BUILT_FROM_ITS_OWN_SOURCE",
+    ).toContain("cargo = 2");
+    expect(readFileSync(join(shared, "ithaca.js"), "utf8")).toContain("cargo = 1");
+    const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
+    expect(summary.proofPassed).toBe(true);
+    expect(summary.cleanupPassed).toBe(true);
+    expect(summary.preparedTree.buildSeedMs).toBeGreaterThan(0);
+    passed = true;
+  } finally {
+    if (passed) rmSync(root, { recursive: true, force: true });
+    else console.error(`Prepared seed fixture retained for diagnosis: ${root}`);
+  }
+}, 60_000);
