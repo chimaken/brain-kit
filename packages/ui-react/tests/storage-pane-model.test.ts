@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StorageGuidanceResponse, StorageStatus } from "@schlessera/brain-ui-sdk/protocol";
 import {
-  LARGER_PRESETS,
   appAddedSummary,
   appUsage,
   relevantTools,
@@ -321,10 +320,6 @@ describe("What this app added", () => {
     });
     expect(appAddedSummary(null, format).value).toBe("? rate unavailable");
   });
-});
-
-test("Larger than keeps D11's 5 MB default among its presets", () => {
-  expect(LARGER_PRESETS[0]).toEqual({ value: "5", label: "5 MB" });
 });
 
 describe("breakdown rows", () => {

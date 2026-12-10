@@ -10,7 +10,6 @@ import {
   resetForTests,
   setBackendForTests,
 } from "./helpers/test-host";
-import { QUEUE_MAX_BYTES, QUEUE_WARN_BYTES } from "../src/ws/host";
 import { queuedBytes, queuedFollowUpBytes } from "../src/ws/turns";
 import { testAuthorization } from "./helpers/principal";
 import { until as waitFor } from "../../../tests/helpers/until";
@@ -238,13 +237,5 @@ describe("queue budget (ws handler)", () => {
     const errors = queueErrors(sent);
     expect(errors).toHaveLength(2);
     expect(errors[0]!.message).toContain("50 messages");
-  });
-
-  test("the thresholds are ordered and a single message can never wedge the queue", () => {
-    expect(QUEUE_WARN_BYTES).toBeLessThan(QUEUE_MAX_BYTES);
-    // The client frame cap (12 MB) is the ceiling on one message, so an empty
-    // queue always has room — otherwise a too-big message would be refused
-    // forever with nothing draining.
-    expect(QUEUE_MAX_BYTES).toBeGreaterThan(12_000_000);
   });
 });

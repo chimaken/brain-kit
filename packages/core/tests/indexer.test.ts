@@ -692,8 +692,6 @@ describe("embedding provider change (mismatch requires --force)", () => {
       expect(cached[0].v).toContain("Fake description of");
     },
   );
-
-  test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
 
 describe("asset cache non-poisoning", () => {
@@ -1314,8 +1312,6 @@ describe("provider failure semantics (fake provider)", () => {
       expect(assetVectors.n).toBe(2);
     },
   );
-
-  test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
 
 describe("sidecar cache pruning", () => {
@@ -2347,8 +2343,6 @@ describe("an unchanged chunk keeps its vector (#417)", () => {
     expect(counting.embedded.length).toBe(3);
     expect(stats.embeddings).toBe(3);
   });
-
-  test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
 
 describe("chunk contexts get the document's summary (#427)", () => {
@@ -2388,8 +2382,6 @@ describe("chunk contexts get the document's summary (#427)", () => {
       ]);
     },
   );
-
-  test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
 
 describe("assets git ignores are not indexed (#433)", () => {

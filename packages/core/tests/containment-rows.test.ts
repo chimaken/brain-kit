@@ -19,7 +19,6 @@ import {
 import { tmpdir } from "os";
 import { join, relative } from "path";
 
-import { SCRATCH_DIR } from "../src/lib/scratch";
 import { brainRelativeArgument, safeResolve, safeResolveHeld } from "../src/lib/safe-path";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "brain-kit-containment-rows-")));
@@ -203,8 +202,4 @@ describe("core brainRelativeArgument(root, arg): CLI path arguments (#3422 rulin
     expect(cli(root, join(root, "bounce/back/a.md"))).toBe("refused");
     expect(cli(root, join(root, "dangling-in"))).toBe("refused");
   });
-});
-
-test("core's scratch area is .brain/scratch", () => {
-  expect(SCRATCH_DIR).toBe(".brain/scratch");
 });

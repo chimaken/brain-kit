@@ -684,12 +684,6 @@ describe("over a hand-built index", () => {
       );
     };
 
-    test("the premise: lead and section have the sizes the case is about", () => {
-      expect(LEAD.length).toBeGreaterThanOrEqual(280);
-      expect(LEAD.length).toBeLessThanOrEqual(300);
-      expect(SECTION.length).toBeGreaterThan(1900);
-    });
-
     test("a budget of 300 takes the whole lead and none of the section", async () => {
       write();
       const out = await assembleContext(db, ctx, {

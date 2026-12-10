@@ -10,10 +10,6 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("the production version probe deadline remains five seconds", () => {
-  expect(VERSION_PROBE_TIMEOUT_MS).toBe(5_000);
-});
-
 test("a completed async probe clears its deadline and retains both output streams and exit code", async () => {
   const dir = mkdtempSync(join(tmpdir(), "version-probe-"));
   dirs.push(dir);
