@@ -5,6 +5,7 @@
  * its epochs stay with the exact login that opened them.
  */
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1334,13 +1335,6 @@ test("live start: another owner login opens voice on the retained history; a for
     catalog,
     conversationProvider: live.provider,
   });
-  const until = async (check: () => boolean) => {
-    const limit = Date.now() + 5000;
-    while (!check()) {
-      if (Date.now() > limit) throw Error("Live start checkpoint unavailable");
-      await Bun.sleep(1);
-    }
-  };
   const device = async (principal: Principal) => {
     const frames: any[] = [],
       ws = { send: (data: string) => frames.push(JSON.parse(data)) } as WSContext;

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,11 +95,7 @@ async function fixture() {
       const gate = new Int32Array(new SharedArrayBuffer(8));
       const done = control.call("hold", gate);
       holds.push({ gate, done });
-      const deadline = Date.now() + 2000;
-      while (!Atomics.load(gate, 1)) {
-        if (Date.now() > deadline) throw Error("native writer did not hold");
-        await Bun.sleep(1);
-      }
+      await until(() => Atomics.load(gate, 1) !== 0, "native writer did not hold", 2_000);
       expect(writer.offloop).toBe(true);
     },
     async close() {

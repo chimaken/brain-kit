@@ -10,6 +10,7 @@ import { createWsHandlers } from "../src/ws/connection";
 import type { RunningTurn } from "../src/ws/turns";
 import { closeDb, resetForTests, setBackendForTests, testHost } from "./helpers/test-host";
 import { testPrincipal } from "./helpers/principal";
+import { until } from "../../../tests/helpers/until";
 
 /**
  * How a request settled within a second: its rejection message, "resolved", or
@@ -24,14 +25,6 @@ function settlement(request: Promise<unknown>): Promise<string> {
     ),
     Bun.sleep(1_000).then(() => "unsettled"),
   ]);
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (condition()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error("host did not start the scripted turn");
 }
 
 describe("closing a host settles pending mask requests", () => {
@@ -81,10 +74,10 @@ describe("closing a host settles pending mask requests", () => {
       { data: JSON.stringify({ type: "chat_message", text: "Mark the sail" }) } as MessageEvent,
       { send() {} },
     );
-    await until(() => bridges.length === 1);
+    await until(() => bridges.length === 1, "host to start the scripted turn", 1_000);
 
     const mask = bridges[0]!.requestMask!("assets/sail.png", "The torn corner");
-    await until(() => host.coordinator.pendingMask.size === 1);
+    await until(() => host.coordinator.pendingMask.size === 1, "pending mask request", 1_000);
     await host.close();
 
     expect(await settlement(mask), "MASK_SETTLED_ON_CLOSE").toBe("Server shutting down");

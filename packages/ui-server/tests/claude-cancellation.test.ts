@@ -12,7 +12,7 @@ import { standInFixtureRouteInputs } from "../../ui-backend-claude/tests/helpers
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import type { WSContext } from "../src/ws/clients.js";
@@ -125,15 +125,7 @@ for (const mode of [
     try {
       requireTurnFreeSpace(brain);
       app = await createFixtureApp({
-        config: resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: join(root, "ui.db"),
-          HOST: "127.0.0.1",
-          AUTH_MODE: "none",
-          NODE_ENV: "test",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-        }),
+        config: testServerConfig({ brain, db: join(root, "ui.db") }),
         registry: createStaticBackendRegistry([backend], backend.id),
         observability: createRecordingObservability(),
       });

@@ -18,7 +18,8 @@ import {
 } from "./helpers/native-app-fixture.js";
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createRecordingObservability } from "../src/observability";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
+import { git } from "../../core/tests/git-fixture";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { journalDatabasePath } from "../src/db/journal-database";
 import { installFakeBrain } from "./helpers/fake-brain-cli";
@@ -32,20 +33,6 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-function git(cwd: string, ...args: string[]) {
-  const result = Bun.spawnSync(["/usr/bin/git", ...args], {
-    cwd,
-    env: {
-      PATH: "/usr/bin:/bin",
-      HOME: "/nonexistent",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
-  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
-  return result.stdout.toString().trim();
-}
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-sync-policy-app-"));
@@ -80,14 +67,7 @@ function fixture() {
   git(other, "commit", "-m", "Open GitHub writes to Ithaca");
   git(other, "push", "origin", "main");
   installFakeBrain(brain, { real: true });
-  const serverConfig = resolveServerConfig({
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    DB_PATH: join(root, "ui.db"),
-    BRAIN_PATH: brain,
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-  });
+  const serverConfig = testServerConfig({ brain, db: join(root, "ui.db") });
   const native = createNativeAppFixture(brain);
   closers.push(native.close);
   serverConfig.nativeBrain = native.nativeBrain;

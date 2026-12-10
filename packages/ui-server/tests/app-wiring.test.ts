@@ -21,6 +21,7 @@ import {
   createRecordingObservability,
 } from "../src/observability/index";
 import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
 import { bundledClaudeBinary } from "./helpers/claude-binary";
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { makeFakeBackend } from "./helpers/fake-backend";
@@ -697,16 +698,14 @@ describe("app wiring — request logging", () => {
     const observability = createRecordingObservability();
     const backend = makeFakeBackend({ id: "fake" });
     const wired = await createApp({
-      config: resolveServerConfig({
-        AUTH_MODE: "proxy",
-        TRUST_PROXY: "1",
-        PROXY_AUTH_HEADER: "x-forwarded-user",
-        HOST: "127.0.0.1",
-        DB_PATH: ":memory:",
-        BRAIN_PATH: process.env.BRAIN_PATH,
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain: process.env.BRAIN_PATH ?? TEST_BRAIN, db: ":memory:" },
+        {
+          AUTH_MODE: "proxy",
+          TRUST_PROXY: "1",
+          PROXY_AUTH_HEADER: "x-forwarded-user",
+        },
+      ),
       observability,
       registry: createStaticBackendRegistry([backend], backend.id),
     });
@@ -738,16 +737,14 @@ describe("app wiring — request logging", () => {
     });
     const backend = makeFakeBackend({ id: "fake" });
     const wired = await createApp({
-      config: resolveServerConfig({
-        AUTH_MODE: "proxy",
-        TRUST_PROXY: "1",
-        PROXY_AUTH_HEADER: "x-forwarded-user",
-        HOST: "127.0.0.1",
-        DB_PATH: ":memory:",
-        BRAIN_PATH: process.env.BRAIN_PATH,
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain: process.env.BRAIN_PATH ?? TEST_BRAIN, db: ":memory:" },
+        {
+          AUTH_MODE: "proxy",
+          TRUST_PROXY: "1",
+          PROXY_AUTH_HEADER: "x-forwarded-user",
+        },
+      ),
       observability: createObservability({ loggerProvider }),
       registry: createStaticBackendRegistry([backend], backend.id),
     });

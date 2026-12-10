@@ -18,6 +18,7 @@ import { createHostBoundary } from "../src/brain/host-boundary";
 import { createUiDb } from "../src/db/client";
 import { createWriterGate } from "../src/brain/writer-gate";
 import { readRemovalFacts } from "../src/storage/removal-facts";
+import { git } from "../../core/tests/git-fixture";
 function files(root: string): string[] {
   return readdirSync(root)
     .sort()
@@ -41,17 +42,8 @@ test("real removal review evaluates Git in a disposable native worker without lo
   mkdirSync(join(brain, "attachments"));
   writeFileSync(join(brain, "attachments/chart.pdf"), Buffer.from([0, 255, 13]));
   writeFileSync(join(brain, "voyage.md"), "[Chart](attachments/chart.pdf)\n");
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-C", brain, ...args], {
-      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString();
-  };
-  git("init");
-  git("add", "attachments/chart.pdf");
+  git(brain, "init");
+  git(brain, "add", "attachments/chart.pdf");
   const native = createNativeAppFixture(brain),
     dbPath = join(root, "ui.sqlite"),
     db = createUiDb(dbPath),

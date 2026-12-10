@@ -1,5 +1,6 @@
 /** Production cron -> boundary.launch -> native publisher; copied inputs and mocked worker execution. */
 import { expect, spyOn, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import * as sdk from "@schlessera/brain-host-runtime/internal";
 import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,20 +22,12 @@ for (const mode of ["success", "failed", "truncated", "missing-eof", "human"] as
       brain = join(root, "brain"),
       dbPath = join(root, "ui.db");
     mkdirSync(brain);
-    const git = (cwd: string, ...args: string[]) => {
-      const p = Bun.spawnSync(["git", "-C", cwd, ...args], {
-        stdin: Buffer.from("Ithaca harbour"),
-        stdout: "pipe",
-        stderr: "pipe",
-        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-      });
-      expect(p.exitCode, p.stderr.toString()).toBe(0);
-      return p.stdout.toString();
-    };
     mkdirSync(join(brain, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(brain, "node_modules/.bin/brain"), "#!/bin/sh\nexit 125\n", { mode: 0o755 });
     git(brain, "init", "-q");
-    const hash = git(brain, "hash-object", "-w", "--stdin").trim();
+    const blobInput = join(root, "harbour.txt");
+    writeFileSync(blobInput, "Ithaca harbour");
+    const hash = git(brain, "hash-object", "-w", blobInput);
     writeFileSync(join(brain, "registry.md"), "Odysseus before");
     const before = git(brain, "count-objects", "-v"),
       fixture = await nativeOutputFixture(root, brain),
@@ -140,7 +133,7 @@ for (const mode of ["success", "failed", "truncated", "missing-eof", "human"] as
         expect(git(brain, "count-objects", "-v"), "CRON_UNCERTAIN_GIT_STAGE_IS_DISCARDED").toBe(
           before,
         );
-      expect(git(brain, "cat-file", "blob", hash).trim()).toBe("Ithaca harbour");
+      expect(git(brain, "cat-file", "blob", hash)).toBe("Ithaca harbour");
       expect(readFileSync(join(brain, "registry.md"), "utf8")).toBe("Athena after");
       if (mode === "human") expect(output, "CRON_HUMAN_OUTPUT_UNCHANGED").toBe(human);
       else if (published) expect(output).toBe(json);

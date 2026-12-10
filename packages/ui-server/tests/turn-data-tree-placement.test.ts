@@ -239,6 +239,7 @@ test("a view no manager acquired keeps the temporary copy, even where another ch
   });
   try {
     expect(
+      // tmp-path: checks a view tree's root against production's temp prefix
       tree.mount!.root.startsWith(join(tmpdir(), "brain-turn-data-")),
       "UNACQUIRED_VIEW_TREE_IS_TEMPORARY",
     ).toBe(true);

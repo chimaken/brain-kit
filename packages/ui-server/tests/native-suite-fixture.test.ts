@@ -8,7 +8,7 @@ import * as output from "../../host-runtime/src/server/worker-native-output.js";
 import * as native from "./helpers/native-app-fixture.js";
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
 import { installNativeBrainClientFixtures } from "./helpers/native-brain-client-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import {
@@ -130,6 +130,7 @@ for (const [name, fixtures, acquire] of [
       options?: fs.EncodingOption | fs.BufferEncodingOption,
     ) => {
       const state = Reflect.apply(mkdtemp, fs, [prefix, options]);
+      // tmp-path: matches the prefix of state directories the fixture makes with mkdtemp
       if (prefix.startsWith(join(tmpdir(), "odysseus-host-state-"))) hostStates.push(String(state));
       return state;
     };
@@ -253,14 +254,7 @@ test("two generated apps close real databases while a legitimate native owner re
   const unrelated = ownClose(scope, native.createNativeAppFixture(brainPath));
   const sharedStartup = startup.prepareNativeWorkerStartupView;
   const sharedOutput = output.prepareNativeWorkerOutput;
-  const config = resolveServerConfig({
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    BRAIN_PATH: brainPath,
-    DB_PATH: ":memory:",
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-  });
+  const config = testServerConfig({ brain: brainPath, db: ":memory:" });
   const backend = makeFakeBackend({ id: "fake" });
   const registry = createStaticBackendRegistry([backend], backend.id);
   const apps: Awaited<ReturnType<typeof native.createFixtureApp>>[] = [];

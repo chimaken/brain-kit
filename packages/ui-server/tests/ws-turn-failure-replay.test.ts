@@ -23,6 +23,7 @@ import {
 } from "./helpers/test-host";
 import type { WSContext } from "../src/ws/clients";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
+import { until } from "../../../tests/helpers/until";
 
 const TEST_DB = `/tmp/brain-ui-failure-replay-${process.pid}.db`;
 let brainPath: string;
@@ -46,11 +47,7 @@ function unlinked(messages: SessionHistoryMessage[]): SessionHistoryMessage[] {
 }
 
 async function settled(complete: () => boolean) {
-  for (let i = 0; i < 200; i++) {
-    if (complete() && !testHost().coordinator.isTurnActive()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error("turn did not settle");
+  await until(() => complete() && !testHost().coordinator.isTurnActive(), "turn to settle", 1_000);
 }
 
 /** Real backend history normalizers, with only their transcript transport replaced. */
@@ -505,7 +502,7 @@ for (const id of ["claude", "pi"] as const)
       const release = h.holdHistory();
       const sending = h.send(live);
       try {
-        for (let i = 0; i < 200 && h.reads === 0; i++) await Bun.sleep(5);
+        await until(() => h.reads > 0, "terminal history read to start", 1_000);
         expect(h.frames.filter((frame) => frame.type === "result")).toHaveLength(1);
         expect(h.reads).toBe(1);
         const frames: ServerMessage[] = [];
@@ -534,8 +531,7 @@ for (const id of ["claude", "pi"] as const)
       const release = h.holdEnd();
       const sending = h.send();
       try {
-        for (let i = 0; i < 200 && !h.frames.some((frame) => frame.type === "result"); i++)
-          await Bun.sleep(5);
+        await until(() => h.frames.some((frame) => frame.type === "result"), "result frame", 1_000);
         // Servers stamp the turn id on every frame (protocol.ts, RESERVED).
         const result = h.frames.find(
           (frame): frame is Extract<ServerMessage, { type: "result" }> & { turnId?: string } =>
@@ -549,6 +545,7 @@ for (const id of ["claude", "pi"] as const)
           { send: (data) => frames.push(JSON.parse(data)) },
           { type: "session_resume", sessionId: "s1" },
         );
+        // attempt-loop: bounded negative-hold probe while turn end is held before release()
         for (let i = 0; i < 20 && !frames.some((frame) => frame.type === "session_history"); i++)
           await Bun.sleep(5);
         release();

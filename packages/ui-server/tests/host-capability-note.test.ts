@@ -6,7 +6,8 @@ import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { workerSandboxNote } from "@schlessera/brain-host-runtime/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createPrincipal } from "../src/db/principals.js";
@@ -16,14 +17,6 @@ import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { fakeLiveProvider, SILENCE } from "./helpers/live-conversation.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
-
-async function until(check: () => boolean, diagnostic: () => unknown) {
-  const end = Date.now() + 5000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(JSON.stringify(diagnostic()));
-    await Bun.sleep(5);
-  }
-}
 
 test("actual hosted admission supplies only real journal/revert capabilities, including voice and hosts missing either service", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "odysseus-capability-note-")),
@@ -57,15 +50,7 @@ test("actual hosted admission supplies only real journal/revert capabilities, in
   });
   const registry = createStaticBackendRegistry([backend], backend.id);
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig({ brain, db: resolve(root, "ui.db") }),
     registry,
     conversationProvider: live.provider,
     observability: createRecordingObservability(),

@@ -7,24 +7,15 @@ import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { createWriterGate, type GateHold } from "../src/brain/writer-gate.js";
 import { createUiDb } from "../src/db/client.js";
 import { gitCheckIgnored } from "../src/schedules/service.js";
+import { git } from "../../core/tests/git-fixture";
 
 function fixture(attached = true, repository = true) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-schedule-gate-")),
     brain = join(root, "brain");
   mkdirSync(brain);
-  const git = Bun.which("git", { PATH: "/usr/bin:/bin" });
-  if (!git) throw Error("Schedule admission proof requires installed Git");
-  if (repository)
-    expect(
-      Bun.spawnSync([git, "init", "-q", brain], {
-        env: {
-          PATH: "/usr/bin:/bin",
-          HOME: root,
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-        },
-      }).exitCode,
-    ).toBe(0);
+  const gitBin = Bun.which("git", { PATH: "/usr/bin:/bin" });
+  if (!gitBin) throw Error("Schedule admission proof requires installed Git");
+  if (repository) git(brain, "init", "-q");
   writeFileSync(join(brain, ".gitignore"), "ignored.md\n");
   const db = createUiDb(join(root, "ui.db")),
     gate = createWriterGate(db, brain, { pollMs: 5 });
@@ -42,7 +33,7 @@ function fixture(attached = true, repository = true) {
     if (argv[0] === "git") {
       spawnRows.push(gate.holders());
       // The host fallback control uses real Git with only fixture configuration.
-      return original([git, ...argv.slice(1)], {
+      return original([gitBin, ...argv.slice(1)], {
         ...options,
         env: {
           ...options.env,

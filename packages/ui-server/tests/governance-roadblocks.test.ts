@@ -5,6 +5,7 @@
  * backend actually relays them, in the Odysseus world.
  */
 import { describe, expect, test, spyOn } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { Database } from "bun:sqlite";
 
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
@@ -1046,8 +1047,11 @@ describe("both backends, through the turn recorder", () => {
         (error) => ({ result: null, error: error as Error }),
       );
     try {
-      const deadline = Date.now() + 5000;
-      while (!existsSync(join(root, "ready")) && Date.now() < deadline) await Bun.sleep(5);
+      await until(
+        () => existsSync(join(root, "ready")),
+        "shell reached its in-flight sentinel",
+        5_000,
+      ).catch(() => {});
       expect(existsSync(join(root, "ready")), "shell reached its in-flight sentinel").toBe(true);
       recorder.recordCancellation("athena");
       controller.abort();

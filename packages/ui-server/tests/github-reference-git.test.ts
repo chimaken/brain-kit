@@ -1,5 +1,6 @@
 /** Real Git/TLS wire composition. The runner below deliberately does not claim native isolation. */
 import { expect, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
@@ -128,15 +129,6 @@ const verifyGitReferences = async () => {
     HOME: "/nonexistent",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
-  };
-  const git = (cwd: string, ...args: string[]) => {
-    const result = Bun.spawnSync(["/usr/bin/git", "-C", cwd, ...args], {
-      env: gitEnv,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString().trim();
   };
   let server: ReturnType<typeof Bun.serve> | undefined;
   const db = createUiDb(":memory:");

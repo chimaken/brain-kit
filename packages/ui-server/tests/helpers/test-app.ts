@@ -4,7 +4,7 @@ import { createNativeAppFixture } from "./native-app-fixture.js";
  * while this helper owns the ambient environment and disposable filesystem
  * state needed to boot it safely.
  */
-import { mkdirSync, rmSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -31,8 +31,6 @@ const BASE_ENV = [
   "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS",
   "BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES",
 ] as const;
-
-let nextId = 0;
 
 /**
  * The env each live app saved at boot, oldest first. An app's saved values
@@ -109,11 +107,10 @@ async function settleAll(
  * root. Call once from `beforeAll` and call `teardown` from `afterAll`.
  */
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
-  const id = nextId++;
-  const stem = `brain-ui-test-app-${process.pid}-${id}`;
-  const dbPath = join(tmpdir(), `${stem}.db`);
-  const brainPath = join(tmpdir(), `${stem}-brain`);
-  const piAgentDir = join(tmpdir(), `${stem}-pi`);
+  const stateDir = mkdtempSync(join(tmpdir(), "brain-ui-test-app-"));
+  const dbPath = join(stateDir, "app.db");
+  const brainPath = join(stateDir, "brain");
+  const piAgentDir = join(stateDir, "pi");
   const envKeys = new Set<string>([...BASE_ENV, ...Object.keys(options.env ?? {})]);
   const saved = new Map<string, string | undefined>();
 
@@ -136,12 +133,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   };
 
   const removeTemporaryState = (): void => {
-    for (const suffix of ["", "-shm", "-wal"]) {
-      rmSync(dbPath + suffix, { force: true });
-    }
-    rmSync(brainPath, { recursive: true, force: true });
-    rmSync(piAgentDir, { recursive: true, force: true });
-    rmSync(dbPath + ".journal", { recursive: true, force: true });
+    rmSync(stateDir, { recursive: true, force: true });
   };
 
   mkdirSync(brainPath, { recursive: true });

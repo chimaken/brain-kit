@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createApp } from "../src/app.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { git } from "../../core/tests/git-fixture";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -82,18 +83,15 @@ test("host admission, tool completion and terminal observation produce scoped re
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "password",
-      NODE_ENV: "test",
-      BRAIN_UI_PASSWORD_HASH: await Bun.password.hash(password),
-      COOKIE_SECRET: "odysseus-journal-cookie-secret-0123456789",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      {
+        BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: await Bun.password.hash(password),
+        COOKIE_SECRET: "odysseus-journal-cookie-secret-0123456789",
+      },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
   });
@@ -293,16 +291,10 @@ test("a real mid-turn journal capacity stop emits the named failure and an error
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: dbPath,
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: dbPath },
+      { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath },
+    ),
     registry,
     observability: createRecordingObservability(),
   });
@@ -428,16 +420,10 @@ test("the host observes after a tool result unless the backend proved where that
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
   });
@@ -535,16 +521,10 @@ test("an automatically admitted conversation task keeps real effects, receipts a
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     conversationProvider: live.provider,
     observability: createRecordingObservability(),
@@ -645,16 +625,10 @@ test("an admission refusal retains its filesystem cause in the error and Activit
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: dbPath,
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: dbPath },
+      { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath },
+    ),
     registry,
     observability: createRecordingObservability(),
   });
@@ -760,29 +734,8 @@ test("a new writable session contains checkout failure in both worker and hosted
     ["init", "-q", "-b", "main"],
     ["add", "."],
     ["commit", "-qm", "Set sail"],
-  ]) {
-    const git = Bun.spawnSync(
-      [
-        "git",
-        "-C",
-        checkout,
-        "-c",
-        "user.name=Odysseus",
-        "-c",
-        "user.email=odysseus@ithaca.example",
-        ...args,
-      ],
-      {
-        env: {
-          PATH: "/usr/bin:/bin",
-          HOME: "/nonexistent",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
-      },
-    );
-    expect(git.exitCode, git.stderr.toString()).toBe(0);
-  }
+  ])
+    git(checkout, ...args);
   await writeFile(resolve(checkout, ".gitattributes"), "*.md filter=lfs\n");
   let applied: BrainApplicationResult | undefined,
     masked = false;
@@ -818,16 +771,10 @@ test("a new writable session contains checkout failure in both worker and hosted
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
   });

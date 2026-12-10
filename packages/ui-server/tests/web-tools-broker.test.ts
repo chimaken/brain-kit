@@ -21,6 +21,7 @@ import {
 } from "../src/web-tools/broker.js";
 import { createChildWebExecutor } from "../src/web-tools/child-executor.js";
 import { completeJsonLines } from "./helpers/json-lines.js";
+import { until } from "../../../tests/helpers/until";
 
 let dir: string, broker: WebBroker, receipts: WebReceipt[];
 const FIXTURE = join(import.meta.dir, "fixtures/web-executor.ts");
@@ -92,13 +93,6 @@ const groupGone = (pid: number) => {
     return true;
   }
 };
-async function until(condition: () => boolean, label = "condition not met", ms = 3_000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error(label);
-    await Bun.sleep(20);
-  }
-}
 
 test("the provider list a call may name is the curated catalog", () => {
   expect([...WEB_TOOL_PROVIDERS] as string[], "WEB_PROVIDERS_MATCH_CATALOG").toEqual(

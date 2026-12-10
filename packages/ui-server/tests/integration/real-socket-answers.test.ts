@@ -24,6 +24,7 @@ import { createRecordingObservability } from "../../src/observability/index";
 import { testServerConfig } from "../helpers/test-config";
 import { createStaticBackendRegistry } from "../../src/agent/backend";
 import { makeFakeBackend } from "../helpers/fake-backend";
+import { until } from "../../../../tests/helpers/until";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -163,24 +164,16 @@ function client(
   });
   c.connect();
   cleanups.push(() => c.close());
-  const waitFor = async (predicate: () => boolean, budgetMs = 5000) => {
-    const deadline = Date.now() + budgetMs;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await Bun.sleep(10);
-    }
-    return false;
-  };
-  return { c, frames, events, statuses, waitFor };
+  return { c, frames, events, statuses };
 }
 
 describe("receipts over a real socket", () => {
   test("an answer is accepted once; after a reconnect its status says accepted, and the same submission settles nothing again", async () => {
     const { port, settled } = await start();
     const a = client(`ws://127.0.0.1:${port}/ws`);
-    expect(await a.waitFor(() => a.c.supportsAskReceipts)).toBe(true);
+    await until(() => a.c.supportsAskReceipts, "client supportsAskReceipts");
     a.c.send({ type: "chat_message", text: "Plan the voyage" });
-    expect(await a.waitFor(() => a.frames.some((f) => f.type === "ask_user_request"))).toBe(true);
+    await until(() => a.frames.some((f) => f.type === "ask_user_request"), "ask_user_request");
     const request = a.frames.find((f) => f.type === "ask_user_request") as Extract<
       ServerMessage,
       { type: "ask_user_request" }
@@ -196,26 +189,27 @@ describe("receipts over a real socket", () => {
       answers: { "Which harbour first?": "Ithaca — Ἰθάκη" },
     };
     expect(a.c.send(answer)).toBe(true);
-    expect(await a.waitFor(() => a.frames.some((f) => f.type === "ask_answer_receipt"))).toBe(true);
+    await until(() => a.frames.some((f) => f.type === "ask_answer_receipt"), "ask_answer_receipt");
     expect(a.frames.find((f) => f.type === "ask_answer_receipt")).toMatchObject({
       state: "accepted",
       submissionId: "sub-penelope",
     });
-    expect(await a.waitFor(() => settled.length === 1)).toBe(true);
+    await until(() => settled.length === 1, "answer settled once");
     a.c.close();
 
     // A second connection (the same page after a reload) asks, then repeats.
     const b = client(`ws://127.0.0.1:${port}/ws`);
-    expect(await b.waitFor(() => b.c.supportsAskReceipts)).toBe(true);
+    await until(() => b.c.supportsAskReceipts, "reconnected client supportsAskReceipts");
     b.c.send({
       type: "ask_answer_status",
       requestId: request.requestId,
       submissionId: "sub-penelope",
     });
     b.c.send(answer);
-    expect(
-      await b.waitFor(() => b.frames.filter((f) => f.type === "ask_answer_receipt").length === 2),
-    ).toBe(true);
+    await until(
+      () => b.frames.filter((f) => f.type === "ask_answer_receipt").length === 2,
+      "two ask_answer_receipt frames",
+    );
     expect(
       b.frames
         .filter((f) => f.type === "ask_answer_receipt")
@@ -231,8 +225,8 @@ describe("liveness over a real socket", () => {
     const { port } = await start();
     const r = await relay(port);
     const a = client(r.url, { idleMs: 200, responseMs: 300 });
-    expect(await a.waitFor(() => a.c.supportsAskReceipts)).toBe(true);
-    expect(await a.waitFor(() => a.events.some((e) => e.type === "pong"), 2000)).toBe(true);
+    await until(() => a.c.supportsAskReceipts, "client supportsAskReceipts");
+    await until(() => a.events.some((e) => e.type === "pong"), "pong event", 2_000);
     await Bun.sleep(400);
     expect(a.events.filter((e) => e.type === "stale")).toEqual([]);
     expect(r.state.accepted).toBe(1);
@@ -242,7 +236,7 @@ describe("liveness over a real socket", () => {
     const { port } = await start();
     const r = await relay(port);
     const a = client(r.url, { idleMs: 150, responseMs: 200, connectMs: 300 });
-    expect(await a.waitFor(() => a.c.supportsAskReceipts)).toBe(true);
+    await until(() => a.c.supportsAskReceipts, "client supportsAskReceipts");
     const hellos = () => a.frames.filter((f) => f.type === "server_hello").length;
     expect(hellos()).toBe(1);
 
@@ -250,13 +244,13 @@ describe("liveness over a real socket", () => {
     const cut = Date.now();
     // The socket still reads OPEN: nothing closed it.
     expect(a.c.isConnected).toBe(true);
-    expect(await a.waitFor(() => a.events.some((e) => e.type === "stale"), 3000)).toBe(true);
+    await until(() => a.events.some((e) => e.type === "stale"), "stale liveness event", 3_000);
     const stale = a.events.find((e) => e.type === "stale")!;
     // Detected within idle + response, plus scheduling slack.
     expect(stale.at - cut).toBeLessThan(150 + 200 + 250);
 
     r.heal();
-    expect(await a.waitFor(() => hellos() === 2, 5000)).toBe(true);
+    await until(() => hellos() === 2, "second server_hello after heal", 5_000);
     expect(a.c.supportsAskReceipts).toBe(true);
     expect(r.state.accepted).toBeGreaterThanOrEqual(2);
   });
@@ -266,15 +260,17 @@ describe("liveness over a real socket", () => {
     const r = await relay(port);
     // Long idle interval: only the explicit check can find it in time.
     const a = client(r.url, { idleMs: 60_000, responseMs: 200, connectMs: 300 });
-    expect(await a.waitFor(() => a.c.supportsAskReceipts)).toBe(true);
+    await until(() => a.c.supportsAskReceipts, "client supportsAskReceipts");
     a.c.setForeground(false);
     r.blackhole();
     await Bun.sleep(100);
     r.heal();
     a.c.setForeground(true);
     expect(a.events.at(-1)).toMatchObject({ type: "probe", reason: "check" });
-    expect(
-      await a.waitFor(() => a.frames.filter((f) => f.type === "server_hello").length === 2, 3000),
-    ).toBe(true);
+    await until(
+      () => a.frames.filter((f) => f.type === "server_hello").length === 2,
+      "second server_hello after foreground return",
+      3_000,
+    );
   });
 });

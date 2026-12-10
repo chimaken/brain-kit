@@ -1,4 +1,4 @@
-import { withoutSigningForEach } from "../../core/tests/git-fixture";
+import { git, withoutSigningForEach } from "../../core/tests/git-fixture";
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -27,11 +27,6 @@ import { seedServingDb } from "./helpers/serving-seed.js";
 withoutSigningForEach();
 
 const SECRET = "module-settings-fixture-secret-0123456789";
-function git(root: string, args: string[]): string {
-  const p = Bun.spawnSync(["git", "-C", root, ...args]);
-  expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-  return new TextDecoder().decode(p.stdout).trim();
-}
 
 test("mounted module settings use the real CLI, authenticated principals, validator, revision and one-file commit", async () => {
   const t = await httpContractApp({
@@ -76,13 +71,13 @@ export default {name:"catalog",configSchema:z.object({limit:z.number().int().pos
       `#!${process.execPath}\nprocess.env.BRAIN_ROOT ??=${JSON.stringify(t.brainPath)}; await import(${JSON.stringify(BRAIN_BIN)});\n`,
       { mode: 0o755 },
     );
-    git(t.brainPath, ["init", "--initial-branch=main"]);
-    git(t.brainPath, ["config", "core.fsmonitor", "false"]);
-    git(t.brainPath, ["config", "user.name", "Odysseus"]);
-    git(t.brainPath, ["config", "user.email", "odysseus@example.test"]);
-    git(t.brainPath, ["config", "commit.gpgsign", "false"]);
-    git(t.brainPath, ["add", "brain.config.json", "modules"]);
-    git(t.brainPath, ["commit", "-m", "fixture"]);
+    git(t.brainPath, "init", "--initial-branch=main");
+    git(t.brainPath, "config", "core.fsmonitor", "false");
+    git(t.brainPath, "config", "user.name", "Odysseus");
+    git(t.brainPath, "config", "user.email", "odysseus@example.test");
+    git(t.brainPath, "config", "commit.gpgsign", "false");
+    git(t.brainPath, "add", "brain.config.json", "modules");
+    git(t.brainPath, "commit", "-m", "fixture");
     const owner = seedServingDb(t.app.db, (seeding) =>
       createPrincipal(seeding, {
         authMethod: "password",
@@ -138,7 +133,7 @@ export default {name:"catalog",configSchema:z.object({limit:z.number().int().pos
     expect(preview.status, await preview.clone().text()).toBe(200);
     expect((await preview.json()).values).toEqual({ limit: 11 });
     expect(existsSync(join(t.brainPath, "settings/catalog.json"))).toBe(false);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("1");
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("1");
     expect((await t.fetch(path, request("PUT", { values: { limit: 7 } }))).status).toBe(428);
     expect(
       (
@@ -164,8 +159,8 @@ export default {name:"catalog",configSchema:z.object({limit:z.number().int().pos
     const stale = await t.fetch(path, request("PUT", { values: { limit: 9 } }, snapshot.revision));
     expect(stale.status, await stale.clone().text()).toBe(409);
     expect(readFileSync(join(t.brainPath, "settings/catalog.json"), "utf8")).toBe(bytes);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("2");
-    expect(git(t.brainPath, ["show", "--pretty=", "--name-only", "HEAD"])).toBe(
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("2");
+    expect(git(t.brainPath, "show", "--pretty=", "--name-only", "HEAD")).toBe(
       "settings/catalog.json",
     );
     expect(readFileSync(join(t.brainPath, "brain.config.json"), "utf8")).toBe(config);
@@ -231,13 +226,13 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
       `#!${process.execPath}\nprocess.env.BRAIN_ROOT ??=${JSON.stringify(t.brainPath)}; await import(${JSON.stringify(BRAIN_BIN)});\n`,
       { mode: 0o755 },
     );
-    git(t.brainPath, ["init", "--initial-branch=main"]);
-    git(t.brainPath, ["config", "core.fsmonitor", "false"]);
-    git(t.brainPath, ["config", "user.name", "Odysseus"]);
-    git(t.brainPath, ["config", "user.email", "odysseus@example.test"]);
-    git(t.brainPath, ["config", "commit.gpgsign", "false"]);
-    git(t.brainPath, ["add", "brain.config.json", "career"]);
-    git(t.brainPath, ["commit", "-m", "fixture"]);
+    git(t.brainPath, "init", "--initial-branch=main");
+    git(t.brainPath, "config", "core.fsmonitor", "false");
+    git(t.brainPath, "config", "user.name", "Odysseus");
+    git(t.brainPath, "config", "user.email", "odysseus@example.test");
+    git(t.brainPath, "config", "commit.gpgsign", "false");
+    git(t.brainPath, "add", "brain.config.json", "career");
+    git(t.brainPath, "commit", "-m", "fixture");
     const request = (body: unknown, revision?: string): RequestInit => ({
       method: "POST",
       headers: {
@@ -255,7 +250,7 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
     expect(preview.summary).toContain("2 groups");
     expect(readFileSync(criteriaPath, "utf8")).toBe(original);
     expect(existsSync(join(t.brainPath, "settings/jobs.json"))).toBe(false);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("1");
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("1");
     writeFileSync(criteriaPath, original + "\nKeep new prose.\n");
     const changedCriteria = readFileSync(criteriaPath, "utf8");
     const stale = await t.fetch(path, request({}, preview.revision));
@@ -270,7 +265,7 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
     expect(failedCommit.status, await failedCommit.clone().text()).toBe(500);
     expect(readFileSync(criteriaPath, "utf8")).toBe(changedCriteria);
     expect(existsSync(join(t.brainPath, "settings/jobs.json"))).toBe(false);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("1");
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("1");
     unlinkSync(hook);
     // A real filesystem failure must also leave the second migration target alone.
     const settingsDirectory = join(t.brainPath, "settings");
@@ -281,7 +276,7 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
     expect(failedWrite.status, await failedWrite.clone().text()).toBe(500);
     expect(readFileSync(settingsDirectory, "utf8")).toBe("Keep the blocking file.\n");
     expect(readFileSync(criteriaPath, "utf8")).toBe(changedCriteria);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("1");
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("1");
     unlinkSync(settingsDirectory);
     const migrated = await t.fetch(path, request({}, fresh.revision));
     expect(migrated.status, await migrated.clone().text()).toBe(200);
@@ -290,10 +285,10 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
     expect(result.values.scoring.groups).toEqual(preview.moved.groups);
     expect(result.provenance["scoring.groups"]).toBe("migrated");
     expect(readFileSync(criteriaPath, "utf8")).toContain("Keep new prose.\n");
-    expect(
-      git(t.brainPath, ["show", "--pretty=", "--name-only", "HEAD"]).split("\n").sort(),
-    ).toEqual(["career/criteria.md", "settings/jobs.json"]);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("2");
+    expect(git(t.brainPath, "show", "--pretty=", "--name-only", "HEAD").split("\n").sort()).toEqual(
+      ["career/criteria.md", "settings/jobs.json"],
+    );
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("2");
     const settingsPath = join(t.brainPath, "settings/jobs.json");
     // Existing source spelling can differ from the writer's canonical output.
     writeFileSync(settingsPath, readFileSync(settingsPath, "utf8").replace("{\n", "{   \n"));
@@ -330,7 +325,7 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
     expect(await noOp.json()).toMatchObject({ changed: false, commit: null });
     expect(readFileSync(join(t.brainPath, "settings/jobs.json"), "utf8")).toBe(settings);
     expect(readFileSync(criteriaPath, "utf8")).toBe(migratedCriteria);
-    expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("2");
+    expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("2");
     const legacy =
       "Keep the author's prose.\n<!-- brain:generated:conventions -->\nMixed workflow instructions.\n<!-- /brain:generated:conventions -->\n";
     for (const file of ["CLAUDE.md", "AGENTS.md", "GEMINI.md"])
@@ -344,7 +339,7 @@ test("mounted jobs migration preserves scores and prose, rolls back failed write
       expect(readFileSync(criteriaPath, "utf8")).toBe(migratedCriteria);
       for (const file of ["CLAUDE.md", "AGENTS.md", "GEMINI.md"])
         expect(readFileSync(join(t.brainPath, file), "utf8")).toBe(legacy);
-      expect(git(t.brainPath, ["rev-list", "--count", "HEAD"])).toBe("2");
+      expect(git(t.brainPath, "rev-list", "--count", "HEAD")).toBe("2");
     }
   } finally {
     await t.close();

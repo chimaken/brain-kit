@@ -13,15 +13,9 @@ import { stageShare } from "../src/share/staging.js";
 import { readLiveHistory } from "../src/ws/live-history.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization, testPrincipal } from "./helpers/principal.js";
+import { until } from "../../../tests/helpers/until";
 const gpx =
   '<gpx version="1.1"><trk><trkseg><trkpt lat="2" lon="3"/><trkpt lat="2" lon="3.001"/></trkseg></trk></gpx>';
-async function until(c: () => boolean) {
-  const end = Date.now() + 3000;
-  while (!c()) {
-    if (Date.now() > end) throw Error("timeout");
-    await Bun.sleep(2);
-  }
-}
 test("live history keeps track-file native identity joins before source normalization", async () => {
   const root = await mkdtemp(join(tmpdir(), "odysseus-track-"));
   const staged = await stageShare(root, { files: [new File([gpx], "loop.gpx")] });

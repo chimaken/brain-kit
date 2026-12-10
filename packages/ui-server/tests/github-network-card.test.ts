@@ -27,7 +27,8 @@ import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createPrincipal } from "../src/db/principals.js";
@@ -47,14 +48,6 @@ type Frame = Record<string, unknown> & {
   toolUseId?: string;
   turnId?: string;
 };
-
-async function until(check: () => boolean, diagnostic: () => unknown, ms = 15_000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(JSON.stringify(diagnostic()));
-    await Bun.sleep(5);
-  }
-}
 
 /** A worker's CONNECT through the turn proxy: the status line it got, or "" when the tunnel closed without one. */
 function tunnel(socketPath: string, target: string): Promise<string> {
@@ -176,6 +169,7 @@ async function hostedApp(release: () => Promise<void> = async () => {}) {
             )
             .get(request.turnId!, sessionId),
         () => "the session's safety binding never committed",
+        15_000,
       );
       await release();
       const head = await tunnel(request.workerSandbox!.egress!.socketPath, GITHUB_API);
@@ -183,6 +177,7 @@ async function hostedApp(release: () => Promise<void> = async () => {}) {
       await until(
         () => records().length === seen.length + 1,
         () => "the connection was never recorded",
+        15_000,
       );
       seen.push({ request, head });
       request.bridge.emit({
@@ -204,15 +199,7 @@ async function hostedApp(release: () => Promise<void> = async () => {}) {
   });
   const observability = createRecordingObservability();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig({ brain, db: resolve(root, "ui.db") }),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability,
   });
@@ -256,6 +243,7 @@ async function hostedApp(release: () => Promise<void> = async () => {}) {
     until(
       () => seen.length === count && !app.wsHost.coordinator.isTurnActive(),
       () => ({ seen, records: records() }),
+      15_000,
     );
   return {
     app,
@@ -298,6 +286,7 @@ test("an unclassified api.github.com connection raises the Network card at the l
     await until(
       () => browser.card() !== undefined || hosted.seen.length > 0,
       () => browser.frames,
+      15_000,
     );
     expectCard(browser.card(), hosted.github.reached());
     expect(browser.frames, "GITHUB_NETWORK_CARD_NAMES_WHAT_WAITS").toContainEqual(
@@ -331,6 +320,7 @@ test("declining the Network card refuses the connection with a reason the tool s
     await until(
       () => browser.card() !== undefined || hosted.seen.length > 0,
       () => browser.frames,
+      15_000,
     );
     expectCard(browser.card(), hosted.github.reached());
     browser.answer({ type: "tool_denial", message: "Penelope declines." });
@@ -368,6 +358,7 @@ test("stopping the turn while the Network card waits cancels the connection, wit
     await until(
       () => browser.card() !== undefined || hosted.seen.length > 0,
       () => browser.frames,
+      15_000,
     );
     expectCard(browser.card(), hosted.github.reached());
     const sessionId = browser.frames.find((frame) => frame.type === "session_info")?.sessionId;
@@ -409,6 +400,7 @@ test("a Network card raised while no client is connected is held and delivered t
     await until(
       () => away.frames.some((frame) => frame.type === "session_info"),
       () => away.frames,
+      15_000,
     );
     // The phone locks: the only client leaves before the connection is opened.
     away.close();
@@ -420,6 +412,7 @@ test("a Network card raised while no client is connected is held and delivered t
     await until(
       () => held() || hosted.seen.length > 0,
       () => ({ seen: hosted.seen, records: hosted.records() }),
+      15_000,
     );
     expect(held(), "GITHUB_NETWORK_AWAY_CARD_HELD").toBe(true);
     expect(away.card(), "GITHUB_NETWORK_AWAY_CLIENT_SAW_NOTHING").toBeUndefined();

@@ -25,6 +25,7 @@ import {
 import { authGuard, type AuthRuntime } from "../src/middleware/auth";
 import { principalManagementRoutes } from "../src/middleware/principals";
 import * as controls from "./helpers/dialogue-test-writes";
+import { until } from "../../../tests/helpers/until";
 
 const SECRET = "test-cookie-secret-0123456789abcdef";
 const BRAIN = "ithaca-brain";
@@ -558,11 +559,7 @@ describe("reference grant creation behind a held writer", () => {
       release,
       async hold() {
         held = control.call("holdUntilReleased", gate);
-        const deadline = Date.now() + 2000;
-        while (!Atomics.load(gate, 1)) {
-          if (Date.now() > deadline) throw Error("Ithaca writer did not hold");
-          await Bun.sleep(1);
-        }
+        await until(() => Atomics.load(gate, 1) !== 0, "Ithaca writer to hold", 2_000);
       },
       /** Change a principal from another connection while the writer is held, as a concurrent request would. */
       elsewhere(change: (other: Database) => void) {

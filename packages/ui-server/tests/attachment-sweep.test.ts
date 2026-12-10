@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,8 +227,11 @@ test("concurrent uploads at the pool edge cannot multiply the cap: reservations 
     t.app.db
       .query("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM attachment_reservations")
       .get() as { n: number; b: number };
-  for (const deadline = Date.now() + 5_000; reserved().n < 2 && Date.now() < deadline;)
-    await Bun.sleep(5);
+  await until(
+    () => reserved().n >= 2,
+    () => `ATTACHMENT_STREAMING_UPLOADS_RESERVED: ${JSON.stringify(reserved())}`,
+    5_000,
+  );
   expect(reserved(), "ATTACHMENT_STREAMING_UPLOADS_RESERVED").toEqual({ n: 2, b: 80 });
   // A third cannot fit.
   const third = await t.fetch("/api/drafts/draft-2/files", {

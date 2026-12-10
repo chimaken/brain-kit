@@ -19,6 +19,7 @@ import { createBrainClient, MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 import { createUiDb } from "../src/db/client";
 import { createWriterGate } from "../src/brain/writer-gate";
 import { startScratchPrune } from "../src/cron/scratch-prune";
+import { git } from "../../core/tests/git-fixture";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-maintenance-owner-")),
@@ -250,26 +251,17 @@ test("bounded maintenance kills and reaps an actual output-flooding worker", asy
 
 test("hosted packing publishes real Git packs while preserving refs and history", async () => {
   const f = fixture();
-  const git = (...args: string[]) => {
-    const p = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", f.brain, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
-    expect(p.exitCode, p.stderr.toString()).toBe(0);
-    return p.stdout.toString();
-  };
   try {
-    git("init");
-    git("config", "user.name", "Odysseus");
-    git("config", "user.email", "odysseus@example.invalid");
+    git(f.brain, "init");
+    git(f.brain, "config", "user.name", "Odysseus");
+    git(f.brain, "config", "user.email", "odysseus@example.invalid");
     writeFileSync(join(f.brain, "chart.txt"), "Ithaca");
-    git("add", "chart.txt", "brain.config.ts");
-    git("commit", "-m", "Voyage");
-    git("tag", "departure");
-    const refs = git("show-ref"),
-      history = git("log", "--all", "--format=%H"),
-      reflog = git("reflog", "--all", "--format=%H");
+    git(f.brain, "add", "chart.txt", "brain.config.ts");
+    git(f.brain, "commit", "-m", "Voyage");
+    git(f.brain, "tag", "departure");
+    const refs = git(f.brain, "show-ref"),
+      history = git(f.brain, "log", "--all", "--format=%H"),
+      reflog = git(f.brain, "reflog", "--all", "--format=%H");
     const result = await f.client.storagePack!({ bounded: true });
     expect(result, "STORAGE_HOSTED_PACK_OWNER_COMPLETES").toMatchObject({
       action: "pack",
@@ -279,10 +271,10 @@ test("hosted packing publishes real Git packs while preserving refs and history"
       readdirSync(join(f.brain, ".git", "objects", "pack")).some((name) => name.endsWith(".pack")),
       "STORAGE_HOSTED_PACK_PUBLISHED",
     ).toBe(true);
-    expect(git("show-ref")).toBe(refs);
-    expect(git("log", "--all", "--format=%H")).toBe(history);
-    expect(git("reflog", "--all", "--format=%H")).toBe(reflog);
-    expect(git("show", "HEAD:chart.txt")).toBe("Ithaca");
+    expect(git(f.brain, "show-ref")).toBe(refs);
+    expect(git(f.brain, "log", "--all", "--format=%H")).toBe(history);
+    expect(git(f.brain, "reflog", "--all", "--format=%H")).toBe(reflog);
+    expect(git(f.brain, "show", "HEAD:chart.txt")).toBe("Ithaca");
   } finally {
     await f.close();
   }

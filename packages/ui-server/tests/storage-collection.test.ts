@@ -17,6 +17,7 @@ import { createStorageCoordinator } from "../src/storage/coordinator";
 import { aggregateCollection } from "../src/storage/history-model";
 import { createStorageHistory } from "../src/storage/history-store";
 import { createUiDb } from "../src/db/client";
+import { until } from "../../../tests/helpers/until";
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "storage-odysseus-")),
     brain = join(root, "brain"),
@@ -177,8 +178,7 @@ test("bounded process cancellation reaps the real child", async () => {
     { signal: controller.signal },
   );
   try {
-    for (let i = 0; i < 200 && !existsSync(pidFile); i++)
-      await new Promise((done) => setTimeout(done, 5));
+    await until(() => existsSync(pidFile), "the storage child pid file");
     expect(existsSync(pidFile)).toBe(true);
     // PID 0 would make the reap check below fail falsely: process.kill(0, 0) succeeds.
     const pid = readPositivePid(pidFile, "STORAGE_CHILD_PID_PUBLISHED");
@@ -349,9 +349,9 @@ test("in-tree Git metadata has its own ownership row without running repository 
       "git-metadata",
       new AbortController().signal,
     );
-    const git = result.summary.roots.find((root) => root.category === "git");
-    expect(git, "STORAGE_GIT_OWNER_CATEGORY").toBeDefined();
-    expect(result.entries.find((entry) => entry.name === "config")?.rootId).toBe(git!.id);
+    const gitRoot = result.summary.roots.find((root) => root.category === "git");
+    expect(gitRoot, "STORAGE_GIT_OWNER_CATEGORY").toBeDefined();
+    expect(result.entries.find((entry) => entry.name === "config")?.rootId).toBe(gitRoot!.id);
     expect(result.summary.errors).toEqual([]);
   } finally {
     f.close();

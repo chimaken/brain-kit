@@ -22,14 +22,7 @@ import { generateSignedCookie } from "hono/cookie";
 import { Database } from "bun:sqlite";
 import { resolveAmbientPrincipal } from "../src/db/principals";
 import { seedServingDb } from "./helpers/serving-seed.js";
-
-async function until(cond: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (!cond()) {
-    if (Date.now() - start > timeoutMs) throw new Error("until: timed out");
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
+import { until } from "../../../tests/helpers/until";
 
 /** A fake adapter under its own id and disclosure; `sessions` records every `open`. */
 function double(

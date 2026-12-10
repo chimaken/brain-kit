@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 test("Storage maintenance mounts only the three approved owner operations", async () => {
   const f = await httpContractApp();
   try {
@@ -82,7 +83,8 @@ test("mounted maintenance routes enforce owner, origin, body bounds and durable 
     const first = await post(input);
     expect(first.status).toBe(202);
     let result: any;
-    for (let i = 0; i < 150; i++) {
+    const deadline = Date.now() + watchdogMs(3_000);
+    while (Date.now() < deadline) {
       const response = await f.fetch(`/api/storage/maintenance/${input.id}`, {
         headers: { cookie: ownerCookie },
       });

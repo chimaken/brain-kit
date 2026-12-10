@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,13 +16,6 @@ import { fakeLiveProvider, SILENCE } from "./helpers/live-conversation";
 import { testPrincipal } from "./helpers/principal";
 import * as controls from "./helpers/dialogue-test-writes";
 
-async function until(check: () => boolean) {
-  const deadline = Date.now() + 2000;
-  while (!check()) {
-    if (Date.now() > deadline) throw Error("Contextual storage fixture did not reach checkpoint");
-    await Bun.sleep(1);
-  }
-}
 const checkpoint = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("a real contextual task persistence failure drains its owner without waiting for an unrelated held native write", async () => {
@@ -115,7 +109,11 @@ test("a real contextual task persistence failure drains its owner without waitin
       contextualTasks: true,
       disclosed: host.conversations!.profile(true),
     });
-    await until(() => frames.some((f) => f.type === "conversation_opened"));
+    await until(
+      () => frames.some((f) => f.type === "conversation_opened"),
+      "conversation_opened",
+      2_000,
+    );
     const first = frames.find((f) => f.type === "conversation_opened"),
       session = live.sessions[0]!;
     send({
@@ -127,7 +125,7 @@ test("a real contextual task persistence failure drains its owner without waitin
       rate: 16000,
       pcm: SILENCE,
     });
-    await until(() => session.audio.length === 1);
+    await until(() => session.audio.length === 1, "forwarded audio frame", 2_000);
     session.emit({
       kind: "unassigned_input_fragment",
       sequence: 0,
@@ -135,7 +133,7 @@ test("a real contextual task persistence failure drains its owner without waitin
       sessionInterval: { startMs: 0, endMs: 20 },
     });
     session.emit({ kind: "work_requested", handle: "mast-task" });
-    await until(() => started);
+    await until(() => started, "contextual task turn start", 2_000);
     await host.historySettled();
     await host.dialogue.open({
       conversationId: "pylos",
@@ -145,7 +143,11 @@ test("a real contextual task persistence failure drains its owner without waitin
     });
     await control.call("refuseCompletedTask");
     finish();
-    await until(() => frames.some((f) => f.code === "DIALOGUE_STORAGE"));
+    await until(
+      () => frames.some((f) => f.code === "DIALOGUE_STORAGE"),
+      "DIALOGUE_STORAGE error",
+      2_000,
+    );
     await checkpoint();
     expect(armed).toBe(true);
     expect(Atomics.load(gate, 1)).toBe(1);

@@ -14,6 +14,7 @@ import type {
 import { createGeminiConversationProvider } from "../src/voice/gemini-conversation";
 import { createGptLiveConversationProvider } from "../src/voice/gpt-live-conversation";
 import type { ConversationHistoryEnvelope } from "@schlessera/brain-ui-sdk/server";
+import { until } from "../../../tests/helpers/until";
 
 const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket")!;
 const Native = WebSocket as unknown as new (
@@ -25,13 +26,6 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
   Object.defineProperty(globalThis, "WebSocket", descriptor);
 });
-async function until(check: () => boolean): Promise<void> {
-  const end = Date.now() + 2000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("transport condition timed out");
-    await Bun.sleep(1);
-  }
-}
 
 type Engine = "gemini" | "gpt";
 /** Loopback provider; records every client frame per socket in arrival order. */

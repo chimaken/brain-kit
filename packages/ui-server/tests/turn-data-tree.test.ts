@@ -28,6 +28,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
+import { until } from "../../../tests/helpers/until";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { launchAgentWorker, workerCommand } from "../../host-runtime/src/server/worker-launcher";
 import * as startup from "../../host-runtime/src/server/worker-startup-view";
@@ -224,11 +225,7 @@ async function hostedTurn(
   let failure: unknown, ws: WsHost | undefined, painted: Uint8Array | undefined;
   /** Approve the one destructive application `pending` waits on, as the user would. */
   const approve = async <T>(pending: Promise<T>): Promise<T> => {
-    const deadline = Date.now() + 10_000;
-    while (!ws!.coordinator.pendingApprovals.size) {
-      if (Date.now() > deadline) throw new Error("no approval requested");
-      await Bun.sleep(5);
-    }
+    await until(() => ws!.coordinator.pendingApprovals.size > 0, "no approval requested", 10_000);
     for (const id of [...ws!.coordinator.pendingApprovals.keys()])
       ws!.coordinator.claimApproval(id)!.resolve({ behavior: "allow" });
     return pending;
@@ -1090,6 +1087,7 @@ test("a masked turn's updates never touch the reusable private index base", asyn
   const bases = () =>
     readdirSync(tmpdir())
       .filter((name) => name.startsWith("brain-private-index-base-"))
+      // tmp-path: lists production's private-index base directories
       .map((name) => join(tmpdir(), name));
   const digest = (dir: string) =>
     Object.fromEntries(

@@ -26,6 +26,7 @@ import {
 } from "../src/inbox/actions.js";
 import { createInboxCleanup } from "../src/inbox/cleanup.js";
 import { finishYield, recordCompletedCall } from "../src/inbox/yield.js";
+import { until } from "../../../tests/helpers/until";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -627,8 +628,9 @@ test("two real engine processes race a gated resolution and persist one follow-u
       if (child.exitCode === null) child.kill();
       await child.exited;
     });
-  const deadline = Date.now() + 5000;
-  while (!ready.every((file) => existsSync(file)) && Date.now() < deadline) await Bun.sleep(2);
+  await until(() => ready.every((file) => existsSync(file)), "race workers ready", 5000).catch(
+    () => {},
+  );
   expect(ready.filter((file) => !existsSync(file))).toEqual([]);
   expect(f.store.getItem(input.itemId)).toMatchObject({ status: "blocked" });
   expect(f.store.exportState().inbox_resolutions).toEqual([]);

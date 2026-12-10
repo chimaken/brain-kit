@@ -53,8 +53,8 @@ import {
 } from "@schlessera/brain-ui-sdk/server";
 import { SHARE_STAGING_DIR } from "@schlessera/brain-ui-sdk/protocol";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
 import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
@@ -1229,14 +1229,7 @@ test("app boot closes a pending restore database before allocating pricing or ba
     try {
       mkdirSync(join(f.root, "brain"), { recursive: true });
       const app = await createApp({
-        config: resolveServerConfig({
-          AUTH_MODE: "none",
-          HOST: "127.0.0.1",
-          DB_PATH: f.path,
-          BRAIN_PATH: join(f.root, "brain"),
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-        }),
+        config: testServerConfig({ brain: join(f.root, "brain"), db: f.path }),
         registry: createStaticBackendRegistry([backend], backend.id),
         observability: createRecordingObservability(),
       });
@@ -1349,32 +1342,44 @@ async function waitForCrashBoundary(
   timeoutMs = 10_000,
   observed?: string,
 ) {
-  const deadline = performance.now() + timeoutMs;
   const incomplete = new Set<string>();
   let token: string | undefined;
-  while (true) {
-    try {
-      token = readFileSync(ready, "utf8");
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-      token = undefined;
-    }
-    const exited = child.exitCode !== null || child.signalCode !== null;
-    if (exited || performance.now() >= deadline) {
-      const reason = exited ? "child exited" : "deadline exceeded";
-      if (!exited) child.kill("SIGKILL");
-      const exit = await child.exited;
-      throw new Error(
-        `Crash boundary ${mode} not reached (${reason}; token=${JSON.stringify(token) ?? "missing"}; exit=${exit}; signal=${child.signalCode}): ${await new Response(child.stderr).text()}`,
-      );
-    }
-    if (token === mode) return incomplete;
-    if (token !== undefined) {
-      incomplete.add(token);
-      if (observed) writeFileSync(observed, token);
-    }
-    await Bun.sleep(10);
+  let exited = false;
+  let reached = false;
+  try {
+    await until(
+      () => {
+        try {
+          token = readFileSync(ready, "utf8");
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+          token = undefined;
+        }
+        exited = child.exitCode !== null || child.signalCode !== null;
+        if (exited) return true;
+        if (token === mode) {
+          reached = true;
+          return true;
+        }
+        if (token !== undefined) {
+          incomplete.add(token);
+          if (observed) writeFileSync(observed, token);
+        }
+        return false;
+      },
+      `crash boundary ${mode}`,
+      timeoutMs,
+    );
+  } catch (error) {
+    if (!(error instanceof Error && error.message.startsWith("until: timed out"))) throw error;
   }
+  if (reached) return incomplete;
+  const reason = exited ? "child exited" : "deadline exceeded";
+  if (!exited) child.kill("SIGKILL");
+  const exit = await child.exited;
+  throw new Error(
+    `Crash boundary ${mode} not reached (${reason}; token=${JSON.stringify(token) ?? "missing"}; exit=${exit}; signal=${child.signalCode}): ${await new Response(child.stderr).text()}`,
+  );
 }
 
 test.each(["empty", "wrong", "missing"])(

@@ -37,6 +37,7 @@ import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 import { privateMaintenanceTest } from "./helpers/private-maintenance-test.js";
 import { installFakeBrain } from "./helpers/fake-brain-cli";
 import { vanishedProcess } from "./helpers/vanished-process";
+import { git } from "../../core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const TOKEN = "fixture-sync-token-never-for-the-brain";
@@ -58,33 +59,6 @@ beforeAll(() => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-function git(root: string, ...args: string[]): string {
-  const result = Bun.spawnSync(
-    [
-      "/usr/bin/git",
-      "-C",
-      root,
-      "-c",
-      "user.name=Odysseus",
-      "-c",
-      "user.email=odysseus@ithaca.example",
-      ...args,
-    ],
-    {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: "/nonexistent",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-      },
-    },
-  );
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout.toString().trim();
-}
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "brain-sync-fixture-"));

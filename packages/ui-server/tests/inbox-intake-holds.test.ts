@@ -14,6 +14,7 @@ import { createPrincipal, revokePrincipal } from "../src/db/principals.js";
 import { createInboxBridgeTools } from "../src/inbox/bridge-tools.js";
 import { createInboxIntake } from "../src/inbox/intake.js";
 import { createInboxResolver } from "../src/inbox/resolve.js";
+import { until } from "../../../tests/helpers/until";
 
 const closes: (() => unknown)[] = [];
 afterEach(async () => {
@@ -150,13 +151,6 @@ function turn(options: { waitMs?: number; journal?: boolean } = {}) {
     add,
     release,
   };
-}
-
-/** Resolves once `ready()` holds, failing after a generous bound rather than hanging. */
-async function until(ready: () => boolean, label: string) {
-  for (let turn = 0; turn < 400 && !ready(); turn++)
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(ready(), label).toBe(true);
 }
 
 /** Lets the wait recheck several times while the hold stays. */

@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -284,8 +285,9 @@ test("asynchronous credentialed run excludes refresh until the actual command an
     writeFileSync(release, "released");
     await running;
   });
-  const deadline = performance.now() + 5000;
-  while (!existsSync(entered) && performance.now() < deadline) await Bun.sleep(5);
+  await until(() => existsSync(entered), "ACTUAL_CREDENTIAL_COMMAND_ENTERED", 5_000).catch(
+    () => {},
+  );
   expect(existsSync(entered), "ACTUAL_CREDENTIAL_COMMAND_ENTERED").toBe(true);
   await expect(
     resolveClaudeHostOAuth(
@@ -344,8 +346,7 @@ test("a failed native output read kills the credentialed run and retains exclusi
     actual = process;
     const stdout = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const deadline = performance.now() + 5000;
-        while (!existsSync(entered) && performance.now() < deadline) await Bun.sleep(5);
+        await until(() => existsSync(entered), "ACTUAL_DESCENDANT_ENTERED", 5_000).catch(() => {});
         controller.error(injected);
       },
     });
@@ -385,8 +386,9 @@ test("a failed native output read kills the credentialed run and retains exclusi
     actual?.kill("SIGKILL");
     await outcome;
   });
-  const deadline = performance.now() + 5000;
-  while (!killed && !settled && performance.now() < deadline) await Bun.sleep(5);
+  await until(() => killed || settled, "failed output kills command or settles", 5_000).catch(
+    () => {},
+  );
   expect(existsSync(entered), "ACTUAL_DESCENDANT_ENTERED").toBe(true);
   expect(killed, "FAILED_OUTPUT_KILLS_NATIVE_COMMAND_WITHOUT_SIGNAL_OPTION").toBe(true);
   expect(settled, "REJECTION_WAITS_FOR_REMAINING_NATIVE_OUTPUT").toBe(false);

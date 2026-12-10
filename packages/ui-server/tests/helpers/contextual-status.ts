@@ -19,6 +19,7 @@ import { WsHost } from "../../src/ws/host";
 import { makeFakeBackend } from "./fake-backend";
 import { testPrincipal } from "./principal";
 import * as walker from "../../src/files/walker";
+import { until } from "../../../../tests/helpers/until";
 
 export async function contextualStatus(
   engine: "gemini" | "gpt",
@@ -30,13 +31,6 @@ export async function contextualStatus(
   },
   registerCleanup: (cleanup: () => Promise<void>) => void,
 ) {
-  const until = async (check: () => boolean) => {
-    const end = Date.now() + 2000;
-    while (!check()) {
-      if (Date.now() > end) throw Error("status transport barrier timed out");
-      await Bun.sleep(1);
-    }
-  };
   const root = mkdtempSync(join(tmpdir(), "odyssey-live-status-"));
   mkdirSync(join(root, "me"));
   mkdirSync(join(root, "context"));

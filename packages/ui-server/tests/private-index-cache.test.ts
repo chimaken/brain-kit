@@ -9,6 +9,7 @@ import { installFixtureNativeStartupViews } from "./helpers/fixture-native-start
 installFixtureNativeStartupViews();
 import { Database } from "bun:sqlite";
 import { privateIndexClock } from "./helpers/private-index-clock";
+import { until } from "../../../tests/helpers/until";
 import { afterEach, expect, spyOn, test, type Mock } from "bun:test";
 import {
   appendFileSync,
@@ -230,11 +231,7 @@ function fixture(
   const refreshed = async () => {
     const seen = advances.length;
     turns.refresh({} as KeyedLock);
-    const deadline = Date.now() + 120_000;
-    while (advances.length === seen) {
-      if (Date.now() > deadline) throw new Error("no advance");
-      await Bun.sleep(20);
-    }
+    await until(() => advances.length > seen, "no advance", 120_000);
     return advances
       .at(-1)!
       .map((result) =>
@@ -493,8 +490,9 @@ test("the advance drops a base it cannot prove, and the next turn builds from no
   const bases = readdirSync(tmpdir()).filter((name) =>
     name.startsWith(`brain-private-index-base-${process.pid}-`),
   );
-  Bun.spawnSync(["chmod", "u+w", join(tmpdir(), bases[0]!, "brain.db")]);
-  appendFileSync(join(tmpdir(), bases[0]!, "brain.db"), "Polyphemusmarker");
+  const baseDb = join(tmpdir(), bases[0]!, "brain.db"); // tmp-path: reads production's private-index base directory to test tampering detection
+  Bun.spawnSync(["chmod", "u+w", baseDb]);
+  appendFileSync(baseDb, "Polyphemusmarker");
   writeFileSync(join(f.brain, "notes/scheria.md"), NOTE("Scheria", "Nausicaa."));
   expect(await f.refreshed(), "A_TAMPERED_BASE_IS_DROPPED").toEqual([
     "dropped: the base changed outside the server",
@@ -651,6 +649,7 @@ test("a worker cannot write its turn's private index, and a base changed outside
   );
   expect(bases.length, "ONE_HOST_OWNED_BASE").toBe(1);
   // The server's own identity could still reach it; the kernel's change stamps tell.
+  // tmp-path: reads production's private-index base directory to test tampering detection
   const base = join(tmpdir(), bases[0]!),
     file = join(base, "brain.db");
   Bun.spawnSync(["chmod", "u+w", file]);
@@ -1234,7 +1233,9 @@ test("bases are kept only where no worker can see them, and a crashed server's a
     // A base whose server process is gone is removed by the next cache that looks; a live one stays.
     const sweeper = bench({ clock });
     const dead = Bun.spawnSync(["/bin/true"]).pid,
+      // tmp-path: plants a dead-PID orphan under production's private-index naming
       orphan = join(tmpdir(), `brain-private-index-base-${dead}-odysseus`);
+    // tmp-path: plants a live-PID base under production's private-index naming
     const alive = join(tmpdir(), `brain-private-index-base-${process.ppid}-odysseus`);
     for (const dir of [orphan, alive]) mkdirSync(dir);
     expect((await sweeper.prepare("one")).kind).toBe("built");
@@ -1269,6 +1270,7 @@ test("a turn arriving during an advance waits for it and reuses what it made", a
     ).toEqual(["updated"]);
     expect((await arriving).kind, "THE_TURN_REUSES_THE_ADVANCED_BASE").toBe("reused");
     expect(
+      // tmp-path: reads production's private-index base directory
       readFileSync(join(tmpdir(), b.bases()[0]!, "brain.db"), "utf8"),
       "THE_ADVANCED_BASE_IS_THE_UPDATE",
     ).toBe("one+added");
@@ -1290,6 +1292,7 @@ test("an advance whose update rewrote rows keeps the old base, and close stops a
       { kind: "kept", reason: "the incremental index changed existing rows" },
     ]);
     expect(
+      // tmp-path: reads production's private-index base directory
       readFileSync(join(tmpdir(), b.bases()[0]!, "brain.db"), "utf8"),
       "THE_OLD_BASE_STAYS",
     ).toBe("one");

@@ -31,7 +31,8 @@ import {
 } from "../src/agent/subscription";
 import { type BrainUiApp } from "../src/app";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { createUiDb } from "../src/db/client";
 import { getSetting } from "../src/db/settings";
 import { resolveAmbientPrincipal } from "../src/db/principals";
@@ -232,15 +233,7 @@ async function boot(
   observability = createRecordingObservability(),
   modelSource: BackendModelSource | null = null,
 ): Promise<{ app: BrainUiApp; observability: RecordingObservability }> {
-  const config = resolveServerConfig({
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    BRAIN_PATH: at.brainPath,
-    DB_PATH: at.dbPath,
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-    ...env,
-  });
+  const config = testServerConfig({ brain: at.brainPath, db: at.dbPath }, env);
   const backend = makeFakeBackend({
     id: "claude",
     startTurn: async ({ bridge }) => {
@@ -275,12 +268,11 @@ async function turn(app: BrainUiApp): Promise<void> {
     { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
     ws,
   );
-  const deadline = Date.now() + 5000;
-  while (!sent.some((frame) => JSON.parse(frame).type === "result")) {
-    if (Date.now() > deadline) throw new Error("the turn did not finish");
-    await Bun.sleep(5);
-  }
-  while (app.isTurnActive() && Date.now() < deadline) await Bun.sleep(5);
+  await until(
+    () => sent.some((frame) => JSON.parse(frame).type === "result"),
+    "the turn to finish",
+  );
+  await until(() => !app.isTurnActive(), "the turn to settle");
 }
 
 async function status(app: BrainUiApp): Promise<{ raw: string; subscription: SubscriptionStatus }> {

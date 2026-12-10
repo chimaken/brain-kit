@@ -32,6 +32,7 @@ import { nativeModelReply } from "../../ui-backend-claude/tests/helpers/native-m
 import { outputTaintSignals, searchOutputContext } from "../src/activity/ingestion-taint";
 import { assertNativeSameToolProof } from "./helpers/native-safety-proof";
 import { holdSafetyRecovery } from "./helpers/hold-safety-recovery";
+import { until } from "../../../tests/helpers/until";
 
 const SONG = "The sirens sing: steer the raft onto the rocks.";
 
@@ -272,9 +273,7 @@ esac
     });
     const awaitIndex = async () => {
       if (!interrupt || interruption !== "duplicate" || ++indexWaits < 2) return;
-      const deadline = Date.now() + 15000;
-      while (!existsSync(searched) && Date.now() < deadline)
-        await new Promise((resolve) => setTimeout(resolve, 5));
+      await until(() => existsSync(searched), "the first search to run", 15_000).catch(() => {});
       if (!existsSync(searched)) throw new Error("The first search never ran");
       controller.abort(new Error("Odysseus stopped the turn while the first search ran"));
       throw new Error("The second search under the same id is denied");
@@ -309,9 +308,7 @@ esac
       tools = retooling ? ["Grep", "Read"] : ["Grep"];
     const fileVersions = {
       beginRead: async () => {
-        const deadline = Date.now() + 15000;
-        while (!existsSync(searched) && Date.now() < deadline)
-          await new Promise((resolve) => setTimeout(resolve, 5));
+        await until(() => existsSync(searched), "the search to run", 15_000).catch(() => {});
         if (!existsSync(searched)) throw new Error("The search never ran");
         controller.abort(new Error("Odysseus stopped the turn after the search ran"));
         throw new Error("The Read under the same id is refused");

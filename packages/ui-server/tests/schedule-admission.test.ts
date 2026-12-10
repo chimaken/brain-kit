@@ -13,6 +13,7 @@ import {
   type ScheduleFixture,
 } from "./helpers/schedule-fixture.js";
 import { manualTimers, scheduleRuntime, succeed, type Script } from "./helpers/schedule-runtime.js";
+import { until } from "../../../tests/helpers/until";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -85,10 +86,8 @@ function reservations(f: ScheduleFixture) {
     .all() as { item_id: string; status: string; runtime_acquired_at: number | null }[];
 }
 
-async function waitFor(file: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!existsSync(file) && Date.now() < deadline) await Bun.sleep(5);
-  expect(existsSync(file)).toBe(true);
+async function waitForReady(file: string): Promise<void> {
+  await until(() => existsSync(file), `worker ready marker ${file}`, 10_000);
 }
 
 function spawnWorker(f: ScheduleFixture, mode: string, name: string) {
@@ -137,7 +136,7 @@ test("a one-off is admitted once by concurrent processes, runs once through the 
   // Two real processes race the admission boundary for the same instant.
   const a = spawnWorker(f, "admit", "admit-a"),
     b = spawnWorker(f, "admit", "admit-b");
-  await Promise.all([waitFor(a.ready), waitFor(b.ready)]);
+  await Promise.all([waitForReady(a.ready), waitForReady(b.ready)]);
   writeFileSync(a.gate, "go");
   writeFileSync(b.gate, "go");
   expect(await Promise.all([a.child.exited, b.child.exited])).toEqual([0, 0]);
@@ -328,7 +327,7 @@ test("the host deadline aborts the backend, and the claim and reservation are he
 /** Admit in this process, then let a second process claim the work and die. */
 async function crash(f: ScheduleFixture, mode: string) {
   const w = spawnWorker(f, mode, mode);
-  await waitFor(w.ready);
+  await waitForReady(w.ready);
   writeFileSync(w.gate, "go");
   await w.child.exited;
   expect(w.child.signalCode).toBe("SIGKILL");

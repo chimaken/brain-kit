@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -982,7 +983,7 @@ test("profile writes behind a held writer still record the stamped time and clea
     const bound = profiles.bind(athena.id, "troy-draft", "troy");
     await submitted;
     stamped = Date.now();
-    while (Date.now() <= stamped) await Bun.sleep(1);
+    await until(() => Date.now() > stamped, "clock past bind stamp", 1_000);
     held.release();
     await bound;
     const sessionAt = (

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serializeSigned } from "hono/utils/cookie";
 import { createFixtureApp as createApp } from "../helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../../src/config/env.js";
+import { testServerConfig } from "../helpers/test-config.js";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { createSilentObservability } from "../../src/observability/index.js";
 import { createPrincipal } from "../../src/db/principals.js";
@@ -61,16 +61,14 @@ test("the authenticated app attaches durable tools to the live turn bridge and r
     },
   });
   const app = await createApp({
-    config: resolveServerConfig({
-      AUTH_MODE: "password",
-      BRAIN_UI_PASSWORD_HASH: "fixture-hash",
-      COOKIE_SECRET: SECRET,
-      HOST: "127.0.0.1",
-      DB_PATH: join(root, "ui.sqlite"),
-      BRAIN_PATH: brain,
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: join(root, "ui.sqlite") },
+      {
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: "fixture-hash",
+        COOKIE_SECRET: SECRET,
+      },
+    ),
     observability: createSilentObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
   });

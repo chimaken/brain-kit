@@ -6,6 +6,7 @@
  * on how long sandbox setup takes.
  */
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -69,7 +70,7 @@ ${afterMs === null ? "setInterval(() => {}, 1000);" : `await Bun.sleep(${afterMs
         return false;
       }
     });
-  return { root, started: () => until(running, `${command} started`) };
+  return { root, started: () => until(running, `${command} started`, 15_000) };
 }
 
 async function appFor(root: string) {
@@ -80,14 +81,6 @@ async function appFor(root: string) {
   });
   apps.push(app);
   return app;
-}
-
-async function until(ready: () => boolean, what: string, ms = 15_000) {
-  const deadline = performance.now() + ms;
-  while (!ready()) {
-    if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await Bun.sleep(25);
-  }
 }
 
 /** Resolves "closed", or "open" if close() is still waiting after `ms`. */

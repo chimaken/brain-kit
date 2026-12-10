@@ -32,6 +32,7 @@ import {
   SCRATCH,
   sha,
 } from "./helpers/media-effects-host.js";
+import { until } from "../../../tests/helpers/until";
 
 // Core runs inside this process (#4845); hygiene-media-effects-process.test.ts
 // keeps one case per call shape on the spawned bin.
@@ -744,10 +745,6 @@ function heldScans() {
     },
   };
 }
-const until = async (check: () => boolean) => {
-  for (let i = 0; i < 500 && !check(); i++) await Bun.sleep(2);
-  expect(check()).toBe(true);
-};
 
 test("one preview scan per server: the same principal's newer preview aborts the older scan, which stores nothing; another principal gets preview-busy", async () => {
   const hold = heldScans();

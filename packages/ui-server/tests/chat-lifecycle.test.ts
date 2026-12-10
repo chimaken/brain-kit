@@ -3,6 +3,7 @@
  * worker. Synthetic Odysseus fixtures only: no provider, backend or network.
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,11 +109,7 @@ function open(path: string) {
     async hold() {
       const gate = new Int32Array(new SharedArrayBuffer(8));
       holds.push({ gate, done: control.call("holdUntilReleased", gate) });
-      const deadline = Date.now() + 2000;
-      while (!Atomics.load(gate, 1)) {
-        if (Date.now() > deadline) throw Error("Ithaca writer did not hold");
-        await Bun.sleep(1);
-      }
+      await until(() => Atomics.load(gate, 1) !== 0, "Ithaca writer did not hold", 2_000);
     },
     release() {
       for (const { gate } of holds) {

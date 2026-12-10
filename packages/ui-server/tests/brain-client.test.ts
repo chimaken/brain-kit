@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, expect } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   statSync,
   chmodSync,
@@ -154,14 +155,6 @@ describe("brain CLI invocation", () => {
 });
 
 describe("search cancellation and deadlines", () => {
-  async function waitUntil(predicate: () => boolean): Promise<void> {
-    const deadline = Date.now() + 5_000;
-    while (!predicate()) {
-      if (Date.now() > deadline) throw new Error("Timed out waiting for subprocess state");
-      await Bun.sleep(10);
-    }
-  }
-
   /** Actual host PID of the CLI, rather than the worker's PID namespace ID. */
   function pidIn(path: string): number | null {
     for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
@@ -216,7 +209,7 @@ describe("search cancellation and deadlines", () => {
         (error: Error) => error,
       );
     try {
-      await waitUntil(() => pidIn(pidPath) !== null);
+      await until(() => pidIn(pidPath) !== null, "subprocess PID", 5_000);
       const pid = pidIn(pidPath)!;
       controller.abort();
       expect(await result).toHaveProperty("name", "AbortError");
@@ -238,7 +231,7 @@ describe("search cancellation and deadlines", () => {
       (error: Error) => error,
     );
     try {
-      await waitUntil(() => pidIn(pidPath) !== null);
+      await until(() => pidIn(pidPath) !== null, "subprocess PID", 5_000);
       const pid = pidIn(pidPath)!;
       controller.abort();
       expect(await result, "HYGIENE_SCAN_ABORTED").toHaveProperty("name", "AbortError");
@@ -259,7 +252,7 @@ describe("search cancellation and deadlines", () => {
       exec: {},
     });
     const pending = app.request("/brain/search?q=query");
-    await waitUntil(() => pidIn(pidPath) !== null);
+    await until(() => pidIn(pidPath) !== null, "subprocess PID", 5_000);
     const pid = pidIn(pidPath)!;
     const response = await pending;
     expect(response.status).toBe(504);
@@ -282,11 +275,11 @@ describe("search cancellation and deadlines", () => {
       signal: controller.signal,
     }).catch((error: Error) => error);
     try {
-      await waitUntil(() => pidIn(pidPath) !== null);
+      await until(() => pidIn(pidPath) !== null, "subprocess PID", 5_000);
       const pid = pidIn(pidPath)!;
       controller.abort();
       await response;
-      await waitUntil(() => !running(pid));
+      await until(() => !running(pid), "subprocess exit", 5_000);
     } finally {
       controller.abort();
       await response;
@@ -770,11 +763,8 @@ describe("the exec wrapper covers the shared CLI client", () => {
       await clock.expire();
       await pending;
       clock.assertSettled();
-      const deadline = Date.now() + 10_000;
       const alive = () => pids.some(hostProcessAlive);
-      while (alive() && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 25));
-      }
+      await until(() => !alive(), "VERSION_PROBE_WRAPPER_CHILD_REAPED", 10_000).catch(() => {});
       expect(alive(), "VERSION_PROBE_WRAPPER_CHILD_REAPED").toBe(false);
     } finally {
       await clock.dispose();

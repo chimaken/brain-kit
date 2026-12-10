@@ -7,6 +7,7 @@
  * its day. The upstream is a fictional loopback Gemini endpoint the operator lists.
  */
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -272,15 +273,7 @@ test("a built-in key outside the run's own environment is neither released nor n
 test("failed hosted packing publishes no Git files while ordinary index output publishes", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
   const realGit = Bun.which("git")!;
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync([realGit, "-C", brain, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(child.exitCode, child.stderr.toString()).toBe(0);
-    return child.stdout.toString();
-  };
-  git("init", "-q");
+  git(brain, "init", "-q");
   const pack = join(brain, ".git/objects/pack");
   const before = readdirSync(pack).sort();
   const note = join(brain, "notes/ithaca.md");
@@ -345,9 +338,7 @@ exec '${realGit}' "$@"
 for (const method of ["run", "launch"] as const) {
   test(`a nonzero maintain ${method} conservatively discards Git while publishing index output`, async () => {
     const { existsSync, readFileSync, statSync } = await import("node:fs");
-    const git = (...args: string[]) =>
-      Bun.spawnSync(["git", "-C", brain, ...args], { stdout: "pipe", stderr: "pipe" });
-    expect(git("init", "-q").exitCode).toBe(0);
+    git(brain, "init", "-q");
     const blob = Bun.spawnSync(["git", "-C", brain, "hash-object", "-w", "--stdin"], {
       stdin: Buffer.from(`Athena ${method}`),
       stdout: "pipe",
@@ -356,7 +347,7 @@ for (const method of ["run", "launch"] as const) {
     expect(blob.exitCode).toBe(0);
     const hash = blob.stdout.toString().trim(),
       loose = join(brain, ".git/objects", hash.slice(0, 2), hash.slice(2));
-    expect(git("update-ref", `refs/athena/${method}`, hash).exitCode).toBe(0);
+    git(brain, "update-ref", `refs/athena/${method}`, hash);
     const index = join(brain, ".brain-index/brain.db"),
       indexBefore = statSync(index).mtimeMs;
     const note = join(brain, "notes/ithaca.md");
@@ -391,7 +382,7 @@ for (const method of ["run", "launch"] as const) {
       );
       expect(result.exitCode).toBe(2);
       expect(existsSync(loose), "NONZERO_MAINTAIN_DISCARDS_GIT").toBe(true);
-      expect(git("cat-file", "-e", hash).exitCode).toBe(0);
+      git(brain, "cat-file", "-e", hash);
       expect(statSync(index).mtimeMs, "NONZERO_MAINTAIN_PUBLISHES_INDEX").toBeGreaterThan(
         indexBefore,
       );

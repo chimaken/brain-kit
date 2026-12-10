@@ -1,6 +1,7 @@
 import { resolveWorkspacesMount } from "@schlessera/brain-host-runtime/internal";
 /** Legacy raw-history semantics exercised through native capture, not a second walker. */
 import { expect, spyOn, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import * as asyncFs from "node:fs/promises";
 import {
   existsSync,
@@ -286,21 +287,10 @@ test("real skip-worktree and malicious Git filters/config remain raw changed byt
     note = join(f.root, "notes/odysseus.md");
   try {
     writeFileSync(note, "# Ithaca\r\n");
-    const env = { PATH: "/usr/bin:/bin", HOME: f.root, GIT_CONFIG_NOSYSTEM: "1" };
-    const git = (args: string[]) => {
-      const child = Bun.spawnSync(["git", ...args], {
-        cwd: f.root,
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(child.exitCode, child.stderr.toString()).toBe(0);
-      return child.stdout.toString();
-    };
-    git(["init", "-b", "main"]);
-    git(["add", "notes/odysseus.md"]);
-    git(["update-index", "--skip-worktree", "notes/odysseus.md"]);
-    expect(git(["ls-files", "-v"]).trim()).toBe("S notes/odysseus.md");
+    git(f.root, "init", "-b", "main");
+    git(f.root, "add", "notes/odysseus.md");
+    git(f.root, "update-index", "--skip-worktree", "notes/odysseus.md");
+    expect(git(f.root, "ls-files", "-v")).toBe("S notes/odysseus.md");
     const sentinel = join(f.root, "git-must-not-run"),
       helper = join(f.root, "git-fixture-hook.sh");
     writeFileSync(helper, `#!/bin/sh\nprintf unexpected > '${sentinel}'\n`, { mode: 0o755 });

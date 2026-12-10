@@ -23,6 +23,7 @@ import { createOutwardCalls, prepareTurnEgress } from "../src/brain/turn-egress.
 import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createGovernanceWrites } from "../src/governance/event-writes.js";
 import * as probe from "./fixtures/write-worker-probe.js";
+import { until } from "../../../tests/helpers/until";
 
 function get(socketPath: string, target: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -732,13 +733,20 @@ test("on the write worker, a connection's bytes wait for its taint commit and a 
     expect(writer.offloop).toBe(true);
     await held.ready;
     // A slow commit ahead of the taint, as an fsync under load would be.
-    const slow = held.call("slow", "Calypso", 400),
+    const slowState = { done: false };
+    const slow = held.call("slow", "Calypso", 400).finally(() => {
+        slowState.done = true;
+      }),
       started = Date.now();
     const first = get(proxy.socketPath, harbour.url.href);
     // Until the proxy accepted the connection and submitted its taint, behind the
-    // slow commit; the bound stays well inside the 400 ms hold, so the taint seen is pending.
-    for (const end = Date.now() + 300; !writes.taint("turn-harbour", "ithaca") && Date.now() < end;)
-      await Bun.sleep(1);
+    // slow commit; stopping if `slow` finishes ensures the taint seen is still pending.
+    await until(
+      () => Boolean(writes.taint("turn-harbour", "ithaca")) || slowState.done,
+      "pending egress taint while slow commit is held",
+      300,
+    );
+    expect(slowState.done, "TURN_EGRESS_TAINT_OBSERVED_WHILE_COMMIT_HELD").toBe(false);
     expect(
       writes.taint("turn-harbour", "ithaca")?.source,
       "TURN_EGRESS_PENDING_TAINT_IN_FORCE",
