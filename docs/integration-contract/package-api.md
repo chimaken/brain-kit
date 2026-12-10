@@ -313,13 +313,21 @@ origin, and a turn without a relay refuses to start. The first-party
 Claude and pi backends implement all three.
 
 `StartTurnRequest` gains optional `@internal inferenceRelayOrigin(origin:
-string, billing: BillingMode): void` (#5550). The server supplies it only for
+string, billing: BillingMode | null): void` (#5550; `null` since #5573). The server supplies it only for
 a turn whose relay egress it prepared; a backend calls it once its host
 inference relay has started, before any model request, with the one exact
 origin that relay forwards to, whatever the provider folders, and the billing
-class of the credential it holds there (`subscription` for a login, `api` for
-a key), classified from that credential and provider, never from a profile
-the turn does not run: a resumed pi session reports its saved model. The
+class of what it sends there (`subscription` for a login, `api` for a key):
+the credential its requests carry after configured header precedence,
+classified from the credential resolution itself (#5573), never from a
+profile the turn does not run nor a credential type observed apart from that
+resolution: a resumed pi session reports its saved model. A credential with
+no class, such as one that would send a login and a key together, is
+reported as `null`: the turn runs, and the server names no Google training
+recipient for it, so its Google calls are refused, naming that credential as
+the cause. Pi's relays classify every request the same way and refuse one
+whose credential changed shape or class during the turn; a Claude relay reads
+the profile's credential once, so its requests keep the reported class. The
 server names the turn's Google training recipient from that report alone: a
 turn that never reports sends no Google result to its model, and a second
 report that differs leaves it with none for good, withdrawing an open
@@ -331,8 +339,10 @@ class, and refuses a web-model call that would reach another.
 `PermissionRequest` gains optional `@internal withdrawal: { signal, deliverable?() }`
 (#5550), host-only and never sent to a client: aborting `signal` expires an
 open card (`operation_cancelled`), and a card whose `deliverable()` is false
-when it would be delivered expires at once instead of waiting for a reconnect.
-The training warning uses it.
+when it would first be delivered expires at once instead of waiting for a
+reconnect. A card already delivered stays pending across a disconnect and is
+redelivered on reconnect, as every approval is (#5573). The training warning
+uses it, aborting only when the turn's recipient changes.
 
 The server's `BackendRegistry` gains optional `runProfile(backendId,
 profileId)`: the profile a turn runs (the pinned one, or with none the

@@ -164,10 +164,10 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
         ...(recipient ? { recipientOrigin: recipient.origin } : {}),
         brainPath: backend.brainPath, egress, environment: subprocessEnv(), received: path => { if (!path.endsWith("/count_tokens")) startupTiming?.received(); }, ...(env.workerSignal ? { signal: env.workerSignal } : {}) });
       Object.assign(init, { relayed: hostInference.worker });
-      // The one origin this relay forwards to, whatever the provider folders, and the class of the
-      // credential it holds for the model that runs: on a resumed session the saved model, not the
-      // profile. The host names the turn's Google training recipient from them (#5550). A report
-      // that fails names nothing.
+      // The one origin this relay forwards to, whatever the provider folders, and the class of what it
+      // sends for the model that runs (#5573): on a resumed session the saved model, not the profile.
+      // The host names the turn's Google training recipient from them (#5550). A report that fails
+      // names nothing.
       try { inferenceRelayOrigin?.(hostInference.origin, hostInference.billing); } catch { /* The host names no recipient. */ }
     }
     admissionObservation = checkSessionSize(init);

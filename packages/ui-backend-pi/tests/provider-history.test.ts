@@ -5,8 +5,11 @@ import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, GOOGLE_HISTORY_RESULTS, TOOL_SCENAR
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "promotion", "datatree", "safety", "budget", "retained", "retained_read"];
-/** #5550: a resumed session whose pinned profile left the roster before its next turn. */
-const RESUME_SCENARIOS = ["gmail_resume"];
+/**
+ * #5550: a resumed session whose pinned profile left the roster before its next turn. #5573: an Anthropic login
+ * profile, and a resumed Codex session.
+ */
+const RESUME_SCENARIOS = ["gmail_resume", "gmail_anthropic_login", "gmail_codex_resume"];
 
 let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts")); }, 180_000);
@@ -304,6 +307,22 @@ test("a resumed Pi session's training recipient names the saved model it runs, n
     billing: "api", vendor: null }, account: "odysseus@example.com" }]);
   expect(capture.gmail!.order, "the resumed turn's read needs no second warning").toEqual(["training", "read", "read"]);
   expect(capture.gmail!.confirmations.map(c => c.recipient), "TRAINING_RESUME_ONE_CONFIRMATION").toEqual([capture.gmail!.warnings[0]!.recipient]);
+});
+
+// #5573: pi's own profile classification calls an Anthropic login api, and a resumed session's admission names
+// no profile. Neither is what the relay sends: a login in both, so the recipient is a subscription in both and
+// the session's first confirmation covers its resumed turn.
+test("a Pi login's training recipient is the login the relay sends: an Anthropic login profile and a resumed Codex session (#5573)", () => {
+  for (const [name, model] of [["gmail_anthropic_login", "claude-haiku-4-5"], ["gmail_codex_resume", "gpt-5.3-codex-spark"]] as const) {
+    const capture = captures[name]!;
+    expect(capture.sessions, `${name}: the second turn resumed the first one's session`).toHaveLength(2);
+    expect(new Set(capture.sessions).size).toBe(1);
+    expect(main(capture).map(exchange => [exchange.turn, body(exchange).model]), `${name}: the login's model ran every request`)
+      .toEqual([[0, model], [0, model], [1, model], [1, model]]);
+    expect(capture.gmail!.warnings, `TRAINING_LOGIN_RECIPIENT_IS_SUBSCRIPTION ${name}`).toEqual([{ recipient: { kind: "model", backend: "pi",
+      origin: capture.receiver, billing: "subscription", vendor: null }, account: "odysseus@example.com" }]);
+    expect(capture.gmail!.order, `${name}: the resumed turn's read needs no second warning`).toEqual(["training", "read", "read"]);
+  }
 });
 
 // #5288: real runtime calls carry changing host-only source ids. A denial
