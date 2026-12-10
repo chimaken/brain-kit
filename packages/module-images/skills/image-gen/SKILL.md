@@ -27,7 +27,7 @@ only when the user asked for something else.
 | The request involves | Goes to | Because |
 |---|---|---|
 | A mask — change *this* region | Nano Banana 3, or OpenAI | Nano Banana 3 takes it as a hard mask on a base from 512x512 to 2048x2048; other sizes go to OpenAI |
-| A markup layer — circles and notes on the image | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer |
+| A markup layer — circles and notes on the image | Nano Banana 3, or OpenAI GPT Image 2.6 or 2.5 | These read an annotation layer; the other Gemini models do not |
 | A transparent background | Nano Banana 3, or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp — never jpeg. The other Gemini models document none |
 | An exact odd pixel size | OpenAI | Gemini offers fixed ratios and resolution buckets only |
 | 8K, or a ratio of 1:4, 4:1, 1:8 or 8:1 | `gemini-nano-banana-3` | Only Nano Banana 3 has them; OpenAI's exact pixels stop at 3840px and 3:1 |
@@ -45,7 +45,7 @@ only when the user asked for something else.
 | Want | Gets | |
 |---|---|---|
 | Anything Nano Banana 3 can serve | `gemini-nano-banana-3` | the default whenever a Gemini key is set; PNG unless `--format jpeg` |
-| Anything it cannot | `gpt-image-2.6-sunburst` | markup, GIF, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
+| Anything it cannot | `gpt-image-2.6-sunburst` | GIF, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
 | Faster generation | `gpt-image-2.6-flare` | only when asked: `--model gpt-image-2.6-flare` |
 | The previous generation | `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | only when asked by name; no `--complexity` |
 | A quick throwaway illustration | `gemini-3.1-flash-lite-image` | pass `--draft`; about $0.03 |

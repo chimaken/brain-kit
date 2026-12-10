@@ -18,6 +18,7 @@ import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
 import { GEMINI_ASPECTS, NANO_BANANA_3_ASPECTS } from "../shape.js";
 import { hardMask, hardMaskProblem } from "../hard-mask.js";
+import { markupProblem } from "../markup.js";
 import { staticSvgProblem } from "../svg.js";
 import { embedGoogleFonts } from "../svg-fonts.js";
 import {
@@ -52,7 +53,7 @@ const MODELS: ModelCapabilities[] = [
     id: "gemini-nano-banana-3",
     ...GEMINI_IMAGE,
     summary:
-      "Nano Banana 3 — the default; PNG, JPEG or layered SVG, real transparency, hard masks, 14 references, 1K to 8K, ratios to 8:1",
+      "Nano Banana 3 — the default; PNG, JPEG or layered SVG, real transparency, hard masks and markup, 14 references, 1K to 8K, ratios to 8:1",
     // `response_format.background: "transparent"` returns RGBA PNG (#5780).
     transparentBackground: true,
     // 8K is up to 8192x8192 (~67 MP), the guide's upscale input ceiling (#5781).
@@ -65,6 +66,8 @@ const MODELS: ModelCapabilities[] = [
     aspectRatios: NANO_BANANA_3_ASPECTS,
     // A hard mask: base image plus a binary mask, both tagged (#5786).
     maskInpainting: true,
+    // A markup layer, read as a second image with an instruction (#5787).
+    markupGuidance: true,
     // svg is `image_config.task: "svg_layering"`: an editable layered SVG
     // and its flattened PNG preview (#5784).
     outputFormats: ["png", "jpeg", "svg"],
@@ -126,6 +129,16 @@ const MODELS: ModelCapabilities[] = [
     approxCostUsd1K: 0.0336,
   },
 ];
+
+/**
+ * What Nano Banana 3 is told about a markup layer (#5787). The wording is the
+ * one that made the edit, drew no mark and left the rest alone in the live
+ * comparison of 2026-12-10, recorded on the issue.
+ */
+const MARKUP_INSTRUCTION =
+  "Image 2 is a transparent annotation layer the exact size of image 1; its strokes and " +
+  "notes mark places in image 1. Edit image 1 as the marks indicate. Do not draw the marks " +
+  "into the result.";
 
 /** Per-image price by model and resolution bucket, from Google's pricing page. */
 const PRICE: Record<string, Partial<Record<string, number>>> = {
@@ -256,17 +269,16 @@ export const geminiProvider: Provider = {
   models: MODELS,
 
   async generate(model, req, apiKey) {
-    // No annotation layer here (#3785): routing refuses it, and a direct
-    // caller must not get an edit that silently ignored its markup.
-    if (req.markup) {
-      throw new ImageProviderError(
-        "Gemini takes no markup layer; use an OpenAI GPT Image 2.6 or 2.5 model.",
-        {
-          retryable: false,
-        },
-      );
-    }
     const caps = MODELS.find((m) => m.id === model);
+    // Only Nano Banana 3 reads a markup layer (#5787); routing refuses it
+    // elsewhere, and a direct caller must not get an edit that silently
+    // ignored its markup (#3785). The checks are the ones OpenAI's take.
+    if (req.markup) {
+      const problem = caps?.markupGuidance
+        ? markupProblem(req.markup, req.references?.[0])
+        : `${model} takes no markup layer; use gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 model.`;
+      if (problem) throw new ImageProviderError(problem, { retryable: false });
+    }
     // Routing keeps a mask off a model or base that cannot take it; a direct
     // caller must not get an edit that silently ignored its mask (#5786).
     if (req.mask) {
@@ -286,6 +298,10 @@ export const geminiProvider: Provider = {
     // Editing is the same call with image parts alongside the text. A hard
     // mask follows Google's guide: the base image, then the converted mask,
     // each tagged, then the instruction (#5786).
+    //
+    // A markup layer goes as the second image, after the one it annotates,
+    // with an instruction that says so: in a live comparison this matched
+    // Google's composite approach without decoding the reference (#5787).
     const [first, ...rest] = req.references ?? [];
     const input: Record<string, unknown>[] = req.mask
       ? [
@@ -294,7 +310,14 @@ export const geminiProvider: Provider = {
           { type: "text", text: req.prompt },
           ...rest.map((ref) => image(ref)),
         ]
-      : [{ type: "text", text: req.prompt }, ...(req.references ?? []).map((ref) => image(ref))];
+      : req.markup
+        ? [
+            image(first),
+            image(req.markup),
+            { type: "text", text: `${MARKUP_INSTRUCTION}\n\n${req.prompt}` },
+            ...rest.map((ref) => image(ref)),
+          ]
+        : [{ type: "text", text: req.prompt }, ...(req.references ?? []).map((ref) => image(ref))];
 
     // Routing refuses these; a direct caller must not get an opaque image, or
     // a 400 from the API, for a transparency it asked for (#5780).

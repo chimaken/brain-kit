@@ -491,22 +491,24 @@ test("a key the host withholds but relays keeps its provider's models available 
 });
 
 describe("markup layer (#3785)", () => {
-  test("markup with both providers routes to OpenAI and says why", () => {
-    const d = picked(
-      route({ request: { prompt: "x", markup: img(), references: [img()] }, available: ALL }),
-    );
-    expect(d.model.provider).toBe("openai");
-    expect(d.model.id).toBe(SUNBURST);
+  test("markup with both providers routes to Nano Banana 3 (#5787), with OpenAI alone to Sunburst", () => {
+    const marked = { prompt: "x", markup: img(), references: [img()] };
+    const d = picked(route({ request: marked, available: ALL }));
+    expect(d.model.id, "ROUTE_MARKUP_NB3").toBe(NB3);
     expect(d.reason).toMatch(/markup/);
+    expect(picked(route({ request: marked, available: OPENAI_ONLY })).model.id).toBe(SUNBURST);
+    expect(picked(route({ request: marked, available: ALL, pinnedModel: SUNBURST })).model.id).toBe(
+      SUNBURST,
+    );
   });
 
-  test("markup with only Gemini is impossible", () => {
+  test("markup with only the Gemini models that take none is impossible", () => {
     const d = route({
       request: { prompt: "x", markup: img(), references: [img()] },
-      available: GEMINI_ONLY,
+      available: GEMINI_ONLY.filter((m) => m.id !== NB3),
     });
     expect(d.kind).toBe("impossible");
-    expect((d as { reason: string }).reason).toContain("OPENAI_API_KEY");
+    expect((d as { reason: string }).reason).toContain("gemini-nano-banana-3");
   });
 
   test("markup without a reference, or with a mask, is impossible", () => {
@@ -521,8 +523,9 @@ describe("markup layer (#3785)", () => {
     ).toBe("impossible");
   });
 
-  test("every OpenAI model takes markup and no Gemini model does", () => {
-    for (const m of ALL) expect(m.markupGuidance).toBe(m.provider === "openai");
+  test("every OpenAI model and Nano Banana 3 take markup; no other Gemini model does", () => {
+    for (const m of ALL)
+      expect(m.markupGuidance, m.id).toBe(m.provider === "openai" || m.id === NB3);
   });
 });
 
@@ -547,10 +550,6 @@ describe("Nano Banana 3 is the default (#5779)", () => {
       [
         "a mask on a base it cannot read",
         { request: { prompt: "x", mask: img(), references: [img()] }, available: ALL },
-      ],
-      [
-        "a markup layer",
-        { request: { prompt: "x", markup: img(), references: [img()] }, available: ALL },
       ],
       ["GIF", { request: { prompt: "x", format: "gif" }, available: ALL }],
       ["WebP", { request: { prompt: "x", format: "webp" }, available: ALL }],

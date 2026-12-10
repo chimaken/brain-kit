@@ -787,7 +787,7 @@ describe("brain image — markup-guided edits (#3785)", () => {
     });
   }
 
-  test("markup on Gemini refuses before any request", async () => {
+  test("markup on a Gemini model without it refuses before any request", async () => {
     process.env.GEMINI_API_KEY = "placeholder-never-sent";
     put("ithaca.png", png(64, 64));
     put("notes.png", png(64, 64));
@@ -797,8 +797,8 @@ describe("brain image — markup-guided edits (#3785)", () => {
         "photos/ithaca.png",
         "--markup",
         "photos/notes.png",
-        "--provider",
-        "gemini",
+        "--model",
+        "gemini-3.1-flash-image",
       ),
     ).toBe(1);
     expect(calls, "IMAGE_MARKUP_GEMINI").toHaveLength(0);
@@ -1046,6 +1046,75 @@ describe("brain image — hard masks on Nano Banana 3 (#5786)", () => {
       expect(out.join("\n")).toMatch(why);
     });
   }
+});
+
+describe("brain image — markup on Nano Banana 3 (#5787)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    writeFileSync(join(root, "photos", "ithaca.png"), png(64, 64));
+    writeFileSync(join(root, "photos", "notes.png"), png(64, 64));
+    writeFileSync(join(root, "photos", "crew.png"), png(32, 32, { colorType: 2 }));
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("with both keys, --ref and --markup go to Nano Banana 3: the image, the overlay, then the instruction", async () => {
+    expect(
+      await run([
+        "recolour the circled sun blue",
+        "--ref",
+        "photos/ithaca.png",
+        "--markup",
+        "photos/notes.png",
+        "--ref",
+        "photos/crew.png",
+        "--out",
+        "e.png",
+      ]),
+    ).toBe(0);
+    const body = sentJson();
+    expect(body.model, "IMAGE_MARKUP_NB3").toBe(NB3);
+    const parts = body.input as { type: string; data?: string; text?: string }[];
+    expect(
+      parts.map((p) => p.type),
+      "IMAGE_MARKUP_ORDER",
+    ).toEqual(["image", "image", "text", "image"]);
+    expect(parts[0].data).toBe(Buffer.from(png(64, 64)).toString("base64"));
+    expect(parts[1].data).toBe(Buffer.from(png(64, 64)).toString("base64"));
+    expect(parts[2].text).toStartWith("Image 2 is a transparent annotation layer");
+    expect(parts[2].text).toEndWith("recolour the circled sun blue");
+    expect(parts[3].data).toBe(Buffer.from(png(32, 32, { colorType: 2 })).toString("base64"));
+  });
+
+  test("the markup checks still refuse before any request on Nano Banana 3", async () => {
+    writeFileSync(join(root, "photos", "notes.png"), png(32, 32));
+    expect(
+      await run([
+        "x",
+        "--ref",
+        "photos/ithaca.png",
+        "--markup",
+        "photos/notes.png",
+        "--model",
+        NB3,
+      ]),
+    ).toBe(1);
+    expect(calls, "IMAGE_MARKUP_NB3_CHECKED").toHaveLength(0);
+    expect(out.join("\n")).toMatch(/must match the first --ref/);
+  });
 });
 
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {

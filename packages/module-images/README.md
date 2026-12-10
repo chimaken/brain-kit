@@ -29,7 +29,7 @@ serve at all:
 | Request | Routes to | Reason |
 |---|---|---|
 | Masked inpainting | Nano Banana 3, or OpenAI | Nano Banana 3 takes a hard mask on a 512x512 to 2048x2048 base; OpenAI takes other sizes; the other Gemini models have no mask concept |
-| Markup-guided edit (`--markup`) | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer; Gemini has none |
+| Markup-guided edit (`--markup`) | Nano Banana 3, or OpenAI GPT Image 2.6 or 2.5 | Nano Banana 3 reads the layer as a second image; the GPT Image models take it as `markup`; the other Gemini models take none |
 | Transparent background | Nano Banana 3 or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp; the other Gemini models document none |
 | WebP | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models JPEG only |
 | A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers |
@@ -113,7 +113,11 @@ combined with `--mask`. The layer is checked from the file headers before any
 request: it must be a PNG with an alpha channel, it must match the first
 reference's size (a JPEG reference is measured after its EXIF orientation), the
 reference and the layer may hold at most 16,777,216 pixels each, and the layer
-file at most 50 MB. Gemini has no annotation layer, so markup there is refused.
+file at most 50 MB. With a Gemini key, the edit goes to Nano Banana 3, which takes the
+layer as a second image after the one it annotates, with a fixed instruction
+naming it as the annotation layer; a live comparison found that as good as
+drawing the marks onto a copy. The other Gemini models take no layer, so
+markup there is refused.
 OpenAI charges nothing extra for it.
 
 ### Retired models

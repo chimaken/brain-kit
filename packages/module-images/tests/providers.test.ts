@@ -743,6 +743,36 @@ describe("gemini provider — hard masks on Nano Banana 3 (#5786)", () => {
   });
 });
 
+describe("gemini provider — markup on Nano Banana 3 (#5787)", () => {
+  test("a direct caller's markup is checked like OpenAI's, and refused on other Gemini models", async () => {
+    const first: ImageInput = { data: png(64, 64), mime: "image/png", label: "ithaca.png" };
+    const answer = {
+      steps: [
+        {
+          type: "model_output",
+          content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+        },
+      ],
+    };
+    for (const [model, markup, why] of [
+      ["gemini-nano-banana-3", png(64, 64, { colorType: 2 }), /no alpha channel/],
+      ["gemini-nano-banana-3", png(32, 32), /must match the first --ref/],
+      ["gemini-3.1-flash-image", png(64, 64), /takes no markup layer/],
+    ] as const) {
+      const calls = stub(answer);
+      await expect(
+        geminiProvider.generate(
+          model,
+          { prompt: "x", references: [first], markup: { data: markup, mime: "image/png" } },
+          "k",
+        ),
+        `GEMINI_MARKUP_REFUSED_${model}`,
+      ).rejects.toThrow(why);
+      expect(calls).toHaveLength(0);
+    }
+  });
+});
+
 describe("gemini provider — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
 

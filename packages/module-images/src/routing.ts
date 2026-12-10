@@ -206,8 +206,9 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          "Markup-guided edits need an OpenAI GPT Image 2.6 or 2.5 model — Google's image API has no " +
-          "annotation layer. Set OPENAI_API_KEY, or drop --markup and describe the change in words.",
+          "Markup-guided edits need gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 model — " +
+          "the other Gemini models take no annotation layer. Set GEMINI_API_KEY or OPENAI_API_KEY, " +
+          "or drop --markup and describe the change in words.",
       };
     }
     pool = marked;
@@ -520,7 +521,10 @@ export function route(input: RoutingInput): RoutingDecision {
     return {
       kind: "resolved",
       model: ordered[0],
-      reason: "only OpenAI GPT Image 2.6 and 2.5 models take a markup layer",
+      reason:
+        ordered[0].provider === "gemini"
+          ? "a markup layer: Nano Banana 3 reads it as a second image (#5787)"
+          : "a markup layer: a GPT Image 2.6 or 2.5 model takes it as `markup`",
     };
   }
   if (req.transparent) {

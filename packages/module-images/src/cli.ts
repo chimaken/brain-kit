@@ -129,7 +129,8 @@ Editing:
                           2048x2048, at most 8:1); an alpha mask on OpenAI otherwise
   --markup <path>         Annotation layer: a transparent PNG the exact size of the first
                           --ref, whose circles, arrows and notes guide the edit. Needs a
-                          --ref, excludes --mask; GPT Image 2.6 and 2.5 only (no fee)
+                          --ref, excludes --mask. Nano Banana 3 reads it as a second
+                          image; GPT Image 2.6 and 2.5 take it as markup (no fee)
 
 Routing:
   --provider openai|gemini    Pin a provider
@@ -141,8 +142,8 @@ Routing:
   --dry-run                   Decide and price it, write nothing
 
 Routing is by capability. The default is gemini-nano-banana-3 for everything
-it can serve, transparency and masks included. A markup layer, GIF, WebP, an
-exact pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
+it can serve, transparency, masks and markup included. GIF, WebP, an exact
+pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
 led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
 by --model or preferredModels.
 
