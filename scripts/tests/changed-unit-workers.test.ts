@@ -847,6 +847,21 @@ test("buildWorkQueue orders heavy/unweighted files first, packs lightweight revi
   ]);
 });
 
+test("buildWorkQueue batches bulk lightweight files into larger chunks while tapering final tail chunks small", () => {
+  const bulk = Array.from(
+    { length: 120 },
+    (_, i) => `tests/bulk-${String(i).padStart(3, "0")}.test.ts`,
+  );
+  const costs: Record<string, number> = Object.fromEntries(bulk.map((file) => [file, 1]));
+  const chunks = buildWorkQueue(bulk, costs);
+  expect(chunks.flat().sort()).toEqual([...bulk].sort());
+  // First 80s of lightweight work packs into 20s bulk chunks (4 chunks of 20 files),
+  // while the final 40s tapers to <=5s tail chunks (8 chunks of 5 files).
+  expect(chunks[0]!.length).toBeGreaterThanOrEqual(15);
+  expect(chunks.at(-1)!.length).toBeLessThanOrEqual(5);
+  expect(chunks.length).toBeLessThan(20);
+});
+
 test("dynamic in-runner work queue balances a slow file across two concurrent workers with one build each and strict 1x reports (#5182)", async () => {
   const w1 = invocationFixture();
   const w2 = invocationFixture();

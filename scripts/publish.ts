@@ -216,7 +216,7 @@ async function main(): Promise<void> {
   // workspace:* cross-dependencies (the 0.2.0 stale-lockfile failure). The probe
   // itself lives in scripts/checks/check-publish-pins.ts, where CI's pack job runs the
   // identical check on every PR.
-  assertPublishPins(root);
+  await assertPublishPins(root);
 
   // Third pre-flight: ask the registry what is already out. A first release of
   // a version skips nothing; a resumed one skips exactly the packages the

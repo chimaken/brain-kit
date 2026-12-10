@@ -72,31 +72,49 @@ export function balanceBrowserSpecs(specs, count, costs) {
   const projects = /** @type {Map<string, number>[]} */ (
     Array.from({ length: count }, () => new Map())
   );
+  const curPeaks = Array(count).fill(0);
+  let globalPeak = 0;
   /** @type {(spec: BrowserSpec) => number} */
   const weight = (spec) => costs.seconds[spec.key] ?? UNKNOWN_BROWSER_SECONDS;
   for (const spec of [...specs].sort((a, b) => weight(b) - weight(a) || compare(a.key, b.key))) {
-    // Each browser project runs one file at a time. Balance its critical path,
-    // then total runner work, without increasing per-project contention.
-    /** @type {(index: number) => number} */
-    const peak = (index) =>
-      Math.max(
-        ...projects[index].values(),
-        (projects[index].get(spec.project) ?? 0) + weight(spec),
-      );
+    // Each browser project runs one file at a time while distinct projects run
+    // concurrently. Avoid raising the global peak project critical path first;
+    // when placement stays within the current global peak, balance total runner
+    // work so a fractional peak difference in an unrelated project never piles
+    // the rest of the suite onto one shard.
+    const w = weight(spec);
+    /** @type {(index: number) => { raisedPeak: number; total: number; proj: number; len: number }} */
+    const score = (index) => {
+      const nextProj = (projects[index].get(spec.project) ?? 0) + w;
+      const nextPeak = Math.max(curPeaks[index], nextProj);
+      return {
+        raisedPeak: nextPeak > globalPeak ? nextPeak : 0,
+        total: totals[index],
+        proj: nextProj,
+        len: shards[index].length,
+      };
+    };
     let target = 0;
+    let best = score(0);
     for (let i = 1; i < count; i++) {
+      const cand = score(i);
       if (
-        peak(i) < peak(target) ||
-        (peak(i) === peak(target) &&
-          (totals[i] < totals[target] ||
-            (totals[i] === totals[target] && shards[i].length < shards[target].length)))
+        cand.raisedPeak < best.raisedPeak ||
+        (cand.raisedPeak === best.raisedPeak &&
+          (cand.total < best.total ||
+            (cand.total === best.total &&
+              (cand.proj < best.proj || (cand.proj === best.proj && cand.len < best.len)))))
       ) {
         target = i;
+        best = cand;
       }
     }
     shards[target].push(spec);
-    totals[target] += weight(spec);
-    projects[target].set(spec.project, (projects[target].get(spec.project) ?? 0) + weight(spec));
+    totals[target] += w;
+    const nextProj = (projects[target].get(spec.project) ?? 0) + w;
+    projects[target].set(spec.project, nextProj);
+    if (nextProj > curPeaks[target]) curPeaks[target] = nextProj;
+    if (curPeaks[target] > globalPeak) globalPeak = curPeaks[target];
   }
   assertBrowserPartition(specs, shards);
   return shards.map((shard) => shard.sort((a, b) => compare(a.key, b.key)));

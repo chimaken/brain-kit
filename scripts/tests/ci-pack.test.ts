@@ -9,6 +9,7 @@ import {
   BIN_PROBE_NAMES,
   BIN_PROBES,
   combinedSpecs,
+  CONSUMER_CHECKS,
   lockProblems,
   missingEntries,
   OWN_PROCESS,
@@ -18,6 +19,7 @@ import {
   run,
   type PackRow,
 } from "../ci-pack";
+import { assertTarballPublishPins, checkTarballPins } from "../checks/check-publish-pins";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -255,4 +257,61 @@ describe("packed probe children start without provider credentials (#4771)", () 
       expect(seen.filter((key) => key in CREDENTIALS || key === "BRAIN_RERANK_MODE")).toEqual([]);
     });
   }
+});
+
+describe("tarball publish-pin verification", () => {
+  function writeTarball(dir: string, name: string, manifest: object): void {
+    const stage = mkdtempSync(join(tmpdir(), "ci-pack-tar-stage-"));
+    roots.push(stage);
+    mkdirSync(join(stage, "package"), { recursive: true });
+    writeFileSync(join(stage, "package", "package.json"), JSON.stringify(manifest));
+    const packed = Bun.spawnSync(["tar", "-czf", join(dir, `${name}.tgz`), "-C", stage, "package"]);
+    expect(packed.exitCode).toBe(0);
+  }
+
+  test("accepts matching workspace pins and refuses stale or missing tarballs", async () => {
+    const root = workspace();
+    const tarballs = mkdtempSync(join(tmpdir(), "ci-pack-tarballs-"));
+    roots.push(tarballs);
+
+    writeTarball(tarballs, "palace", {
+      name: "@schlessera/brain-palace",
+      version: "1.0.0",
+      dependencies: { "@schlessera/brain-loom": "1.0.0" },
+    });
+    expect(await checkTarballPins(root, tarballs)).toEqual([]);
+    await expect(assertTarballPublishPins(root, tarballs)).resolves.toBeUndefined();
+
+    writeTarball(tarballs, "palace", {
+      name: "@schlessera/brain-palace",
+      version: "1.0.0",
+      dependencies: { "@schlessera/brain-loom": "0.9.0" },
+    });
+    expect(await checkTarballPins(root, tarballs)).toEqual([
+      {
+        package: "@schlessera/brain-palace",
+        dep: "@schlessera/brain-loom",
+        pinned: "0.9.0",
+        expected: "1.0.0",
+      },
+    ]);
+    await expect(assertTarballPublishPins(root, tarballs)).rejects.toThrow(
+      /Publish refused: @schlessera\/brain-palace would ship @schlessera\/brain-loom@0\.9\.0, but the workspace version is 1\.0\.0[\s\S]*rm bun\.lock && bun install/,
+    );
+
+    const emptyTarballs = mkdtempSync(join(tmpdir(), "ci-pack-tarballs-empty-"));
+    roots.push(emptyTarballs);
+    await expect(checkTarballPins(root, emptyTarballs)).rejects.toThrow(
+      /could not read package\/package\.json/,
+    );
+  });
+});
+
+describe("consumer check concurrency safety", () => {
+  test("marks checks that rename node_modules entries as mutatesInstall", () => {
+    const uiServerCheck = CONSUMER_CHECKS.find(
+      (check) => check.script === "checks/check-ui-server-query-package.ts",
+    );
+    expect(uiServerCheck?.mutatesInstall).toBe(true);
+  });
 });
