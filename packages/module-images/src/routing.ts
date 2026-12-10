@@ -14,6 +14,7 @@
  */
 
 import { DEFAULT_PREFERENCE, DRAFT_MODEL, POLICY_PREFERENCE } from "./evidence.js";
+import { hardMaskProblem } from "./hard-mask.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
 import {
   GEMINI_ASPECTS,
@@ -155,15 +156,30 @@ export function route(input: RoutingInput): RoutingDecision {
     };
   }
 
+  // Nano Banana 3 takes a hard mask on a base image it can edit (#5786); the
+  // OpenAI models take any mask their own checks accept. A base Nano Banana 3
+  // cannot take keeps the request on OpenAI rather than failing at the API.
   if (req.mask) {
-    const masked = byCapability(pool, (m) => m.maskInpainting);
+    const hardMaskIssue = hardMaskProblem(req.mask, req.references?.[0]);
+    const masked = byCapability(
+      pool,
+      (m) => m.maskInpainting && (m.provider !== "gemini" || hardMaskIssue === null),
+    );
     if (masked.length === 0) {
+      const onlyHardMask = pool.some((m) => m.maskInpainting) && hardMaskIssue !== null;
       return {
         kind: "impossible",
-        reason:
-          "Masked inpainting needs an OpenAI image model — Google's image API has no mask " +
-          "concept, only prompt-described edits. Set OPENAI_API_KEY, or drop the mask and " +
-          "describe the change in words.",
+        reason: onlyHardMask
+          ? `${hardMaskIssue}${
+              (req.references?.length ?? 0) === 0
+                ? ""
+                : input.pinnedModel
+                  ? " Pin an OpenAI GPT Image model instead; they take other sizes."
+                  : " The OpenAI GPT Image models take other sizes (set OPENAI_API_KEY)."
+            }`
+          : "Masked inpainting needs gemini-nano-banana-3 or an OpenAI image model — the other " +
+            "Gemini models have no mask concept, only prompt-described edits. Set GEMINI_API_KEY " +
+            "or OPENAI_API_KEY, or drop the mask and describe the change in words.",
       };
     }
     pool = masked;
@@ -494,7 +510,10 @@ export function route(input: RoutingInput): RoutingDecision {
     return {
       kind: "resolved",
       model: ordered[0],
-      reason: "only OpenAI image models accept an alpha mask",
+      reason:
+        ordered[0].provider === "gemini"
+          ? "a mask: Nano Banana 3 takes it as a hard mask (#5786)"
+          : "a mask: an OpenAI image model takes it as an alpha mask",
     };
   }
   if (req.markup) {

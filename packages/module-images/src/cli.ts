@@ -124,7 +124,9 @@ Shape (--aspect and --resolution work on every model):
 
 Editing:
   --ref <path>            Reference image; repeatable
-  --mask <path>           Alpha mask; transparent pixels mark what may change (OpenAI only)
+  --mask <path>           PNG mask the size of the first --ref; its transparent pixels mark
+                          what may change. A hard mask on Nano Banana 3 (base 512x512 to
+                          2048x2048, at most 8:1); an alpha mask on OpenAI otherwise
   --markup <path>         Annotation layer: a transparent PNG the exact size of the first
                           --ref, whose circles, arrows and notes guide the edit. Needs a
                           --ref, excludes --mask; GPT Image 2.6 and 2.5 only (no fee)
@@ -139,7 +141,7 @@ Routing:
   --dry-run                   Decide and price it, write nothing
 
 Routing is by capability. The default is gemini-nano-banana-3 for everything
-it can serve, transparency included. A mask, a markup layer, GIF, WebP, an
+it can serve, transparency and masks included. A markup layer, GIF, WebP, an
 exact pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
 led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
 by --model or preferredModels.

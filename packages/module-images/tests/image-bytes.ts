@@ -1,5 +1,9 @@
 // Header-only image bytes for the markup checks (#3785). Each carries just
 // enough of its format for a header reader: the pixels are never decoded.
+// `pixelPng` and `rgbaMask` are the exception: real pixels, for the hard-mask
+// conversion (#5786).
+
+import { deflateSync } from "node:zlib";
 
 const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const chunk = (type: string, data: number[]) => [
@@ -114,4 +118,80 @@ export function webp(width: number, height: number): Uint8Array {
     ...le24(width - 1),
     ...le24(height - 1),
   ]);
+}
+
+/**
+ * A PNG with real pixels (#5786): `rows` are the unfiltered scanline bytes,
+ * each row filtered with `filters[y % filters.length]` (0 None, 1 Sub, 2 Up,
+ * 3 Average, 4 Paeth), so a reader is exercised on every filter type.
+ */
+export function pixelPng(opts: {
+  width: number;
+  height: number;
+  colorType: number;
+  depth?: number;
+  rows: Uint8Array[];
+  bpp: number;
+  filters?: number[];
+  plte?: number[];
+  trns?: number[];
+  interlace?: boolean;
+}): Uint8Array {
+  const filters = opts.filters ?? [0];
+  const out: number[] = [];
+  opts.rows.forEach((row, y) => {
+    const prev = y > 0 ? opts.rows[y - 1] : new Uint8Array(row.length);
+    const filter = filters[y % filters.length];
+    out.push(filter);
+    for (let x = 0; x < row.length; x++) {
+      const a = x >= opts.bpp ? row[x - opts.bpp] : 0;
+      const b = prev[x];
+      const c = x >= opts.bpp ? prev[x - opts.bpp] : 0;
+      const p = a + b - c;
+      const pa = Math.abs(p - a),
+        pb = Math.abs(p - b),
+        pc = Math.abs(p - c);
+      const predictor = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][
+        filter
+      ];
+      out.push((row[x] - predictor) & 255);
+    }
+  });
+  return new Uint8Array([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    0x0d,
+    0x0a,
+    0x1a,
+    0x0a,
+    ...chunk("IHDR", [
+      ...be32(opts.width),
+      ...be32(opts.height),
+      opts.depth ?? 8,
+      opts.colorType,
+      0,
+      0,
+      opts.interlace ? 1 : 0,
+    ]),
+    ...(opts.plte ? chunk("PLTE", opts.plte) : []),
+    ...(opts.trns ? chunk("tRNS", opts.trns) : []),
+    ...chunk("IDAT", [...deflateSync(new Uint8Array(out))]),
+    ...chunk("IEND", []),
+  ]);
+}
+
+/** An RGBA mask: alpha 0 where `clear(x, y)`, opaque black elsewhere. */
+export function rgbaMask(
+  width: number,
+  height: number,
+  clear: (x: number, y: number) => boolean,
+): Uint8Array {
+  const rows = Array.from({ length: height }, (_, y) => {
+    const row = new Uint8Array(width * 4);
+    for (let x = 0; x < width; x++) row[x * 4 + 3] = clear(x, y) ? 0 : 255;
+    return row;
+  });
+  return pixelPng({ width, height, colorType: 6, rows, bpp: 4, filters: [0, 1, 2, 3, 4] });
 }

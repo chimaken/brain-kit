@@ -28,7 +28,7 @@ serve at all:
 
 | Request | Routes to | Reason |
 |---|---|---|
-| Masked inpainting | OpenAI | Google's image API has no mask concept |
+| Masked inpainting | Nano Banana 3, or OpenAI | Nano Banana 3 takes a hard mask on a 512x512 to 2048x2048 base; OpenAI takes other sizes; the other Gemini models have no mask concept |
 | Markup-guided edit (`--markup`) | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer; Gemini has none |
 | Transparent background | Nano Banana 3 or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp; the other Gemini models document none |
 | WebP | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models JPEG only |

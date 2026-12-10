@@ -26,7 +26,7 @@ only when the user asked for something else.
 
 | The request involves | Goes to | Because |
 |---|---|---|
-| A mask — change *this* region | OpenAI | Google's image API has no mask concept at all |
+| A mask — change *this* region | Nano Banana 3, or OpenAI | Nano Banana 3 takes it as a hard mask on a base from 512x512 to 2048x2048; other sizes go to OpenAI |
 | A markup layer — circles and notes on the image | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer |
 | A transparent background | Nano Banana 3, or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp — never jpeg. The other Gemini models document none |
 | An exact odd pixel size | OpenAI | Gemini offers fixed ratios and resolution buckets only |
@@ -45,7 +45,7 @@ only when the user asked for something else.
 | Want | Gets | |
 |---|---|---|
 | Anything Nano Banana 3 can serve | `gemini-nano-banana-3` | the default whenever a Gemini key is set; PNG unless `--format jpeg` |
-| Anything it cannot | `gpt-image-2.6-sunburst` | a mask, markup, GIF, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
+| Anything it cannot | `gpt-image-2.6-sunburst` | markup, GIF, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
 | Faster generation | `gpt-image-2.6-flare` | only when asked: `--model gpt-image-2.6-flare` |
 | The previous generation | `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | only when asked by name; no `--complexity` |
 | A quick throwaway illustration | `gemini-3.1-flash-lite-image` | pass `--draft`; about $0.03 |
@@ -193,10 +193,14 @@ brain image "replace the sky with heavy storm clouds" \
 
 - `--ref` is repeatable; the first reference is the one a mask applies to.
 - A mask is a PNG the same size as the image whose **fully transparent pixels
-  mark what may change**. Masking is guidance, not a stencil — the model may
-  soften the boundary.
-- No mask? Describe the change instead. That is the only option on Gemini, and
-  it is often the better one for restyling a whole image.
+  mark what may change**, on every model; the command converts it for Nano
+  Banana 3, which keeps everything outside it. On OpenAI masking is guidance,
+  not a stencil — the model may soften the boundary.
+- Nano Banana 3 takes a mask only on a base image from 512x512 to 2048x2048,
+  at most 8:1; anything else goes to OpenAI, or is refused without an OpenAI
+  key. Say so if the user pinned Nano Banana 3.
+- No mask? Describe the change instead. It is often the better choice for
+  restyling a whole image.
 
 When pointing is easier than describing, use a markup layer instead of a mask:
 

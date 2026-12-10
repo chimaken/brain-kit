@@ -4,6 +4,7 @@ import { route } from "../src/routing";
 import { availableModels } from "../src/providers/index";
 import { configSchema } from "../src/module";
 import type { ImageInput, ModelCapabilities } from "../src/types";
+import { png, rgbaMask } from "./image-bytes";
 
 const cfg = configSchema.parse({});
 const ALL = availableModels(cfg, { OPENAI_API_KEY: "x", GEMINI_API_KEY: "y" } as NodeJS.ProcessEnv);
@@ -62,14 +63,17 @@ describe("availability", () => {
 });
 
 describe("hard capability rules", () => {
-  test("a mask forces OpenAI", () => {
+  test("a mask on a base Nano Banana 3 cannot read goes to OpenAI", () => {
     const d = route({ request: { prompt: "x", mask: img(), references: [img()] }, available: ALL });
     expect(d.kind).toBe("resolved");
     expect((d as { model: ModelCapabilities }).model.provider).toBe("openai");
   });
 
-  test("a mask with only Gemini available is impossible, and says why", () => {
-    const d = route({ request: { prompt: "x", mask: img() }, available: GEMINI_ONLY });
+  test("a mask with only the Gemini models without masks is impossible, and says why", () => {
+    const d = route({
+      request: { prompt: "x", mask: img(), references: [img()] },
+      available: GEMINI_ONLY.filter((m) => m.id !== NB3),
+    });
     expect(d.kind).toBe("impossible");
     expect((d as { reason: string }).reason).toMatch(/no mask concept/i);
   });
@@ -540,7 +544,10 @@ describe("Nano Banana 3 is the default (#5779)", () => {
       picked(route({ request: { prompt: "x", format: "png" }, available: ALL })).model.id,
     ).toBe(NB3);
     const openAiOnly: [string, Parameters<typeof route>[0]][] = [
-      ["a mask", { request: { prompt: "x", mask: img(), references: [img()] }, available: ALL }],
+      [
+        "a mask on a base it cannot read",
+        { request: { prompt: "x", mask: img(), references: [img()] }, available: ALL },
+      ],
       [
         "a markup layer",
         { request: { prompt: "x", markup: img(), references: [img()] }, available: ALL },
@@ -770,5 +777,66 @@ describe("SVG: layered on Nano Banana 3, static on GPT Image 2.6 (#5784)", () =>
         }),
       ),
     ).toContain("SVG comes from Nano Banana 3 (layered) or GPT Image 2.6 (static)");
+  });
+});
+
+describe("hard masks on Nano Banana 3 (#5786)", () => {
+  const base = (w: number, h: number): ImageInput => ({
+    data: png(w, h),
+    mime: "image/png",
+    label: "photos/ithaca.png",
+  });
+  const mask = (w: number, h: number): ImageInput => ({
+    data: rgbaMask(w, h, (x) => x < 10),
+    mime: "image/png",
+    label: "photos/ithaca-mask.png",
+  });
+  const reason = (d: ReturnType<typeof route>) => {
+    expect(d.kind).toBe("impossible");
+    return (d as { reason: string }).reason;
+  };
+
+  test("with both keys, a mask on a base it can edit goes to Nano Banana 3", () => {
+    const d = picked(
+      route({
+        request: { prompt: "x", references: [base(512, 512)], mask: mask(512, 512) },
+        available: ALL,
+      }),
+    );
+    expect(d.model.id, "ROUTE_MASK_NB3").toBe(NB3);
+    expect(d.reason).toContain("hard mask");
+    expect(
+      picked(
+        route({
+          request: { prompt: "x", references: [base(512, 512)], mask: mask(512, 512) },
+          available: GEMINI_ONLY,
+        }),
+      ).model.id,
+    ).toBe(NB3);
+  });
+
+  test("a base Nano Banana 3 cannot edit stays on OpenAI, and is refused with only Gemini", () => {
+    const small = { prompt: "x", references: [base(256, 256)], mask: mask(256, 256) };
+    expect(
+      picked(route({ request: small, available: ALL })).model.id,
+      "ROUTE_MASK_SMALL_OPENAI",
+    ).toBe(SUNBURST);
+    expect(reason(route({ request: small, available: GEMINI_ONLY }))).toMatch(
+      /is 256x256; Nano Banana 3 edits under a mask only between 512x512 and 2048x2048.*OPENAI_API_KEY/,
+    );
+    expect(reason(route({ request: small, available: ALL, pinnedModel: NB3 }))).toContain(
+      "Pin an OpenAI GPT Image model instead",
+    );
+  });
+
+  test("a mask pinned to GPT Image stays there", () => {
+    const d = picked(
+      route({
+        request: { prompt: "x", references: [base(512, 512)], mask: mask(512, 512) },
+        available: ALL,
+        pinnedModel: SUNBURST,
+      }),
+    );
+    expect(d.model.id).toBe(SUNBURST);
   });
 });

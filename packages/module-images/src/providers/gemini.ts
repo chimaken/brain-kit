@@ -17,11 +17,13 @@
 import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
 import { GEMINI_ASPECTS, NANO_BANANA_3_ASPECTS } from "../shape.js";
+import { hardMask, hardMaskProblem } from "../hard-mask.js";
 import { staticSvgProblem } from "../svg.js";
 import { embedGoogleFonts } from "../svg-fonts.js";
 import {
   ImageProviderError,
   STANDARD_RESOLUTIONS,
+  type ImageInput,
   type ModelCapabilities,
   type Provider,
 } from "../types.js";
@@ -50,7 +52,7 @@ const MODELS: ModelCapabilities[] = [
     id: "gemini-nano-banana-3",
     ...GEMINI_IMAGE,
     summary:
-      "Nano Banana 3 — the default; PNG, JPEG or layered SVG, real transparency, 14 references, 1K to 8K, ratios to 8:1",
+      "Nano Banana 3 — the default; PNG, JPEG or layered SVG, real transparency, hard masks, 14 references, 1K to 8K, ratios to 8:1",
     // `response_format.background: "transparent"` returns RGBA PNG (#5780).
     transparentBackground: true,
     // 8K is up to 8192x8192 (~67 MP), the guide's upscale input ceiling (#5781).
@@ -61,6 +63,8 @@ const MODELS: ModelCapabilities[] = [
     thinkingLevels: ["minimal", "medium", "high"],
     resolutions: ["1K", "2K", "4K", "8K"],
     aspectRatios: NANO_BANANA_3_ASPECTS,
+    // A hard mask: base image plus a binary mask, both tagged (#5786).
+    maskInpainting: true,
     // svg is `image_config.task: "svg_layering"`: an editable layered SVG
     // and its flattened PNG preview (#5784).
     outputFormats: ["png", "jpeg", "svg"],
@@ -262,18 +266,36 @@ export const geminiProvider: Provider = {
         },
       );
     }
-    const input: Record<string, unknown>[] = [{ type: "text", text: req.prompt }];
-    // Editing is the same call with image parts alongside the text. There is no
-    // mask concept in this API — routing sends masked work to OpenAI.
-    for (const ref of req.references ?? []) {
-      input.push({
-        type: "image",
-        mime_type: ref.mime,
-        data: Buffer.from(ref.data).toString("base64"),
-      });
-    }
-
     const caps = MODELS.find((m) => m.id === model);
+    // Routing keeps a mask off a model or base that cannot take it; a direct
+    // caller must not get an edit that silently ignored its mask (#5786).
+    if (req.mask) {
+      const problem = caps?.maskInpainting
+        ? hardMaskProblem(req.mask, req.references?.[0])
+        : `${model} takes no mask; gemini-nano-banana-3 takes a hard mask.`;
+      if (problem) throw new ImageProviderError(problem, { retryable: false });
+    }
+    const image = (ref: ImageInput, referenceType?: "base_image" | "mask") => ({
+      type: "image",
+      mime_type: ref.mime,
+      data: Buffer.from(ref.data).toString("base64"),
+      ...(referenceType
+        ? { annotations: [{ type: "image_metadata", reference_type: referenceType }] }
+        : {}),
+    });
+    // Editing is the same call with image parts alongside the text. A hard
+    // mask follows Google's guide: the base image, then the converted mask,
+    // each tagged, then the instruction (#5786).
+    const [first, ...rest] = req.references ?? [];
+    const input: Record<string, unknown>[] = req.mask
+      ? [
+          image(first, "base_image"),
+          image({ data: hardMask(req.mask), mime: "image/png" }, "mask"),
+          { type: "text", text: req.prompt },
+          ...rest.map((ref) => image(ref)),
+        ]
+      : [{ type: "text", text: req.prompt }, ...(req.references ?? []).map((ref) => image(ref))];
+
     // Routing refuses these; a direct caller must not get an opaque image, or
     // a 400 from the API, for a transparency it asked for (#5780).
     if (req.transparent && !caps?.transparentBackground) {

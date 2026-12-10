@@ -9,7 +9,7 @@ import { buildTaxonomy } from "@schlessera/brain/module";
 
 import { imageCommand } from "../src/cli";
 import { configSchema } from "../src/module";
-import { jpeg, png, webp } from "./image-bytes";
+import { jpeg, png, rgbaMask, webp } from "./image-bytes";
 
 const SUNBURST = "gpt-image-2.6-sunburst";
 const FLARE = "gpt-image-2.6-flare";
@@ -943,6 +943,109 @@ const layeredAnswer = (svg: string) => ({
     { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
   ],
   usage: { total_input_tokens: 26, total_output_tokens: 5396, total_thought_tokens: 4489 },
+});
+
+describe("brain image — hard masks on Nano Banana 3 (#5786)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const MASK = rgbaMask(512, 512, (x) => x < 64);
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    writeFileSync(join(root, "photos", "ithaca.png"), png(512, 512));
+    writeFileSync(join(root, "photos", "ithaca-mask.png"), MASK);
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const body = String(url).endsWith("/interactions")
+        ? {
+            steps: [
+              {
+                type: "model_output",
+                content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+              },
+            ],
+          }
+        : { data: [{ b64_json: PNG_B64 }] };
+      return new Response(JSON.stringify(body), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+  });
+  const masked = (...flags: string[]) =>
+    run([
+      "a red sun",
+      "--ref",
+      "photos/ithaca.png",
+      "--mask",
+      "photos/ithaca-mask.png",
+      "--out",
+      "e.png",
+      ...flags,
+    ]);
+
+  test("with both keys, --ref and --mask go to Nano Banana 3 with the base_image and mask annotations", async () => {
+    expect(await masked()).toBe(0);
+    expect(calls[0].url).toEndWith("/interactions");
+    const body = sentJson();
+    expect(body.model, "IMAGE_MASK_NB3").toBe(NB3);
+    expect(body.input[0].annotations).toEqual([
+      { type: "image_metadata", reference_type: "base_image" },
+    ]);
+    expect(body.input[1]).toMatchObject({
+      mime_type: "image/png",
+      annotations: [{ type: "image_metadata", reference_type: "mask" }],
+    });
+  });
+
+  test("pinned to GPT Image 2.6 Sunburst, the mask is sent unconverted, as before", async () => {
+    expect(await masked("--model", SUNBURST)).toBe(0);
+    expect(calls[0].url).toEndWith("/images/edits");
+    const sent = (calls[0].init.body as FormData).get("mask") as Blob;
+    expect(new Uint8Array(await sent.arrayBuffer()), "IMAGE_MASK_OPENAI_UNCONVERTED").toEqual(MASK);
+  });
+
+  const refusals: [string, () => void, RegExp][] = [
+    [
+      "a JPEG mask",
+      () => writeFileSync(join(root, "photos", "ithaca-mask.png"), jpeg(512, 512)),
+      /not a PNG/,
+    ],
+    [
+      "a mask of another size",
+      () =>
+        writeFileSync(
+          join(root, "photos", "ithaca-mask.png"),
+          rgbaMask(512, 256, () => true),
+        ),
+      /must match the first --ref exactly/,
+    ],
+    [
+      "a mask with nothing to edit",
+      () =>
+        writeFileSync(
+          join(root, "photos", "ithaca-mask.png"),
+          rgbaMask(512, 512, () => false),
+        ),
+      /no fully transparent pixel/,
+    ],
+    [
+      "a base below 512x512",
+      () => {
+        writeFileSync(join(root, "photos", "ithaca.png"), png(256, 256));
+        writeFileSync(
+          join(root, "photos", "ithaca-mask.png"),
+          rgbaMask(256, 256, () => true),
+        );
+      },
+      /between 512x512 and 2048x2048/,
+    ],
+  ];
+  for (const [label, arrange, why] of refusals) {
+    test(`${label} on Nano Banana 3 is refused before any request`, async () => {
+      arrange();
+      expect(await masked("--model", NB3)).toBe(1);
+      expect(calls, `IMAGE_MASK_REFUSED_${label}`).toHaveLength(0);
+      expect(out.join("\n")).toMatch(why);
+    });
+  }
 });
 
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {

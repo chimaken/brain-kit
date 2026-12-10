@@ -15,9 +15,10 @@ import {
   openAiCostFromUsage,
   openaiProvider,
 } from "../src/providers/openai";
+import { hardMask } from "../src/hard-mask";
 import { staticSvgProblem } from "../src/svg";
 import { ImageProviderError, type ImageInput } from "../src/types";
-import { png } from "./image-bytes";
+import { png, rgbaMask } from "./image-bytes";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -679,6 +680,67 @@ const layeredAnswer = (svg: string) => ({
     { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
   ],
   usage: { total_input_tokens: 26, total_output_tokens: 5396, total_thought_tokens: 4489 },
+});
+
+describe("gemini provider — hard masks on Nano Banana 3 (#5786)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const answer = {
+    steps: [
+      { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+    ],
+  };
+  const base: ImageInput = { data: png(512, 512), mime: "image/png", label: "ithaca.png" };
+  const mask: ImageInput = {
+    data: rgbaMask(512, 512, (x, y) => x < 2 && y < 1),
+    mime: "image/png",
+    label: "ithaca-mask.png",
+  };
+
+  test("sends the base and the converted mask, each tagged, then the instruction", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "put a red sun in the sky", references: [base], mask },
+      "k",
+    );
+    const input = JSON.parse(calls[0].init.body as string).input;
+    expect(
+      input.map((p: { type: string; annotations?: { reference_type: string }[] }) => [
+        p.type,
+        p.annotations?.[0]?.reference_type ?? null,
+      ]),
+      "GEMINI_MASK_PARTS",
+    ).toEqual([
+      ["image", "base_image"],
+      ["image", "mask"],
+      ["text", null],
+    ]);
+    expect(input[0].data).toBe(Buffer.from(base.data).toString("base64"));
+    expect(input[1].mime_type).toBe("image/png");
+    // The mask went out converted: white where it was transparent.
+    expect(input[1].data, "GEMINI_MASK_CONVERTED").toBe(
+      Buffer.from(hardMask(mask)).toString("base64"),
+    );
+    expect(input[2].text).toBe("put a red sun in the sky");
+  });
+
+  test("a direct caller is refused a mask NB3 cannot take, or any mask on another Gemini model", async () => {
+    for (const [model, req, why] of [
+      [
+        NB3,
+        { prompt: "x", references: [base], mask: { ...mask, data: png(512, 512) } },
+        /cannot be read as a mask/,
+      ],
+      ["gemini-3.1-flash-image", { prompt: "x", references: [base], mask }, /takes no mask/],
+    ] as const) {
+      const calls = stub(answer);
+      await expect(
+        geminiProvider.generate(model, req, "k"),
+        `GEMINI_MASK_REFUSED_${model}`,
+      ).rejects.toThrow(why);
+      expect(calls).toHaveLength(0);
+    }
+  });
 });
 
 describe("gemini provider — layered SVG on Nano Banana 3 (#5784)", () => {
