@@ -616,6 +616,7 @@ export "./internal" (./src/internal.ts)
   TranscriptSymbols
   canvas
   googleReadCardName
+  googleReadSettledName
   guardApprovalActivation
   mapViewBounds
   networkAllowKeyChoice
@@ -2133,6 +2134,9 @@ signatures (every public export and the types it is made of)
         id: string;
         request: GoogleReadRequest;
         choice: string;
+        withheld?: {
+            reason: string;
+        };
     }
   GoogleReadAnsweredLine (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
     export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps): import("react").JSX.Element | null;

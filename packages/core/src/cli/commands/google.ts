@@ -50,10 +50,10 @@ is inside the standalone boundary; this CLI has no session taint.
 
 With --json, commands print { ok, operation, data } or { ok: false, operation,
 error: { code, reason, message } }; a modify that stopped part way adds
-partial, and a draft write whose outcome is unknown adds the draft_id Google
-returned. Otherwise successes print their data and refusals print their
-message on stderr. Commands exit 0 or 1; disconnect exits 1 unless its status
-is complete.`;
+partial, and a draft write whose outcome is unknown or whose undo record
+could not be kept adds the draft_id Google returned. Otherwise successes
+print their data and refusals print their message on stderr. Commands
+exit 0 or 1; disconnect exits 1 unless its status is complete.`;
 
 /** A test's standalone service factory. */
 export const googleCommandDeps: { create: (root: string) => StandaloneGoogle } = {
@@ -96,7 +96,8 @@ function human(envelope: GoogleEnvelope): void {
   if (!envelope.ok) {
     console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`);
     if (envelope.partial) console.error(`Changed: ${envelope.partial.changed_message_ids.join(", ") || "none"}. Unchanged: ${envelope.partial.unchanged_message_ids.join(", ") || "none"}. Unknown: ${envelope.partial.unknown_message_ids.join(", ") || "none"}.`);
-    if (envelope.draft_id) console.error(`Draft: ${envelope.draft_id} (not verified).`);
+    // A draft Google confirmed whose undo record was lost was verified; any other one was not (#5577).
+    if (envelope.draft_id) console.error(`Draft: ${envelope.draft_id}${envelope.error.reason === "recording_unavailable" ? "" : " (not verified)"}.`);
     return;
   }
   console.log(safeJson(envelope.data));

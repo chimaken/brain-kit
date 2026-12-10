@@ -1864,8 +1864,9 @@ success, which adds `operation`, `effect`, `admission` and an optional
 `standingChoice` (see the payloads below), or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error). A
 modify that stopped at a failed call adds `partial` to its tool error, and a
-draft save whose outcome is unknown after Google answered with the draft's id
-adds `draft_id` ([#4213](#reversible-gmail-writes-4213)).
+draft save whose outcome is unknown after Google answered with the draft's id,
+or one Google confirmed whose undo record could not be kept (#5577), adds
+`draft_id` ([#4213](#reversible-gmail-writes-4213)).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
 `unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `already_sent`, `draft_not_displayable`, `draft_locked`,
@@ -2149,7 +2150,13 @@ fetched to name it, and nothing of it enters a result
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search`, `write` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
+host-owned `reason` (or null). Additively since #5576, an entry whose chosen
+allowing answer never left (its request refused at its last check, or failed
+before it) carries `withheld: true`, keeps the `answeredBy` that chose it, and
+has `choice` null and `reason` saying why; such a card-less answer's
+`google_read_answered` item is marked withheld too
+([wire](wire.md#google-read-approvals-additive-4207)). A denial is sent
+unchecked and is never marked. Optional `confirmations` entries (#4213), at
 most 26, record Google's confirmations of the call's writes, metadata only:
 `tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
 was sent, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
@@ -2386,16 +2393,42 @@ reference.
   unchanged_message_ids, unknown_message_ids }`, where `unknown_message_ids`
   holds the failed call's message when that call may have run (the error is
   then `outcome_unknown`; otherwise it is the failed call's own, and that
-  message is unchanged), and the inverse keeps only the changed messages.
+  message is unchanged), and the inverse keeps only the changed messages:
+  confirmed, or `unknown` when that message is in `unknown_message_ids`
+  (#5577).
   Each message a call changed is recorded before the next call goes (#5520).
   If the host dies during a modify, its next start, before writes are ready
   and before expired inverses are pruned, makes that inverse `unknown`,
   limited to the messages recorded as changed, with every other message it
   was to change in `unknown_message_ids`, even when none was recorded (its
-  first call may have run), and runs nothing again. If the record itself
+  first call may have run), and runs nothing again; the host log gets one
+  line with the number it settled. If the record itself
   fails, the modify stops before its next call with
   `unavailable/state_unavailable` and the same `partial`. Once a message has
   changed, a refusal says no further changes were made (#5563).
+- **Inverse lifetime and settlement (#5577).** No write is stored as
+  resolved while its outcome is not. Host start, before writes are ready and
+  before it prunes, settles as `unknown` every write a stopped host left: a
+  modify as above, a draft save keeping the identity, provenance and snapshot
+  it recorded, never a draft id Google's lost answer may have held. A write
+  whose record is unreadable is settled `unknown` with its record kept
+  exactly as stored, and the host log names its id once; it stops no other
+  write's settlement and never keeps writes from becoming ready (#5592). A
+  write Google confirmed whose inverse the host could not confirm reads the
+  inverse back: one already confirmed (the confirmation committed, its reply
+  was lost) answers the write's success (#5592). Otherwise it answers
+  `unavailable/recording_unavailable` (Gmail made the change, its undo
+  record could not be kept), not `outcome_unknown`, with a draft's
+  `draft_id`; its inverse is kept `unknown` with every message Google
+  confirmed the modify changed, the last one included when its own record
+  failed too (#5592), or the draft's id as `result: { id, verified: false }`. An inverse
+  expires seven days after its write, and host start prunes expired ones,
+  except an `unknown` one (a modify whose outcome is unknown or that stopped
+  at a call that may have run, an unverified or unrecorded draft, a write a
+  stopped host left): it is kept as the record of what may have changed,
+  until its chat is deleted or disconnect purges the account's Google data
+  (#5124, #5128). Past its expiry no inverse executes, whatever its state;
+  undo refuses it (#4217).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
@@ -2464,17 +2497,42 @@ reference.
   `outcome_unknown/confirmation_repeated`. Google executes nothing until it
   is answered, so when the allowed answer fails before it is sent (the turn is
   cancelled, or the credential fails while the answer waits for its token)
-  the write did not run: a single-call write answers that failure and
-  withdraws its inverse, and a modify stops there with that message
-  unchanged, keeping only the inverses already earned. A failure after the
+  the write did not run: a single-call write answers that failure (a
+  cancellation as below) and withdraws its inverse, and a modify stops there
+  with that message unchanged, keeping only the inverses already earned. A failure after the
   answer left is `outcome_unknown` when the write may have run (a timeout, a
   lost connection, a 408 or 5xx status, a cancellation); a definite refusal
   from Google, such as `forbidden/http_403`, keeps its own code, and a modify
   lists that message unchanged. Google's dialog text never reaches the
   model; the call's `google_call` audit keeps each request and its answer as
   metadata (`confirmations`), recording Allow once only once it was sent.
+- **A turn that ends before a request leaves** (#5521). When the turn ends
+  while a write request waits to leave (for the catalog, the account's write
+  slot or its token, a confirmation's answer included), the transport's own
+  cancellation is not Google's failure: the call answers the host's
+  `policy_denied/cancelled` (the turn ended before dispatch), as when its own
+  live check stops a request (`unsentCancellation`,
+  `packages/ui-server/src/google/write-engine.ts`). Nothing reached Google: a
+  single-call write withdraws its inverse, and a modify or trash whose
+  earlier call changed a message lists that message unchanged and says no
+  further changes were made. A cancellation once a request may have left
+  stays `outcome_unknown/cancelled`.
+- **One request per admitted write** (#4657). Each write request the engine
+  admits leaves once (a modify or trash makes one per message); when Google
+  asks to confirm it, one answer follows. The transport never sends a write
+  request again, whatever follows it: a timeout, a lost connection or
+  response, a body that ends without a result, or any status. A 401 or 403
+  ends the call: a rejected token goes to the credential once, and nothing is
+  sent again.
 - **Sequencing guards.** Host reasons refuse a misused write admission, with
-  nothing sent: `policy_denied/check_not_admitted` (the live checks of a write
+  nothing sent: `policy_denied/already_dispatched` (an admission asked for
+  more often than the call's decision allows: a send once, a modify or trash
+  once per message it changes;
+  `already_dispatched`, `packages/ui-server/src/google/write-engine.ts`),
+  `policy_denied/missing_admission` (a prepared write that ended without
+  passing its final admission, or a confirmation of a call that sent nothing;
+  `missing_admission`, `packages/ui-server/src/google/write-engine.ts`),
+  `policy_denied/check_not_admitted` (the live checks of a write
   that needs no call, asked for by a write prepared with calls, asked twice,
   or after the call ended), `policy_denied/missing_confirmation` (an answer to
   Google's confirmation, with no confirmation this call allowed waiting for
@@ -2531,16 +2589,22 @@ exists; inputs and results follow Google's public reference.
   `unavailable/digest_store_unavailable`. The send reserves its digest
   synchronously at its final admission, immediately before the request that
   may send it; a reservation another send holds refuses there, with nothing
-  sent. Once Google answers that it sent, the digest is recorded as sent
+  sent. An approved card makes one `send_message` request, and when Google
+  asks to confirm it, one answer to it; a failure before the reservation (a
+  token refresh that fails, the turn ending) reserves nothing. Once Google
+  answers that it sent, the digest is recorded as sent
   (`outcome_unknown/digest_confirmation_failed` when it cannot be, which still
   never sends it again). When the transport proves Google ran nothing (the
   request never left, or Google asked to confirm and the host declined or its
-  answer never left), the reservation is released and the call answers that
-  failure; if the release cannot be recorded, the call answers
+  answer never left), the reservation is released with the cause
+  `mcp/not_dispatched`, the only cause that releases one, and the call
+  answers that failure (a cancellation as `policy_denied/cancelled`); if the
+  release cannot be recorded, the call answers
   `outcome_unknown/digest_failure_recording_failed`: the draft was not sent, but
   the digest stays pending, so that input is never sent. Anything else may have
-  reached Google: the digest stays pending, the call answers `outcome_unknown`
-  saying the send may have gone, and it is never retried (#4657). This holds
+  reached Google: the digest stays pending with the cause
+  `outcome_unknown/<reason>`, the call answers `outcome_unknown` with that
+  reason, saying the send may have gone, and it is never retried (#4657). This holds
   for a definite refusal from Google too, such as `forbidden/http_403`: unlike
   a reversible write, which keeps that code, a send answers
   `outcome_unknown`, because only the transport's proof releases a digest.

@@ -556,6 +556,12 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
    * named, and dropped when it is not a 1 to 256 character string, so the record still parses.
    */
   sourceToolUseId: z.string().min(1).max(256).optional().catch(undefined),
+  /**
+   * The answer never left (#5576): the request that carried it was refused at
+   * its last check, or failed before it reached that check. `reason` is the
+   * host's own reason token, never Google's text. Only ever added to a record.
+   */
+  withheld: z.strictObject({ reason: z.string().regex(/^[a-z0-9_]{1,64}$/) }).optional(),
 });
 /** A session-only chat item, replayed by id, never a provider message. */
 export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;

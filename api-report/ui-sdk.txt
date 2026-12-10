@@ -11959,6 +11959,9 @@ signatures (every public export and the types it is made of)
             search_threads: "search_threads";
         }>;
         turnId: z.ZodString;
+        withheld: z.ZodOptional<z.ZodObject<{
+            reason: z.ZodString;
+        }, z.core.$strict>>;
     }, z.core.$strict>;
   GOOGLE_READ_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_ANSWER_SCHEMA: z.ZodObject<{

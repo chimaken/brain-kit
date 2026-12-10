@@ -314,7 +314,9 @@ function AnsweredLine({ answers }: { answers: readonly GoogleReadAnswered[] }) {
   const root = useBrainUiRoot();
   const first = answers[0]!;
   const grant = useGrantState(first.sessionId, first.answeredBy);
-  const entries = useMemo(() => answers.map((answer) => ({ id: answer.id, request: answer.approval, choice: answer.choice })), [answers]);
+  // A record whose answer never left carries its mark (#5576), and the line says it was withheld.
+  const entries = useMemo(() => answers.map((answer) => ({ id: answer.id, request: answer.approval, choice: answer.choice,
+    ...(answer.withheld ? { withheld: answer.withheld } : {}) })), [answers]);
   const grantId = first.answeredBy.kind === "grant" ? first.answeredBy.id : null;
   return (
     <div data-google-read-answered-record={answers.map((answer) => answer.id).join(" ")}>

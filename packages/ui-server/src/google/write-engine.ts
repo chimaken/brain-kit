@@ -120,10 +120,20 @@ const hash = (value: unknown) => createHash("sha256").update(canonical(value ?? 
 const error = (reason: string, message: string, code: GoogleError["code"] = "policy_denied"): GoogleError => ({ code, reason, message });
 // A write may already have read its target from Google, so a refusal says only what holds either way: nothing was changed (#5563).
 const recordingUnavailable = error("recording_unavailable", "The decision could not be recorded, so nothing was changed.", "unavailable");
+/** A change Google confirmed whose inverse could not be confirmed here (#5577): made, with no undo. */
+const unrecordedChange = error("recording_unavailable", "Gmail made this change, but its undo record could not be kept. Do not repeat it.", "unavailable");
 const stateUnavailable = error("state_unavailable", "Google write state is unavailable; the host will retry initialization.", "unavailable");
 const writeError = (code: "draft_locked" | "outcome_unknown", reason: string): GoogleError => ({ code, reason,
   message: code === "draft_locked" ? "This draft is waiting on an open send card." : "The write may or may not have happened at Google; check before trying again." });
 const cancelled = error("cancelled", "The turn ended before dispatch; nothing was changed. Call again in a current turn.");
+/** The same, once an earlier call of the same write changed a message (#5563). */
+const cancelledAfterChanges = error("cancelled", "The turn ended before dispatch; no further changes were made. Call again in a current turn.");
+/**
+ * The transport's own cancellation (`cancelled`, `packages/common/src/google/mcp/request.ts`) of a request
+ * that never left: the turn ended before dispatch, not Google's failure, so it answers as the engine's (#5521).
+ * One that may have left is the transport's `outcome_unknown/cancelled` instead, and keeps it.
+ */
+const unsentCancellation = (failure: GoogleError) => failure.code === "upstream_error" && failure.reason === "cancelled";
 const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was changed; the current policy applies from the next message.");
 const stale = error("safety_changed", "Safety changed before dispatch. Nothing was changed; call again for a fresh decision.");
 const writesUnavailable = error("writes_unavailable",
@@ -602,7 +612,8 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
-        return await withdraw(outcome.error);
+        // Nothing left: a transport cancellation is the turn's end before dispatch, never Google's failure (#5521).
+        return await withdraw(unsentCancellation(outcome.error) ? cancelled : outcome.error);
       }
       if (!dispatched && !(checked && outcome.ok)) return await withdraw(error("missing_admission", "The prepared write did not reach final admission."));
       if (!outcome.ok && outcome.partial) {
@@ -618,7 +629,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         }
         // Unknown only when the failed call may have run; one that never ran leaves its message unchanged.
         const ambiguous = partial.result.unknown_message_ids.length > 0 && (outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error");
-        const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error;
+        // A call the turn's end stopped before it left answers the engine's cancellation, after what changed (#5521).
+        const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed")
+          : unsentCancellation(outcome.error) ? partial.result.changed_message_ids.length > 0 ? cancelledAfterChanges : cancelled : outcome.error;
         return { ok: false, tool: call.tool, error: failure, partial: partial.result } as Refusal as GoogleToolResult;
       }
       if (!outcome.ok) {
@@ -637,7 +650,25 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         return known ? { ok: false, tool: call.tool as "brain_google_gmail_draft", error: failure, draft_id: known.id } : refuse(failure);
       }
       const result = GOOGLE_WRITE_SUCCESS_SCHEMA.parse({ ok: true, tool: call.tool, operation, effect: decision.effect, admission, result: outcome.result, ...(standingChoiceNotKept ? { standingChoice: "not_kept" } : {}) });
-      if (inverseId) await options.state.confirmInverse(sessionId, inverseId, outcome.inverseResult);
+      if (inverseId) {
+        const id = inverseId;
+        try { await options.state.confirmInverse(sessionId, id, outcome.inverseResult); }
+        catch (cause) {
+          // A confirmation can commit before its reply is lost: a row read back confirmed is the success it is,
+          // a draft's with its fingerprint. Any other state, or a failed read, takes the fallback below (#5592).
+          if (await Promise.resolve().then(() => options.state.inverseState(sessionId, id)).then(state => state === "confirmed", () => false)) return result;
+          // A write that sent nothing (a modify whose messages already held the change) withdraws as before.
+          if (!dispatched) throw cause;
+          // Google confirmed the change; only its undo record failed, which is no ambiguity about the write (#5577).
+          // The record stays, never executable, with what Google confirmed: every changed message, the last one's
+          // record included if that failed too (#5592), or the draft's id.
+          report(`Google inverse not confirmed: ${String(cause)}`);
+          const draftId = result.operation === "gmail.draft.save" ? result.result.draft_id : undefined;
+          const changed = result.operation === "gmail.modify" ? result.result.message_ids : [];
+          await cleanup("Google inverse unknown marking", () => draftId ? options.state.markInverseUnverified(sessionId, id, draftId) : options.state.markInverseUnknown(sessionId, id, changed));
+          return draftId ? { ok: false, tool: call.tool as "brain_google_gmail_draft", error: unrecordedChange, draft_id: draftId } : refuse(unrecordedChange);
+        }
+      }
       return result;
     } catch (cause) {
       report(`Google write failed: ${String(cause)}`);

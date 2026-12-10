@@ -1147,11 +1147,14 @@ and the grant list's routes are in [the HTTP component](http.md#google-read-gran
 - `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
   `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
   turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval,
-  sourceToolUseId? }`, where `at` is epoch milliseconds, `answeredBy` is
-  `{ kind: "grant", id } | { kind: "search" } | { kind: "write" }` (`write`
-  additive, #5517), `approval` is a `GoogleReadApproval` and the optional
-  `sourceToolUseId` (additive, #5343) is the causing tool call's id, 1 to 256
-  characters; a value outside that is dropped on parse, not refused.
+  sourceToolUseId?, withheld? }`, where `at` is epoch milliseconds,
+  `answeredBy` is `{ kind: "grant", id } | { kind: "search" } | { kind:
+  "write" }` (`write` additive, #5517), `approval` is a `GoogleReadApproval`,
+  the optional `sourceToolUseId` (additive, #5343) is the causing tool call's
+  id, 1 to 256 characters (a value outside that is dropped on parse, not
+  refused), and optional `withheld` (additive, #5576) is `{ reason }`, a host
+  reason token of 1 to 64 characters of `a`–`z`, `0`–`9` and `_`, on an answer
+  whose request never left.
 
 The string arguments, `labels`, `message`, `question` and the item's
 `subject` and `sender` are marked `untrusted: true` in their JSON Schema.
@@ -1219,7 +1222,9 @@ character shown as its marker.
   `"answered" | "expired" | "ended" | "revoked" | "unlisted"`.
 - `GoogleReadAnsweredLine` (`GoogleReadAnsweredLineProps`,
   `packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`): `entries`
-  (`GoogleReadAnsweredEntry[]`, each `{ id, request, choice }`), `answeredBy`
+  (`GoogleReadAnsweredEntry[]`, each `{ id, request, choice, withheld? }`,
+  where optional `withheld: { reason }`, additive since #5576, draws an answer
+  that never left as withheld, with its cause), `answeredBy`
   (`GoogleReadAnsweredBy`, `{ kind: "grant", grant: GoogleReadGrantState } |
   { kind: "search" } | { kind: "write" }`, `write` additive, #5517) and
   optional `onEndGrant()`. `GoogleReadGrantState` is

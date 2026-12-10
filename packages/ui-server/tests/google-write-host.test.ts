@@ -385,7 +385,7 @@ test("google withdrawal and unknown marking that fail are retried until they lan
 test("google startup cleanup failure restricts writes until a retry restores readiness", async () => {
   let failing = true;
   const startup = await initializeGoogleWrites({ clearSendLocksAtHostStart: async () => { if (failing) throw new Error("locked"); },
-    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
+    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => ({ settled: 0, unreadable: [] }) } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
   try {
     expect(startup.ready(), "GOOGLE_STARTUP_FAILURE_RESTRICTS").toBe(false);
     failing = false;

@@ -736,7 +736,8 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
 // Google's reads answered without a card and the chat's read grants (#5215),
 // the card's quieter siblings, on the same matrix: every state at both widths.
 // The answered line at rest and opened to Google's dialog, a long dialog
-// unfolded, hostile text in the dialog, a line whose grant ended; the grouped
+// unfolded, hostile text in the dialog, a line whose grant ended, an answer
+// withheld before it left (#5576), alone and in a change's run; the grouped
 // line for a search's reads (the design for records that carry an explicit
 // call identity: ui-react draws one line per record until they do); and the
 // grant list live, near its limit, with an ended row, unconfirmed after a
@@ -758,6 +759,13 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadAnswered.HostileDialogNarrow, "google-read-answered-hostile-phone", 320, 500],
   [gReadAnswered.EndedGrant, "google-read-answered-ended", 760, 120],
   [gReadAnswered.EndedGrantNarrow, "google-read-answered-ended-phone", 320, 120],
+  // An answer that never left (#5576): the line at rest and opened, and a change's run with one of its two withheld.
+  [gReadAnswered.Withheld, "google-read-answered-withheld", 760, 120],
+  [gReadAnswered.WithheldNarrow, "google-read-answered-withheld-phone", 320, 120],
+  [gReadAnswered.WithheldOpen, "google-read-answered-withheld-open", 760, 440],
+  [gReadAnswered.WithheldOpenNarrow, "google-read-answered-withheld-open-phone", 320, 520],
+  [gReadAnswered.ChangeReadsPartlyWithheld, "google-read-answered-change-reads-withheld", 760, 700],
+  [gReadAnswered.ChangeReadsPartlyWithheldNarrow, "google-read-answered-change-reads-withheld-phone", 320, 840],
   [gReadGrants.Live, "google-read-grants", 760, 320],
   [gReadGrants.LiveNarrow, "google-read-grants-phone", 320, 360],
   [gReadGrants.NearLimit, "google-read-grants-near-limit", 760, 240],
