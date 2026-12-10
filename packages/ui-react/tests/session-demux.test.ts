@@ -146,24 +146,71 @@ describe("session demux (handleServerMessage)", () => {
     for (const id of ["A", "B", "C"]) store.setMessages(id, []);
     store.setActiveSession("A");
     // A finished, B running, C queued behind other work with the host's note.
-    handleServerMessage({ type: "result", sessionId: "A", turnId: "t1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
-    handleServerMessage({ type: "text_delta", text: "Sailing.", sessionId: "B", turnId: "t2" } as ServerMessage);
-    handleServerMessage({ type: "status", status: "queued", detail: "Two ahead", sessionId: "C" } as ServerMessage);
+    handleServerMessage({
+      type: "result",
+      sessionId: "A",
+      turnId: "t1",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text: "Sailing.",
+      sessionId: "B",
+      turnId: "t2",
+    } as ServerMessage);
+    handleServerMessage({
+      type: "status",
+      status: "queued",
+      detail: "Two ahead",
+      sessionId: "C",
+    } as ServerMessage);
     flushChatDeltas();
-    const before = { runStates: { ...useChatStore.getState().runStates }, queueNotes: { ...useChatStore.getState().queueNotes } };
-    expect(before).toEqual({ runStates: { B: "streaming", C: "queued" }, queueNotes: { C: "Two ahead" } });
+    const before = {
+      runStates: { ...useChatStore.getState().runStates },
+      queueNotes: { ...useChatStore.getState().queueNotes },
+    };
+    expect(before).toEqual({
+      runStates: { B: "streaming", C: "queued" },
+      queueNotes: { C: "Two ahead" },
+    });
     // Resume replays answered records for finished turns; the live answer arrives mid-turn.
-    for (const [sessionId, turnId] of [["A", "t1"], ["B", "t2"], ["C", "t3"]]) {
+    for (const [sessionId, turnId] of [
+      ["A", "t1"],
+      ["B", "t2"],
+      ["C", "t3"],
+    ]) {
       handleServerMessage({
-        type: "google_read_answered", sessionId, turnId,
-        answer: { id: `answered-${sessionId}`, sessionId, turnId, at: 1783846800000, operation: "gmail.search", tool: "search_threads",
-          choice: "ALLOW_ONCE", answeredBy: { kind: "search" },
-          approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" },
-            choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: false } },
+        type: "google_read_answered",
+        sessionId,
+        turnId,
+        answer: {
+          id: `answered-${sessionId}`,
+          sessionId,
+          turnId,
+          at: 1783846800000,
+          operation: "gmail.search",
+          tool: "search_threads",
+          choice: "ALLOW_ONCE",
+          answeredBy: { kind: "search" },
+          approval: {
+            request: "read",
+            operation: "gmail.search",
+            tool: "search_threads",
+            arguments: { query: "from:penelope" },
+            choices: ["ALLOW_ONCE", "DENY_ONCE"],
+            sessionGrant: false,
+          },
+        },
       } as ServerMessage);
     }
     const after = useChatStore.getState();
-    expect({ runStates: after.runStates, queueNotes: after.queueNotes }, "GOOGLE_ANSWERED_NO_RUN_STATE").toEqual(before);
+    expect(
+      { runStates: after.runStates, queueNotes: after.queueNotes },
+      "GOOGLE_ANSWERED_NO_RUN_STATE",
+    ).toEqual(before);
   });
 
   test("message_links rewrites the turn's links outside code, never reopens a finished session, and leaves other turns alone (#1698)", () => {

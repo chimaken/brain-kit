@@ -53,8 +53,10 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
 
   function fail(err: unknown) {
     const failure = standingFailure(err, HIDE);
-    if (failure === "hidden") { setShown(null); setError(null); }
-    else setShown({ state: failure, ...NONE });
+    if (failure === "hidden") {
+      setShown(null);
+      setError(null);
+    } else setShown({ state: failure, ...NONE });
   }
 
   async function load(generation: number) {
@@ -63,7 +65,11 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
       const approvals = await api.approvals();
       if (generation !== lifetime.current || read !== reads.current) return;
       const { accounts, unshown } = approvalAccounts(approvals, Date.now());
-      setShown(was => (was === null && accounts.length === 0 && unshown === 0 ? null : { state: "ready", accounts, unshown }));
+      setShown((was) =>
+        was === null && accounts.length === 0 && unshown === 0
+          ? null
+          : { state: "ready", accounts, unshown },
+      );
     } catch (err) {
       if (generation !== lifetime.current || read !== reads.current) return;
       fail(err);
@@ -76,7 +82,9 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
     setBusy(null);
     setError(null);
     if (active) void load(generation);
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
     // `load` reads `api` and the lifetime only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,12 +101,18 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
       if (revoked) {
         // A read sent before this answer may still hold the revoked row.
         reads.current++;
-        setShown(was => was && {
-          ...was,
-          accounts: was.accounts
-            .map(account => ({ ...account, approvals: account.approvals.filter(approval => approval.id !== id) }))
-            .filter(account => account.approvals.length > 0),
-        });
+        setShown(
+          (was) =>
+            was && {
+              ...was,
+              accounts: was.accounts
+                .map((account) => ({
+                  ...account,
+                  approvals: account.approvals.filter((approval) => approval.id !== id),
+                }))
+                .filter((account) => account.approvals.length > 0),
+            },
+        );
       } else await load(generation);
     } catch (err) {
       if (generation !== lifetime.current) return;

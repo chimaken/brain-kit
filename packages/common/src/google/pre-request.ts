@@ -12,4 +12,8 @@
  * failure can be recorded as it.
  */
 export const MCP_NOT_DISPATCHED = "mcp/not_dispatched";
-export const PRE_REQUEST_FAILURES: readonly string[] = Object.freeze(["transport_incompatible/spawn_failed", "unavailable/config", MCP_NOT_DISPATCHED]);
+export const PRE_REQUEST_FAILURES: readonly string[] = Object.freeze([
+  "transport_incompatible/spawn_failed",
+  "unavailable/config",
+  MCP_NOT_DISPATCHED,
+]);

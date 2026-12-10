@@ -1359,14 +1359,20 @@ export function createBrainApi(
      * not checked here: its one consumer checks whatever a root's api answers (#5394).
      */
     listGoogleReadGrants: (sessionId: string) =>
-      fetchJson<{ grants: import("../stores/chat-state.js").GoogleReadGrantRow[] }>(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants`, { cache: "no-store" }),
+      fetchJson<{ grants: import("../stores/chat-state.js").GoogleReadGrantRow[] }>(
+        `/sessions/${encodeURIComponent(sessionId)}/google/read-grants`,
+        { cache: "no-store" },
+      ),
 
     /** End one Google read grant of one owned chat; `ended: false` means it had already lapsed (#4207, #5215). */
     endGoogleReadGrant: (sessionId: string, id: string) =>
-      fetchJson<{ ended: boolean }>(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants/end`, {
-        method: "POST",
-        body: JSON.stringify({ id }),
-      }),
+      fetchJson<{ ended: boolean }>(
+        `/sessions/${encodeURIComponent(sessionId)}/google/read-grants/end`,
+        {
+          method: "POST",
+          body: JSON.stringify({ id }),
+        },
+      ),
   };
 }
 

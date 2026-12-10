@@ -15,7 +15,13 @@
 // cards get their own rendering (#4215, #4216).
 
 import { useMemo } from "react";
-import { parseToolPayload, visibleToolName, type RendererPack, type ToolCallView, type ToolRenderer } from "@schlessera/brain-ui-sdk/client";
+import {
+  parseToolPayload,
+  visibleToolName,
+  type RendererPack,
+  type ToolCallView,
+  type ToolRenderer,
+} from "@schlessera/brain-ui-sdk/client";
 import { revealInvisibles } from "@schlessera/brain-ui-kit";
 import {
   GMAIL_READ_CONTRACT,
@@ -30,7 +36,10 @@ import { boundToolNames } from "./bind.js";
 import { gmailRowMeta, type GmailReadResult } from "./gmail-mapping.js";
 
 /** Each contract with its result envelope as the payload, as `bind()` parses it. */
-const SEARCH = { ...GMAIL_SEARCH_CONTRACT, payload: GOOGLE_RESULT_SCHEMAS[GMAIL_TOOL_NAMES.search] };
+const SEARCH = {
+  ...GMAIL_SEARCH_CONTRACT,
+  payload: GOOGLE_RESULT_SCHEMAS[GMAIL_TOOL_NAMES.search],
+};
 const READ = { ...GMAIL_READ_CONTRACT, payload: GOOGLE_RESULT_SCHEMAS[GMAIL_TOOL_NAMES.read] };
 
 /**
@@ -51,8 +60,10 @@ function Fallback({ tool }: { tool: ToolCallView }) {
  */
 const copyShown = (tool: ToolCallView): string => revealInvisibles(tool.output ?? "");
 
-const searchResult = (tool: ToolCallView): GmailReadResult | null => parseToolPayload(SEARCH, tool.output);
-const readResult = (tool: ToolCallView): GmailReadResult | null => parseToolPayload(READ, tool.output);
+const searchResult = (tool: ToolCallView): GmailReadResult | null =>
+  parseToolPayload(SEARCH, tool.output);
+const readResult = (tool: ToolCallView): GmailReadResult | null =>
+  parseToolPayload(READ, tool.output);
 
 /** The query as the call sent it: the search page does not carry one. */
 function queryOf(tool: ToolCallView): string | null {
@@ -62,20 +73,30 @@ function queryOf(tool: ToolCallView): string | null {
 
 function SearchOutput({ tool }: { tool: ToolCallView }) {
   const result = searchResult(tool);
-  return result ? <GmailSearchCard result={result} query={queryOf(tool)} /> : <Fallback tool={tool} />;
+  return result ? (
+    <GmailSearchCard result={result} query={queryOf(tool)} />
+  ) : (
+    <Fallback tool={tool} />
+  );
 }
 
 function ReadOutput({ tool }: { tool: ToolCallView }) {
   const result = readResult(tool);
-  return result ? <GmailReadCard result={result} fallback={<Fallback tool={tool} />} /> : <Fallback tool={tool} />;
+  return result ? (
+    <GmailReadCard result={result} fallback={<Fallback tool={tool} />} />
+  ) : (
+    <Fallback tool={tool} />
+  );
 }
 
 /** "thread · 5 messages", "message", "draft", "12 labels": what was read, never a word a sender wrote. */
 function readSummary(result: GmailReadResult | null): string | null {
   if (!result?.ok || result.tool !== GMAIL_TOOL_NAMES.read) return null;
   const read = result.result;
-  if (read.kind === "thread") return `thread · ${read.messages.length} ${read.messages.length === 1 ? "message" : "messages"}`;
-  if (read.kind === "labels") return `${read.labels.length} ${read.labels.length === 1 ? "label" : "labels"}`;
+  if (read.kind === "thread")
+    return `thread · ${read.messages.length} ${read.messages.length === 1 ? "message" : "messages"}`;
+  if (read.kind === "labels")
+    return `${read.labels.length} ${read.labels.length === 1 ? "label" : "labels"}`;
   return read.kind;
 }
 
@@ -89,9 +110,17 @@ function readSummary(result: GmailReadResult | null): string | null {
  * these two names (`READ_TOOL`, `packages/ui-server/src/routes/google-details.ts:32`),
  * so a card under it would offer a rest the route always refuses.
  */
-const everySpelling = (contract: typeof SEARCH | typeof READ, renderer: Omit<ToolRenderer, "match">): ToolRenderer[] => {
-  const routed = new Set([visibleToolName(contract.name, "pi"), visibleToolName(contract.name, "claude")]);
-  return boundToolNames(contract).filter((name) => routed.has(name)).map((match) => ({ match, ...renderer }));
+const everySpelling = (
+  contract: typeof SEARCH | typeof READ,
+  renderer: Omit<ToolRenderer, "match">,
+): ToolRenderer[] => {
+  const routed = new Set([
+    visibleToolName(contract.name, "pi"),
+    visibleToolName(contract.name, "claude"),
+  ]);
+  return boundToolNames(contract)
+    .filter((name) => routed.has(name))
+    .map((match) => ({ match, ...renderer }));
 };
 
 export const gmailToolPack: RendererPack = {

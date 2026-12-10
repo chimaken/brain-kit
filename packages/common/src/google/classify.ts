@@ -13,10 +13,23 @@
  *   counts against the call: it escalates.
  */
 import {
-  escalateGoogleEffect, GOOGLE_INPUT_SCHEMAS, GOOGLE_OPERATION_SPECS, googleOperationOf, isGoogleOperation,
-  type GmailDraftInput, type GmailModifyInput, type GoogleEffectClass, type GoogleOperation, type GoogleToolName,
+  escalateGoogleEffect,
+  GOOGLE_INPUT_SCHEMAS,
+  GOOGLE_OPERATION_SPECS,
+  googleOperationOf,
+  isGoogleOperation,
+  type GmailDraftInput,
+  type GmailModifyInput,
+  type GoogleEffectClass,
+  type GoogleOperation,
+  type GoogleToolName,
 } from "./catalog.js";
-import { GMAIL_REVERSIBLE_SYSTEM_LABELS, gmailLabelKind, isGmailDraftId, isGoogleDigest } from "./ids.js";
+import {
+  GMAIL_REVERSIBLE_SYSTEM_LABELS,
+  gmailLabelKind,
+  isGmailDraftId,
+  isGoogleDigest,
+} from "./ids.js";
 
 /**
  * What the host knows about the draft a `draft.save` update targets, from its
@@ -57,7 +70,9 @@ const REVERSIBLE_SYSTEM = new Set<string>(GMAIL_REVERSIBLE_SYSTEM_LABELS);
 /** A modify that adds or removes any system label but INBOX, UNREAD and STARRED, known or not, is irreversible. */
 function modifyEscalation(input: GmailModifyInput): GoogleEffectClass {
   const touched = [...(input.add_label_ids ?? []), ...(input.remove_label_ids ?? [])];
-  return touched.some(id => gmailLabelKind(id) !== "user" && !REVERSIBLE_SYSTEM.has(id)) ? "irreversible" : "reversible";
+  return touched.some((id) => gmailLabelKind(id) !== "user" && !REVERSIBLE_SYSTEM.has(id))
+    ? "irreversible"
+    : "reversible";
 }
 
 /**
@@ -69,12 +84,15 @@ function modifyEscalation(input: GmailModifyInput): GoogleEffectClass {
 function draftSaveEscalation(input: GmailDraftInput, facts: GoogleCallFacts): GoogleEffectClass {
   if (input.action !== "update") return "reversible";
   const draft = facts.gmail?.draft;
-  const proven = draft !== undefined
-    && isGmailDraftId(draft.draft_id) && draft.draft_id === input.draft_id
-    && draft.created_by_brain_kit === true
-    && isGoogleDigest(draft.current_fingerprint) && isGoogleDigest(draft.recorded_fingerprint)
-    && draft.current_fingerprint === draft.recorded_fingerprint
-    && draft.snapshot_restorable === true;
+  const proven =
+    draft !== undefined &&
+    isGmailDraftId(draft.draft_id) &&
+    draft.draft_id === input.draft_id &&
+    draft.created_by_brain_kit === true &&
+    isGoogleDigest(draft.current_fingerprint) &&
+    isGoogleDigest(draft.recorded_fingerprint) &&
+    draft.current_fingerprint === draft.recorded_fingerprint &&
+    draft.snapshot_restorable === true;
   return proven ? "reversible" : "irreversible";
 }
 
@@ -121,7 +139,11 @@ export function lowestGoogleEffect(operation: string, input: unknown): GoogleEff
  * it; it is validated again here, so an unvalidated or mismatched input can
  * only be irreversible.
  */
-export function classifyGoogleCall(operation: string, input: unknown, facts: GoogleCallFacts = {}): GoogleEffectClass {
+export function classifyGoogleCall(
+  operation: string,
+  input: unknown,
+  facts: GoogleCallFacts = {},
+): GoogleEffectClass {
   if (!isGoogleOperation(operation)) return "irreversible";
   const spec = GOOGLE_OPERATION_SPECS[operation];
   const parsed = GOOGLE_INPUT_SCHEMAS[spec.tool as GoogleToolName].safeParse(input);

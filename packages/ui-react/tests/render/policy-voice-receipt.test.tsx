@@ -351,28 +351,88 @@ test("a screen grant that overtook a spoken stop keeps its acknowledgement after
 // #5560: the card's answer goes only to the request it drew.
 test("an answer on the policy card that lands after the host raised another proposal under its id sends nothing, and the redrawn card answers the new one", async () => {
   root.stores.chat.getState().setActiveSession("s1");
-  send({ type: "session_history", messages: [{ role: "user", content: "Tighten the policy before Thrinacia", toolCalls: [] }] });
+  send({
+    type: "session_history",
+    messages: [{ role: "user", content: "Tighten the policy before Thrinacia", toolCalls: [] }],
+  });
   send({ type: "status", status: "thinking" });
-  send({ type: "tool_use_start", toolUseId: REQUEST, toolName: "mcp__brain-ui__propose_policy_change" });
-  const raise = (content: string, revision: string) => ({ ...scoped, type: "tool_approval_request", toolUseId: REQUEST, toolName: "mcp__brain-ui__propose_policy_change",
-    input: { content, rationale: PENDING.rationale, policyReview: PENDING }, kind: "policy", description: PENDING.message, revision } as ServerMessage);
-  act(() => { root.connection.handleServerMessage(raise("---\nprofiles:\n  interactive: strict\n---\n", "policy-rev-1")); });
+  send({
+    type: "tool_use_start",
+    toolUseId: REQUEST,
+    toolName: "mcp__brain-ui__propose_policy_change",
+  });
+  const raise = (content: string, revision: string) =>
+    ({
+      ...scoped,
+      type: "tool_approval_request",
+      toolUseId: REQUEST,
+      toolName: "mcp__brain-ui__propose_policy_change",
+      input: { content, rationale: PENDING.rationale, policyReview: PENDING },
+      kind: "policy",
+      description: PENDING.message,
+      revision,
+    }) as ServerMessage;
+  act(() => {
+    root.connection.handleServerMessage(
+      raise("---\nprofiles:\n  interactive: strict\n---\n", "policy-rev-1"),
+    );
+  });
   const frames: ClientMessage[] = [];
   function Answering() {
     const r = useBrainUiRoot();
-    const message = useStore(r.stores.chat, (s) => s.buffers.s1?.messages.findLast((m) => m.role === "assistant"));
-    return message ? <ToolCallTimeline live toolCalls={message.toolCalls}
-      onApproval={(drawn, ok, always) => replyToToolApproval(r, "s1", (frame) => { frames.push(frame); return true; }, drawn, ok, always)} /> : null;
+    const message = useStore(r.stores.chat, (s) =>
+      s.buffers.s1?.messages.findLast((m) => m.role === "assistant"),
+    );
+    return message ? (
+      <ToolCallTimeline
+        live
+        toolCalls={message.toolCalls}
+        onApproval={(drawn, ok, always) =>
+          replyToToolApproval(
+            r,
+            "s1",
+            (frame) => {
+              frames.push(frame);
+              return true;
+            },
+            drawn,
+            ok,
+            always,
+          )
+        }
+      />
+    ) : null;
   }
-  const view = renderDom(<BrainUiProvider root={root}><Answering /></BrainUiProvider>);
+  const view = renderDom(
+    <BrainUiProvider root={root}>
+      <Answering />
+    </BrainUiProvider>,
+  );
   await settle();
-  const approve = () => [...view.container.querySelectorAll<HTMLElement>('[data-kit-approval-actions] [role="button"]')].find((b) => b.textContent?.includes("Approve and write"))!;
+  const approve = () =>
+    [
+      ...view.container.querySelectorAll<HTMLElement>(
+        '[data-kit-approval-actions] [role="button"]',
+      ),
+    ].find((b) => b.textContent?.includes("Approve and write"))!;
   const drawn = approve();
   // Another proposal arrives under the same request, and the press lands on the card as it was drawn.
-  act(() => { root.connection.handleServerMessage(raise("---\nprofiles:\n  interactive: open\n---\n", "policy-rev-2")); fireEvent.click(drawn); });
+  act(() => {
+    root.connection.handleServerMessage(
+      raise("---\nprofiles:\n  interactive: open\n---\n", "policy-rev-2"),
+    );
+    fireEvent.click(drawn);
+  });
   await settle();
   expect(frames, "POLICY_STALE_ANSWER_SENDS_NOTHING").toEqual([]);
-  expect([tool().status, tool().approvalRevision], "POLICY_NEW_PROPOSAL_STILL_PENDING").toEqual(["pending_approval", "policy-rev-2"]);
-  act(() => { fireEvent.click(approve()); });
-  expect(frames, "POLICY_REDRAWN_CARD_ANSWERS_NEW_PROPOSAL").toEqual([{ type: "tool_approval", toolUseId: REQUEST, revision: "policy-rev-2", channel: "card" }]);
+  expect([tool().status, tool().approvalRevision], "POLICY_NEW_PROPOSAL_STILL_PENDING").toEqual([
+    "pending_approval",
+    "policy-rev-2",
+  ]);
+  act(() => {
+    fireEvent.click(approve());
+  });
+  expect(frames, "POLICY_REDRAWN_CARD_ANSWERS_NEW_PROPOSAL").toEqual([
+    { type: "tool_approval", toolUseId: REQUEST, revision: "policy-rev-2", channel: "card" },
+  ]);
 });

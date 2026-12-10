@@ -8,8 +8,24 @@ import { GmailLabels } from "./GmailLabels.js";
 import { StructuredRow } from "./GmailResultList.js";
 import { mailboxLabels, readMailbox, splitMailboxes, splitQuotedTail } from "./mail-text.js";
 import {
-  CONTENT_LINE, Field, Flags, MAIL_SOURCE, META, PROVENANCE, STRUCTURED_LINE_ONE, UnreadDot, When, accessibleName, count, fileSize, plural, spoken,
-  type GmailDate, type GmailFlags, type GmailLabel, type GmailSizeBucket,
+  CONTENT_LINE,
+  Field,
+  Flags,
+  MAIL_SOURCE,
+  META,
+  PROVENANCE,
+  STRUCTURED_LINE_ONE,
+  UnreadDot,
+  When,
+  accessibleName,
+  count,
+  fileSize,
+  plural,
+  spoken,
+  type GmailDate,
+  type GmailFlags,
+  type GmailLabel,
+  type GmailSizeBucket,
 } from "./shared.js";
 
 /**
@@ -57,7 +73,14 @@ export interface GmailStructuredMessage extends GmailFlags {
 }
 
 /** The on-demand rest of a body the payload cut, as the host's detail route answered. */
-export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone";
+export type GmailDetailState =
+  | "idle"
+  | "loading"
+  | "loaded"
+  | "error"
+  | "rate-limited"
+  | "unavailable"
+  | "gone";
 
 export interface GmailBodyDetail {
   state: GmailDetailState;
@@ -110,7 +133,10 @@ export function Recipients({ message }: { message: GmailContentMessage }) {
   if (u.bcc) parts.push(["bcc", mailboxLabels(u.bcc).join(", ")]);
   if (parts.length === 0) return null;
   return (
-    <div style={{ font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute, minWidth: 0 }} data-gmail-recipients="">
+    <div
+      style={{ font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute, minWidth: 0 }}
+      data-gmail-recipients=""
+    >
       {parts.map(([word, names], i) => (
         <span key={word}>
           {i > 0 ? " · " : null}
@@ -137,10 +163,28 @@ export function SenderAddress({ from }: { from: string | null }) {
 function Attachments({ items }: { items: readonly GmailAttachment[] }) {
   if (items.length === 0) return null;
   return (
-    <ul className="bk-gm-list" aria-label={items.length === 1 ? "Attachment" : `${items.length} attachments`} style={{ gap: 4 }} data-gmail-attachments="">
+    <ul
+      className="bk-gm-list"
+      aria-label={items.length === 1 ? "Attachment" : `${items.length} attachments`}
+      style={{ gap: 4 }}
+      data-gmail-attachments=""
+    >
       {items.map((item, i) => (
-        <li key={i} style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0, font: `400 12px/1.5 ${font.body}`, color: color.ink }}>
-          <span aria-hidden="true" style={{ display: "inline-flex", paddingTop: 3, color: color.inkMute }}>
+        <li
+          key={i}
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
+            minWidth: 0,
+            font: `400 12px/1.5 ${font.body}`,
+            color: color.ink,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{ display: "inline-flex", paddingTop: 3, color: color.inkMute }}
+          >
             <Icon icon="attach" size={12} />
           </span>
           <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -151,7 +195,9 @@ function Attachments({ items }: { items: readonly GmailAttachment[] }) {
             ) : (
               <span style={MUTED_ITALIC}>— no file name</span>
             )}
-            <span style={META}>{`${item.size !== null ? ` · ${fileSize(item.size)}` : ""} · not loaded`}</span>
+            <span
+              style={META}
+            >{`${item.size !== null ? ` · ${fileSize(item.size)}` : ""} · not loaded`}</span>
           </span>
         </li>
       ))}
@@ -161,7 +207,10 @@ function Attachments({ items }: { items: readonly GmailAttachment[] }) {
 
 /** What Brain read of a cut body; `total` is `null` when the payload gave no usable length. It never changes when the reader loads the rest. */
 function readLine(shown: number, total: number | null) {
-  if (total === null) return shown === 0 ? "Brain read none of this message." : `Brain read the first ${count(shown)} characters of this message.`;
+  if (total === null)
+    return shown === 0
+      ? "Brain read none of this message."
+      : `Brain read the first ${count(shown)} characters of this message.`;
   return shown === 0
     ? `Brain read none of this message's ${count(total)} characters.`
     : `Brain read the first ${count(shown)} of ${count(total)} characters.`;
@@ -198,9 +247,12 @@ export function MessageBody({ message }: { message: GmailContentMessage }) {
   };
   useLayoutEffect(keepFocus);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useLayoutEffect(() => () => {
-    if (timer.current !== null) clearTimeout(timer.current);
-  }, []);
+  useLayoutEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
   const press = (target: EventTarget) => {
     pressed.current = (target as Element).closest<HTMLElement>("button, [role='button']");
     if (timer.current !== null) clearTimeout(timer.current);
@@ -227,7 +279,9 @@ export function MessageBody({ message }: { message: GmailContentMessage }) {
       }}
     >
       {raw === "" && !cut ? (
-        <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, ...MUTED_ITALIC }}>— This message has no text body.</p>
+        <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, ...MUTED_ITALIC }}>
+          — This message has no text body.
+        </p>
       ) : null}
       {main !== "" ? (
         <div className="bk-gm-body" data-gmail-body="">
@@ -248,16 +302,36 @@ export function MessageBody({ message }: { message: GmailContentMessage }) {
                 aria-expanded={quotedOpen}
                 aria-controls={quotedId}
                 onClick={() => setQuotedOpen(!quotedOpen)}
-                style={{ alignSelf: "flex-start", font: `500 12px/20px ${font.body}`, color: color.inkDim, textDecoration: "none" }}
+                style={{
+                  alignSelf: "flex-start",
+                  font: `500 12px/20px ${font.body}`,
+                  color: color.inkDim,
+                  textDecoration: "none",
+                }}
                 data-gmail-quoted-toggle=""
               >
-                <span aria-hidden="true" style={{ font: `600 12px/1 ${font.mono}`, letterSpacing: ".1em", marginInlineEnd: 6 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    font: `600 12px/1 ${font.mono}`,
+                    letterSpacing: ".1em",
+                    marginInlineEnd: 6,
+                  }}
+                >
                   ···
                 </span>
                 {quotedOpen ? "Hide quoted text" : "Show quoted text"}
               </button>
               <div id={quotedId} hidden={!quotedOpen} data-gmail-quoted="">
-                {quotedOpen ? <UntrustedText text={spoken(split.attribution ? `${split.attribution}\n\n${split.quoted}` : split.quoted)} {...MAIL_SOURCE} frame="none" /> : null}
+                {quotedOpen ? (
+                  <UntrustedText
+                    text={spoken(
+                      split.attribution ? `${split.attribution}\n\n${split.quoted}` : split.quoted,
+                    )}
+                    {...MAIL_SOURCE}
+                    frame="none"
+                  />
+                ) : null}
               </div>
             </>
           ) : null}
@@ -274,7 +348,11 @@ export function MessageBody({ message }: { message: GmailContentMessage }) {
               source="Gmail"
               noun="the rest of this message"
               object="message"
-              idleLabel={total === null ? "Show the rest" : `Show the rest · ${plural(total - raw.length, "character")}`}
+              idleLabel={
+                total === null
+                  ? "Show the rest"
+                  : `Show the rest · ${plural(total - raw.length, "character")}`
+              }
               pronoun="this"
               reach
               attribute="data-gmail-detail"
@@ -318,9 +396,17 @@ export function GmailMessage(p: GmailMessageProps) {
     return (
       <div style={{ width: "100%", minWidth: 0 }}>
         <Surface pad={0}>
-          <section className="bk-gm-frame" aria-label="Gmail message" data-gmail-message="structured">
-            <header style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 3 }}>
-              <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>1 message</h3>
+          <section
+            className="bk-gm-frame"
+            aria-label="Gmail message"
+            data-gmail-message="structured"
+          >
+            <header
+              style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 3 }}
+            >
+              <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>
+                1 message
+              </h3>
               <span style={{ ...META, color: color.inkDim }} data-gmail-view-line="">
                 {STRUCTURED_LINE_ONE}
               </span>
@@ -340,26 +426,78 @@ export function GmailMessage(p: GmailMessageProps) {
   return (
     <div style={{ width: "100%", minWidth: 0 }}>
       <Surface pad={0}>
-        <article className="bk-gm-frame" aria-label={`Email${name ? ` from ${accessibleName(name)}` : ""}`} data-gmail-message="content">
-          <header style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6, borderBottom: `1px solid ${color.line}` }}>
-            <h3 className="bk-gm-clamp-2" style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>
-              {u.subject ? <Field text={u.subject} /> : <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— no subject</span>}
+        <article
+          className="bk-gm-frame"
+          aria-label={`Email${name ? ` from ${accessibleName(name)}` : ""}`}
+          data-gmail-message="content"
+        >
+          <header
+            style={{
+              padding: "12px 14px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              borderBottom: `1px solid ${color.line}`,
+            }}
+          >
+            <h3
+              className="bk-gm-clamp-2"
+              style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}
+            >
+              {u.subject ? (
+                <Field text={u.subject} />
+              ) : (
+                <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— no subject</span>
+              )}
             </h3>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px", minWidth: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "4px 10px",
+                minWidth: 0,
+              }}
+            >
               <GmailLabels labels={m.labels} />
-              <Flags flags={{ starred: m.starred }} attachments={m.attachmentCount} size={m.sizeBucket} />
+              <Flags
+                flags={{ starred: m.starred }}
+                attachments={m.attachmentCount}
+                size={m.sizeBucket}
+              />
             </div>
             <span style={PROVENANCE} data-gmail-view-line="">
               {CONTENT_LINE}
             </span>
           </header>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px 14px", minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: "12px 14px 14px",
+              minWidth: 0,
+            }}
+          >
             <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
               <div className="bk-gm-head">
-                <span className="bk-gm-grow" style={{ display: "inline-flex", alignItems: "center", gap: 7, font: `${m.unread ? 650 : 600} 12.5px/1.4 ${font.body}`, color: color.ink }}>
+                <span
+                  className="bk-gm-grow"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 7,
+                    font: `${m.unread ? 650 : 600} 12.5px/1.4 ${font.body}`,
+                    color: color.ink,
+                  }}
+                >
                   {m.unread ? <UnreadDot unread /> : null}
                   {m.unread ? <span className="bk-sr-only">Unread, </span> : null}
-                  {name ? <Field text={name} /> : <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— sender not given</span>}
+                  {name ? (
+                    <Field text={name} />
+                  ) : (
+                    <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— sender not given</span>
+                  )}
                 </span>
                 {m.date ? <When date={m.date} style={META} /> : null}
               </div>

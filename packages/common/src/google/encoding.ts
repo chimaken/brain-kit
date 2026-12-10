@@ -131,7 +131,8 @@ export const HEADER_CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202A-\u
  * the send card is the approval boundary, so a draft holding them is not
  * displayable here; the owner can still send it from Gmail.
  */
-export const BODY_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202A-\u202E\u2066-\u2069]|\r(?!\n)/;
+export const BODY_CONTROL =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202A-\u202E\u2066-\u2069]|\r(?!\n)/;
 
 /**
  * Decodes the RFC 2047 encoded words in header text. Whitespace between two

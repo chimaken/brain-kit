@@ -3,7 +3,16 @@ import { useId, useState, type CSSProperties } from "react";
 import { Button } from "../primitives/Button.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font } from "../tokens.js";
-import { box, choiceLabel, firstLine, GoogleMessage, note, OPERATION, type GoogleReadOperation, type GoogleReadRequest } from "./GoogleReadApprovalCard.js";
+import {
+  box,
+  choiceLabel,
+  firstLine,
+  GoogleMessage,
+  note,
+  OPERATION,
+  type GoogleReadOperation,
+  type GoogleReadRequest,
+} from "./GoogleReadApprovalCard.js";
 import { CAPS, Field, META } from "./shared.js";
 
 /**
@@ -51,7 +60,10 @@ export interface GoogleReadAnsweredEntry {
 export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
 
 /** What answered the requests: the session's grant for the operation, or the search or change they belong to. */
-export type GoogleReadAnsweredBy = { kind: "grant"; grant: GoogleReadGrantState } | { kind: "search" } | { kind: "write" };
+export type GoogleReadAnsweredBy =
+  | { kind: "grant"; grant: GoogleReadGrantState }
+  | { kind: "search" }
+  | { kind: "write" };
 
 export interface GoogleReadAnsweredLineProps {
   /** The answered requests, oldest first: one, or a run that names one call, all for one tool. */
@@ -71,17 +83,23 @@ const BY_TOOL: Record<string, GoogleReadOperation> = {
 };
 
 /** What the request reads, by its tool where the kit knows it. */
-const readOperation = (request: GoogleReadRequest): GoogleReadOperation => BY_TOOL[request.tool] ?? request.operation;
+const readOperation = (request: GoogleReadRequest): GoogleReadOperation =>
+  BY_TOOL[request.tool] ?? request.operation;
 
 /** "read a thread", "read 3 threads", "search your mail 2 times". */
 function askWords(operation: GoogleReadOperation, n: number): string {
   const times = n === 1 ? "" : ` ${n} times`;
   switch (operation) {
-    case "gmail.search": return `search your mail${times}`;
-    case "gmail.thread.get": return n === 1 ? "read a thread" : `read ${n} threads`;
-    case "gmail.message.get": return n === 1 ? "read an email" : `read ${n} emails`;
-    case "gmail.draft.get": return n === 1 ? "read a draft" : `read ${n} drafts`;
-    case "gmail.labels.list": return `list your labels${times}`;
+    case "gmail.search":
+      return `search your mail${times}`;
+    case "gmail.thread.get":
+      return n === 1 ? "read a thread" : `read ${n} threads`;
+    case "gmail.message.get":
+      return n === 1 ? "read an email" : `read ${n} emails`;
+    case "gmail.draft.get":
+      return n === 1 ? "read a draft" : `read ${n} drafts`;
+    case "gmail.labels.list":
+      return `list your labels${times}`;
   }
 }
 
@@ -94,7 +112,11 @@ export const GRANT_WORDS: Record<GoogleReadOperation, string> = {
   "gmail.labels.list": "listing your labels",
 };
 
-const ANSWERED_BY = { grant: "allowed for this session", search: "allowed with the search", write: "allowed with the change" } as const;
+const ANSWERED_BY = {
+  grant: "allowed for this session",
+  search: "allowed with the search",
+  write: "allowed with the change",
+} as const;
 
 /** Why Brain answered, when no grant did. */
 const WHY = {
@@ -105,7 +127,12 @@ const WHY = {
 const ICON = { grant: "repeat", search: "search", write: "edit" } as const;
 
 const row: CSSProperties = { display: "flex", alignItems: "center", gap: 8, minWidth: 0 };
-const dd: CSSProperties = { margin: 0, minWidth: 0, font: `400 11px/1.5 ${font.mono}`, color: color.inkDim };
+const dd: CSSProperties = {
+  margin: 0,
+  minWidth: 0,
+  font: `400 11px/1.5 ${font.mono}`,
+  color: color.inkDim,
+};
 
 /** Google's dialog for one request, inert: its message, its question, the choices offered and the one sent. */
 function Dialog({ entry }: { entry: GoogleReadAnsweredEntry }) {
@@ -118,53 +145,100 @@ function Dialog({ entry }: { entry: GoogleReadAnsweredEntry }) {
     ["Draft id", request.arguments.draftId],
   ];
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-google-answered-dialog={entry.id}>
-      {request.message !== undefined && request.message !== "" ? <GoogleMessage text={request.message} truncated={request.messageTruncated} /> : null}
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 10, rowGap: 6, alignItems: "baseline" }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+      data-google-answered-dialog={entry.id}
+    >
+      {request.message !== undefined && request.message !== "" ? (
+        <GoogleMessage text={request.message} truncated={request.messageTruncated} />
+      ) : null}
+      <dl
+        style={{
+          margin: 0,
+          display: "grid",
+          gridTemplateColumns: "auto minmax(0, 1fr)",
+          columnGap: 10,
+          rowGap: 6,
+          alignItems: "baseline",
+        }}
+      >
         {request.question !== undefined ? (
           <>
             <dt style={CAPS}>Question</dt>
-            <dd style={{ ...dd, font: `400 12px/1.5 ${font.body}`, color: color.ink }} data-google-answered-question="">
+            <dd
+              style={{ ...dd, font: `400 12px/1.5 ${font.body}`, color: color.ink }}
+              data-google-answered-question=""
+            >
               <Field text={request.question} />
-              {request.questionTruncated ? <span style={{ ...META, display: "block" }}>Cut to fit</span> : null}
+              {request.questionTruncated ? (
+                <span style={{ ...META, display: "block" }}>Cut to fit</span>
+              ) : null}
             </dd>
           </>
         ) : null}
         {request.arguments.query !== undefined ? (
           <>
             <dt style={CAPS}>Query</dt>
-            <dd style={{ ...dd, color: color.ink }}><Field text={request.arguments.query} /></dd>
+            <dd style={{ ...dd, color: color.ink }}>
+              <Field text={request.arguments.query} />
+            </dd>
           </>
         ) : null}
         <dt style={CAPS}>Choices</dt>
         <dd style={dd}>
-          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 2 }} data-google-answered-choices="">
+          <ul
+            style={{
+              margin: 0,
+              padding: 0,
+              listStyle: "none",
+              display: "flex",
+              flexDirection: "column",
+              gap: 2,
+            }}
+            data-google-answered-choices=""
+          >
             {request.choices.map((value, i) => {
               const label = request.labels?.[i];
               return (
-                <li key={`${i}-${value}`} style={{ overflowWrap: "anywhere" }} data-sent={i === sent ? "" : undefined}>
-                  <span style={{ color: color.ink }}><Field text={value} /></span>
+                <li
+                  key={`${i}-${value}`}
+                  style={{ overflowWrap: "anywhere" }}
+                  data-sent={i === sent ? "" : undefined}
+                >
+                  <span style={{ color: color.ink }}>
+                    <Field text={value} />
+                  </span>
                   {" · "}
                   {label !== undefined && label !== "" ? (
-                    <span style={{ fontFamily: font.body }}><Field text={label} />{request.labelsTruncated?.[i] ? " (cut)" : ""}</span>
+                    <span style={{ fontFamily: font.body }}>
+                      <Field text={label} />
+                      {request.labelsTruncated?.[i] ? " (cut)" : ""}
+                    </span>
                   ) : (
                     <span style={{ fontStyle: "italic" }}>no label</span>
                   )}
-                  {i === sent ? <span style={{ color: accent.teal.ink, fontWeight: 600 }}>{" · sent"}</span> : null}
+                  {i === sent ? (
+                    <span style={{ color: accent.teal.ink, fontWeight: 600 }}>{" · sent"}</span>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
         </dd>
         <dt style={CAPS}>Sent</dt>
-        <dd style={{ ...dd, font: `500 12px/1.5 ${font.body}`, color: color.ink }} data-google-answered-sent="">
+        <dd
+          style={{ ...dd, font: `500 12px/1.5 ${font.body}`, color: color.ink }}
+          data-google-answered-sent=""
+        >
           {sentLabel.known ? sentLabel.text : <Field text={sentLabel.text} />}
         </dd>
         {ids.map(([name, value]) =>
           value !== undefined ? (
             <div key={name} style={{ display: "contents" }}>
               <dt style={CAPS}>{name}</dt>
-              <dd style={dd}><Field text={value} /></dd>
+              <dd style={dd}>
+                <Field text={value} />
+              </dd>
             </div>
           ) : null,
         )}
@@ -198,16 +272,49 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={() => setOpen(!open)}
-          style={{ ...row, flex: 1, gap: 7, minHeight: 44, textAlign: "start", font: `500 12px/1.4 ${font.body}`, color: color.ink, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
+          style={{
+            ...row,
+            flex: 1,
+            gap: 7,
+            minHeight: 44,
+            textAlign: "start",
+            font: `500 12px/1.4 ${font.body}`,
+            color: color.ink,
+            background: "transparent",
+            border: 0,
+            padding: 0,
+            cursor: "pointer",
+          }}
           data-google-answered-toggle=""
         >
           <Icon icon={ICON[p.answeredBy.kind]} size={13} color={accent.teal.ink} />
-          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-google-answered-summary="">
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            data-google-answered-summary=""
+          >
             {`Google asked to ${askWords(operation, count)}: `}
             <span style={{ fontWeight: 600 }}>{ANSWERED_BY[p.answeredBy.kind]}</span>
-            {summary ? <>{" · "}<Field text={summary} /></> : null}
+            {summary ? (
+              <>
+                {" · "}
+                <Field text={summary} />
+              </>
+            ) : null}
           </span>
-          <span aria-hidden="true" style={{ flex: "none", display: "inline-flex", transform: open ? "rotate(90deg)" : undefined }}>
+          <span
+            aria-hidden="true"
+            style={{
+              flex: "none",
+              display: "inline-flex",
+              transform: open ? "rotate(90deg)" : undefined,
+            }}
+          >
             <Icon icon="next" size={11} color={color.inkMute} />
           </span>
         </button>
@@ -224,10 +331,21 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
             style={{ flex: "none" }}
           />
         ) : grant === "ended" ? (
-          <span style={{ ...META, flex: "none" }} data-google-grant-ended="">Grant ended</span>
+          <span style={{ ...META, flex: "none" }} data-google-grant-ended="">
+            Grant ended
+          </span>
         ) : null}
       </div>
-      <div id={detailsId} hidden={!open} style={{ display: open ? "flex" : undefined, flexDirection: "column", gap: 12, minWidth: 0 }}>
+      <div
+        id={detailsId}
+        hidden={!open}
+        style={{
+          display: open ? "flex" : undefined,
+          flexDirection: "column",
+          gap: 12,
+          minWidth: 0,
+        }}
+      >
         {open ? (
           <>
             <p style={{ ...note, color: color.inkDim }} data-google-answered-why="">
@@ -238,10 +356,26 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
             {count === 1 ? (
               <Dialog entry={first} />
             ) : (
-              <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }} data-google-answered-entries="">
+              <ol
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  listStyle: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                }}
+                data-google-answered-entries=""
+              >
                 {p.entries.map((entry, i) => (
-                  <li key={entry.id} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-answered-entry={entry.id}>
-                    <span style={CAPS}>{`${OPERATION[readOperation(entry.request)].short} ${i + 1} of ${count}`}</span>
+                  <li
+                    key={entry.id}
+                    style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+                    data-google-answered-entry={entry.id}
+                  >
+                    <span
+                      style={CAPS}
+                    >{`${OPERATION[readOperation(entry.request)].short} ${i + 1} of ${count}`}</span>
                     <Dialog entry={entry} />
                   </li>
                 ))}

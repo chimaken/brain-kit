@@ -437,8 +437,14 @@ describe("reserved identifiers only", () => {
     // `packages/common/src/google/token/envelope.ts`), the Gmail MCP endpoint
     // the host calls (`packages/common/src/google/mcp/request.ts`) and the
     // account page where an owner removes access by hand.
-    const BY_CONTRACT: readonly string[] = ["github.com", "api.anthropic.com", "api.openai.com",
-      "www.googleapis.com", "gmailmcp.googleapis.com", "myaccount.google.com"];
+    const BY_CONTRACT: readonly string[] = [
+      "github.com",
+      "api.anthropic.com",
+      "api.openai.com",
+      "www.googleapis.com",
+      "gmailmcp.googleapis.com",
+      "myaccount.google.com",
+    ];
     const offenders = hosts.filter(
       (h) =>
         !BY_CONTRACT.includes(h) &&

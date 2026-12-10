@@ -22,11 +22,25 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 export type GoogleTokenFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** The OAuth errors of RFC 6749 §5.2 other than `invalid_grant`, each its own reason. */
-export const GOOGLE_OAUTH_ERRORS = ["invalid_request", "invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope"] as const;
+export const GOOGLE_OAUTH_ERRORS = [
+  "invalid_request",
+  "invalid_client",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+] as const;
 export type GoogleRefreshFailure =
-  | "revoked" | `oauth_${typeof GOOGLE_OAUTH_ERRORS[number]}` | "oauth_error" | "refresh_unavailable" | "refresh_malformed";
+  | "revoked"
+  | `oauth_${(typeof GOOGLE_OAUTH_ERRORS)[number]}`
+  | "oauth_error"
+  | "refresh_unavailable"
+  | "refresh_malformed";
 export const GOOGLE_REFRESH_FAILURES: readonly GoogleRefreshFailure[] = Object.freeze([
-  "revoked", ...GOOGLE_OAUTH_ERRORS.map(error => `oauth_${error}` as const), "oauth_error", "refresh_unavailable", "refresh_malformed",
+  "revoked",
+  ...GOOGLE_OAUTH_ERRORS.map((error) => `oauth_${error}` as const),
+  "oauth_error",
+  "refresh_unavailable",
+  "refresh_malformed",
 ]);
 
 export type GoogleRefreshed =
@@ -59,16 +73,28 @@ async function bodyJson(response: Response): Promise<unknown> {
   } finally {
     reader.releaseLock();
   }
-  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts))) as unknown; }
-  catch { return undefined; }
+  try {
+    return JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)),
+    ) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
-const field = (body: unknown, name: string): unknown => body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>)[name] : undefined;
+const field = (body: unknown, name: string): unknown =>
+  body !== null && typeof body === "object" && !Array.isArray(body)
+    ? (body as Record<string, unknown>)[name]
+    : undefined;
 
 /** Refreshes once. The record's refresh token is only sent, never changed. */
-export async function refreshGoogleAccessToken(record: Pick<GoogleTokenRecord, "clientId" | "clientSecret" | "refreshToken">, options: GoogleRefreshOptions = {}): Promise<GoogleRefreshed> {
+export async function refreshGoogleAccessToken(
+  record: Pick<GoogleTokenRecord, "clientId" | "clientSecret" | "refreshToken">,
+  options: GoogleRefreshOptions = {},
+): Promise<GoogleRefreshed> {
   const timeout = options.timeoutMs ?? GOOGLE_REFRESH_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647) return { ok: false, reason: "refresh_unavailable" };
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647)
+    return { ok: false, reason: "refresh_unavailable" };
   const form = new URLSearchParams({ grant_type: "refresh_token", client_id: record.clientId });
   if (record.clientSecret !== undefined) form.set("client_secret", record.clientSecret);
   form.set("refresh_token", record.refreshToken);
@@ -77,7 +103,9 @@ export async function refreshGoogleAccessToken(record: Pick<GoogleTokenRecord, "
   let response: Response | undefined;
   try {
     response = await (options.fetch ?? globalThis.fetch)(GOOGLE_TOKEN_ENDPOINT, {
-      method: "POST", redirect: "error", signal: controller.signal,
+      method: "POST",
+      redirect: "error",
+      signal: controller.signal,
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: form.toString(),
     });
@@ -86,18 +114,38 @@ export async function refreshGoogleAccessToken(record: Pick<GoogleTokenRecord, "
     const body = await bodyJson(response);
     if (controller.signal.aborted) return { ok: false, reason: "refresh_unavailable" };
     if (status >= 200 && status < 300) {
-      const accessToken = field(body, "access_token"), expiresIn = field(body, "expires_in");
-      const tokenType = field(body, "token_type"), refreshToken = field(body, "refresh_token");
-      if (typeof accessToken !== "string" || !BEARER.test(accessToken) || typeof expiresIn !== "number" || !Number.isSafeInteger(expiresIn) || expiresIn <= 0
-        || (tokenType !== undefined && (typeof tokenType !== "string" || tokenType.toLowerCase() !== "bearer"))
-        || (refreshToken !== undefined && (typeof refreshToken !== "string" || refreshToken.length === 0))) {
+      const accessToken = field(body, "access_token"),
+        expiresIn = field(body, "expires_in");
+      const tokenType = field(body, "token_type"),
+        refreshToken = field(body, "refresh_token");
+      if (
+        typeof accessToken !== "string" ||
+        !BEARER.test(accessToken) ||
+        typeof expiresIn !== "number" ||
+        !Number.isSafeInteger(expiresIn) ||
+        expiresIn <= 0 ||
+        (tokenType !== undefined &&
+          (typeof tokenType !== "string" || tokenType.toLowerCase() !== "bearer")) ||
+        (refreshToken !== undefined &&
+          (typeof refreshToken !== "string" || refreshToken.length === 0))
+      ) {
         return { ok: false, reason: "refresh_malformed" };
       }
-      return { ok: true, accessToken, expiresInMs: expiresIn * 1000, refreshToken: refreshToken ?? null };
+      return {
+        ok: true,
+        accessToken,
+        expiresInMs: expiresIn * 1000,
+        refreshToken: refreshToken ?? null,
+      };
     }
     const error = field(body, "error");
     if (error === "invalid_grant") return { ok: false, reason: "revoked" };
-    return { ok: false, reason: (GOOGLE_OAUTH_ERRORS as readonly unknown[]).includes(error) ? `oauth_${error as typeof GOOGLE_OAUTH_ERRORS[number]}` : "oauth_error" };
+    return {
+      ok: false,
+      reason: (GOOGLE_OAUTH_ERRORS as readonly unknown[]).includes(error)
+        ? `oauth_${error as (typeof GOOGLE_OAUTH_ERRORS)[number]}`
+        : "oauth_error",
+    };
   } catch {
     return { ok: false, reason: "refresh_unavailable" };
   } finally {

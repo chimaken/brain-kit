@@ -8,7 +8,12 @@
  * id. A row this module cannot name is never dropped silently: it is counted,
  * and the kit's list says how many could not be shown.
  */
-import type { GoogleAllowanceListProps, GoogleApprovalListProps, GoogleHostTime, GoogleStandingAction } from "@schlessera/brain-ui-kit";
+import type {
+  GoogleAllowanceListProps,
+  GoogleApprovalListProps,
+  GoogleHostTime,
+  GoogleStandingAction,
+} from "@schlessera/brain-ui-kit";
 import type { ChatMessage } from "../stores/chat-state.js";
 import type { BrainUiServices } from "../root.js";
 import { ApiRequestError } from "./api-client.js";
@@ -31,7 +36,9 @@ class GoogleStandingAnswerError extends Error {
 }
 
 const record = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 
 /**
  * The four owner-only routes, through the root's account-lifetime guarded
@@ -44,11 +51,21 @@ export function googleStandingApi(root: Pick<BrainUiServices, "request" | "apiBa
     const response = await root.request(`${root.apiBase()}${path}`, {
       cache: "no-store",
       credentials: "include",
-      ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
     });
     const parsed: unknown = await response.json().catch(() => undefined);
     const read = record(parsed);
-    if (!response.ok) throw new ApiRequestError(typeof read?.error === "string" ? read.error : `HTTP ${response.status}`, response.status);
+    if (!response.ok)
+      throw new ApiRequestError(
+        typeof read?.error === "string" ? read.error : `HTTP ${response.status}`,
+        response.status,
+      );
     if (!read) throw new GoogleStandingAnswerError();
     return read;
   }
@@ -59,7 +76,8 @@ export function googleStandingApi(root: Pick<BrainUiServices, "request" | "apiBa
   };
   const revoke = async (path: string, id: string) => {
     const revoked = (await call(path, { id })).revoked;
-    if (typeof revoked !== "boolean") throw new GoogleStandingAnswerError("The revoke answer was not understood.");
+    if (typeof revoked !== "boolean")
+      throw new GoogleStandingAnswerError("The revoke answer was not understood.");
     return revoked;
   };
   const session = (id: string) => `/sessions/${encodeURIComponent(id)}/google/allowances`;
@@ -68,7 +86,8 @@ export function googleStandingApi(root: Pick<BrainUiServices, "request" | "apiBa
     revokeApproval: (id: string) => revoke("/google/approvals/revoke", id),
     allowances: (sessionId: string) => list(session(sessionId), "allowances"),
     /** `cardId` is the granting card's: it revokes every change that card allowed in this chat. */
-    revokeAllowance: (sessionId: string, cardId: string) => revoke(`${session(sessionId)}/revoke`, cardId),
+    revokeAllowance: (sessionId: string, cardId: string) =>
+      revoke(`${session(sessionId)}/revoke`, cardId),
   };
 }
 
@@ -90,18 +109,39 @@ export function standingAction(operation: unknown, entity: unknown): GoogleStand
   if (operation !== "gmail.modify") return null;
   if (MODIFY.has(entity)) return { kind: entity as "archive" };
   const label = /^(label|unlabel):(.+)$/.exec(entity);
-  return label ? { kind: label[1] as "label" | "unlabel", labelId: label[2]!, labelName: null } : null;
+  return label
+    ? { kind: label[1] as "label" | "unlabel", labelId: label[2]!, labelName: null }
+    : null;
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const clock = (at: Date) => `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
-const full = (at: Date) => `${WEEKDAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} at ${clock(at)}`;
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const clock = (at: Date) =>
+  `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+const full = (at: Date) =>
+  `${WEEKDAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} at ${clock(at)}`;
 
 /** "since Sat 11 Jul" (with the year when it is not this year), in this device's time. */
 export function sinceTime(ms: number, now: number): GoogleHostTime {
-  const at = new Date(ms), year = at.getFullYear() === new Date(now).getFullYear() ? "" : ` ${at.getFullYear()}`;
-  return { short: `${WEEKDAYS[at.getDay()]!.slice(0, 3)} ${at.getDate()} ${MONTHS[at.getMonth()]!.slice(0, 3)}${year}`, full: full(at) };
+  const at = new Date(ms),
+    year = at.getFullYear() === new Date(now).getFullYear() ? "" : ` ${at.getFullYear()}`;
+  return {
+    short: `${WEEKDAYS[at.getDay()]!.slice(0, 3)} ${at.getDate()} ${MONTHS[at.getMonth()]!.slice(0, 3)}${year}`,
+    full: full(at),
+  };
 }
 
 /**
@@ -112,33 +152,45 @@ export function sinceTime(ms: number, now: number): GoogleHostTime {
  */
 export function untilTime(ms: number, now: number): GoogleHostTime {
   const at = new Date(ms);
-  if (new Date(now).toDateString() === at.toDateString()) return { short: clock(at), full: full(at) };
+  if (new Date(now).toDateString() === at.toDateString())
+    return { short: clock(at), full: full(at) };
   if (ms < now) return { short: `${sinceTime(ms, now).short} ${clock(at)}`, full: full(at) };
   return { short: `${WEEKDAYS[at.getDay()]!.slice(0, 3)} ${clock(at)}`, full: full(at) };
 }
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const time = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const time = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
 
 /**
  * Remembered approvals grouped under each account address, newest first, the
  * accounts in address order. `unshown` counts rows the kit has no words for.
  */
-export function approvalAccounts(rows: readonly unknown[], now: number): { accounts: GoogleApprovalListProps["accounts"]; unshown: number } {
+export function approvalAccounts(
+  rows: readonly unknown[],
+  now: number,
+): { accounts: GoogleApprovalListProps["accounts"]; unshown: number } {
   const groups = new Map<string, Array<{ id: string; action: GoogleStandingAction; at: number }>>();
   let unshown = 0;
   for (const raw of rows) {
     const row = (raw ?? {}) as Record<string, unknown>;
     const action = standingAction(row.operation, row.entity);
-    if (!action || !text(row.id) || !text(row.account_identity) || !time(row.approved_at)) { unshown++; continue; }
+    if (!action || !text(row.id) || !text(row.account_identity) || !time(row.approved_at)) {
+      unshown++;
+      continue;
+    }
     const list = groups.get(row.account_identity) ?? [];
     list.push({ id: row.id, action, at: row.approved_at });
     groups.set(row.account_identity, list);
   }
-  const accounts = [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([address, list]) => ({
-    address,
-    approvals: list.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).map(({ id, action, at }) => ({ id, action, since: sinceTime(at, now) })),
-  }));
+  const accounts = [...groups]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([address, list]) => ({
+      address,
+      approvals: list
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+        .map(({ id, action, at }) => ({ id, action, since: sinceTime(at, now) })),
+    }));
   return { accounts, unshown };
 }
 
@@ -153,17 +205,52 @@ export function approvalAccounts(rows: readonly unknown[], now: number): { accou
  * end still after `now`; `pastEnds` are the shown ends at or before `now`,
  * each once, earliest first.
  */
-export function allowanceGrants(rows: readonly unknown[], now: number): { grants: GoogleAllowanceListProps["grants"]; unshown: number; nextEnd: number | null; pastEnds: number[] } {
-  const cards = new Map<string, { address: string; actions: GoogleStandingAction[]; remaining: number; until: number; broken: boolean }>();
+export function allowanceGrants(
+  rows: readonly unknown[],
+  now: number,
+): {
+  grants: GoogleAllowanceListProps["grants"];
+  unshown: number;
+  nextEnd: number | null;
+  pastEnds: number[];
+} {
+  const cards = new Map<
+    string,
+    {
+      address: string;
+      actions: GoogleStandingAction[];
+      remaining: number;
+      until: number;
+      broken: boolean;
+    }
+  >();
   let unshown = 0;
   for (const raw of rows) {
     const row = (raw ?? {}) as Record<string, unknown>;
-    if (!text(row.granted_card_id)) { unshown++; continue; }
+    if (!text(row.granted_card_id)) {
+      unshown++;
+      continue;
+    }
     const action = standingAction(row.operation, row.entity);
-    const card = cards.get(row.granted_card_id) ?? { address: text(row.account_identity) ? row.account_identity : "", actions: [], remaining: Infinity, until: Infinity, broken: false };
+    const card = cards.get(row.granted_card_id) ?? {
+      address: text(row.account_identity) ? row.account_identity : "",
+      actions: [],
+      remaining: Infinity,
+      until: Infinity,
+      broken: false,
+    };
     cards.set(row.granted_card_id, card);
-    if (!action || !text(row.account_identity) || !time(row.expires_at) || !time(row.remaining_items)) { card.broken = true; continue; }
-    if (!card.actions.some(known => JSON.stringify(known) === JSON.stringify(action))) card.actions.push(action);
+    if (
+      !action ||
+      !text(row.account_identity) ||
+      !time(row.expires_at) ||
+      !time(row.remaining_items)
+    ) {
+      card.broken = true;
+      continue;
+    }
+    if (!card.actions.some((known) => JSON.stringify(known) === JSON.stringify(action)))
+      card.actions.push(action);
     card.remaining = Math.min(card.remaining, Math.max(0, row.remaining_items));
     card.until = Math.min(card.until, row.expires_at);
   }
@@ -171,8 +258,18 @@ export function allowanceGrants(rows: readonly unknown[], now: number): { grants
   let nextEnd: number | null = null;
   const past = new Set<number>();
   for (const [id, card] of cards) {
-    if (card.broken || card.actions.length === 0) { unshown++; continue; }
-    grants.push({ id, address: card.address, actions: card.actions, remaining: card.remaining, limit: GOOGLE_ALLOWANCE_ITEMS, until: untilTime(card.until, now) });
+    if (card.broken || card.actions.length === 0) {
+      unshown++;
+      continue;
+    }
+    grants.push({
+      id,
+      address: card.address,
+      actions: card.actions,
+      remaining: card.remaining,
+      limit: GOOGLE_ALLOWANCE_ITEMS,
+      until: untilTime(card.until, now),
+    });
     if (card.until <= now) past.add(card.until);
     else nextEnd = nextEnd === null ? card.until : Math.min(nextEnd, card.until);
   }
@@ -187,7 +284,10 @@ export function allowanceGrants(rows: readonly unknown[], now: number): { grants
  * data. Anything else, a malformed success included, is the kit's failed
  * state.
  */
-export function standingFailure(error: unknown, hide: readonly number[]): "hidden" | "unavailable" | "failed" {
+export function standingFailure(
+  error: unknown,
+  hide: readonly number[],
+): "hidden" | "unavailable" | "failed" {
   if (!(error instanceof ApiRequestError)) return "failed";
   if (error.status === 503) return "unavailable";
   return hide.includes(error.status) ? "hidden" : "failed";
@@ -200,7 +300,10 @@ export function standingFailure(error: unknown, hide: readonly number[]): "hidde
  * irreversible and never standing. Restated, as the limit is, because this
  * package does not depend on common; a unit test holds them to the source.
  */
-export const GOOGLE_ALLOWANCE_WRITE_TOOLS: readonly string[] = ["brain_google_gmail_modify", "brain_google_gmail_draft"];
+export const GOOGLE_ALLOWANCE_WRITE_TOOLS: readonly string[] = [
+  "brain_google_gmail_modify",
+  "brain_google_gmail_draft",
+];
 
 /**
  * How many of those calls in a chat's transcript have their result: the

@@ -144,7 +144,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "google") {
     const brain = degradedContext();
     const { googleCommand } = await import("./commands/google.js");
-    if (wantsHelp) { console.log(googleCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(googleCommand.helpBlock);
+      return 0;
+    }
     return (await googleCommand.run(argv.slice(1), { brain, json })) ?? 0;
   }
 

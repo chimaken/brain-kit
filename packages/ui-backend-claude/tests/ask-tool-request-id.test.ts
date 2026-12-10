@@ -230,14 +230,34 @@ test("a real Claude subagent gives the Gmail host its child tool_use id", async 
   const childId = "toolu_penelope_mail";
   const gmail = "mcp__brain-ui__brain_google_gmail_search";
   pending = [
-    { id: agentId, name: "Agent", input: { description: "Read the loom mail", subagent_type: "loom-reader", prompt: "Search for the loom mail." } },
+    {
+      id: agentId,
+      name: "Agent",
+      input: {
+        description: "Read the loom mail",
+        subagent_type: "loom-reader",
+        prompt: "Search for the loom mail.",
+      },
+    },
     { id: childId, name: gmail, input: { query: "loom", view: "structured" } },
   ];
   const seen: Array<{ call: unknown; sourceToolUseId: string | undefined }> = [];
-  const mcp = createBrainUiMcpServer({ google: { google: async (call, sourceToolUseId) => {
-    seen.push({ call, sourceToolUseId });
-    return { ok: false, tool: call.tool, error: { code: "approval_denied", reason: "denied", message: "Penelope declined the read." } };
-  } } });
+  const mcp = createBrainUiMcpServer({
+    google: {
+      google: async (call, sourceToolUseId) => {
+        seen.push({ call, sourceToolUseId });
+        return {
+          ok: false,
+          tool: call.tool,
+          error: {
+            code: "approval_denied",
+            reason: "denied",
+            message: "Penelope declined the read.",
+          },
+        };
+      },
+    },
+  });
   const home = mkdtempSync(join(tmpdir(), "gmail-child-id-"));
   const adapter = new StreamAdapter();
   const frames: ServerMessage[] = [];
@@ -254,7 +274,14 @@ test("a real Claude subagent gives the Gmail host its child tool_use id", async 
         // permission rules. Explicit local grants avoid its remote classifier.
         permissionMode: "default",
         allowedTools: ["Agent", "Task", gmail],
-        agents: { "loom-reader": { description: "Reads Penelope's loom mail", prompt: "Search the loom mail once.", tools: [gmail], maxTurns: 3 } },
+        agents: {
+          "loom-reader": {
+            description: "Reads Penelope's loom mail",
+            prompt: "Search the loom mail once.",
+            tools: [gmail],
+            maxTurns: 3,
+          },
+        },
         mcpServers: { "brain-ui": mcp },
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -277,10 +304,14 @@ test("a real Claude subagent gives the Gmail host its child tool_use id", async 
   expect(pending).toEqual([]);
   // Both observations come from the installed CLI: the MCP tools/call meta
   // consumed by modelToolUseId and the child's parent-tagged SDK message.
-  expect(frames.filter(frame => frame.type === "tool_use_start" && frame.toolName === gmail), "GOOGLE_REAL_SUBAGENT_STEP").toEqual([
-    expect.objectContaining({ toolUseId: childId, parentToolUseId: agentId }),
-  ]);
+  expect(
+    frames.filter((frame) => frame.type === "tool_use_start" && frame.toolName === gmail),
+    "GOOGLE_REAL_SUBAGENT_STEP",
+  ).toEqual([expect.objectContaining({ toolUseId: childId, parentToolUseId: agentId })]);
   expect(seen, "GOOGLE_REAL_SUBAGENT_MCP_ID").toEqual([
-    { call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } }, sourceToolUseId: childId },
+    {
+      call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } },
+      sourceToolUseId: childId,
+    },
   ]);
 }, 60_000);

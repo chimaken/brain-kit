@@ -39,7 +39,9 @@ interface Runnable {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
 
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -70,7 +72,12 @@ async function inViewport(width: number, height: number, body: () => Promise<voi
 }
 
 /** The story at its width, in a theme, with the ground asserted before anything is captured. */
-async function runAt(story: Runnable, narrow: boolean, theme: "dark" | "light", body: (card: HTMLElement) => Promise<void>) {
+async function runAt(
+  story: Runnable,
+  narrow: boolean,
+  theme: "dark" | "light",
+  body: (card: HTMLElement) => Promise<void>,
+) {
   await inViewport(narrow ? 320 : 760, 2400, async () => {
     await story.run({ globals: { theme } });
     expect(document.documentElement.dataset.theme).toBe(theme);
@@ -78,7 +85,9 @@ async function runAt(story: Runnable, narrow: boolean, theme: "dark" | "light", 
     (document.activeElement as HTMLElement | null)?.blur?.();
     const card = document.querySelector<HTMLElement>("[data-google-mail-approval]");
     expect(card, "the story drew its card").not.toBeNull();
-    expect(card!.getBoundingClientRect().width, "the card drew at its width").toBeGreaterThan(narrow ? 280 : 679);
+    expect(card!.getBoundingClientRect().width, "the card drew at its width").toBeGreaterThan(
+      narrow ? 280 : 679,
+    );
     await body(card!);
   });
 }
@@ -86,28 +95,50 @@ async function runAt(story: Runnable, narrow: boolean, theme: "dark" | "light", 
 /** Whether the element's next `scrollend` has fired: the browser's signal that a scroll, its animation included, is over. */
 function nextScrollEnd(el: HTMLElement): () => boolean {
   let ended = false;
-  el.addEventListener("scrollend", () => { ended = true; }, { once: true });
+  el.addEventListener(
+    "scrollend",
+    () => {
+      ended = true;
+    },
+    { once: true },
+  );
   return () => ended;
 }
 
-const STORIES = (Object.entries(stories) as [string, unknown][]).filter((entry): entry is [string, Runnable] => typeof (entry[1] as Runnable | undefined)?.run === "function");
+const STORIES = (Object.entries(stories) as [string, unknown][]).filter(
+  (entry): entry is [string, Runnable] =>
+    typeof (entry[1] as Runnable | undefined)?.run === "function",
+);
 
 describe("a long body by keyboard", () => {
   test("PageDown and End scroll the focused body; the cue counts down and goes; Allow stays enabled", async () => {
     host = document.createElement("div");
-    host.style.cssText = "width:680px;padding:16px;background:var(--bk-color-canvas);color:var(--bk-color-ink)";
+    host.style.cssText =
+      "width:680px;padding:16px;background:var(--bk-color-canvas);color:var(--bk-color-ink)";
     document.body.append(host);
     root = createRoot(host);
     flushSync(() =>
-      root!.render(createElement(GoogleMailApprovalCard, {
-        operation: "gmail.draft.send", tainted: false,
-        message: sendLong, threadId: null, recipientMatches: matchesFor(sendLong), onAllow: () => {}, onDeny: () => {},
-      })),
+      root!.render(
+        createElement(GoogleMailApprovalCard, {
+          operation: "gmail.draft.send",
+          tainted: false,
+          message: sendLong,
+          threadId: null,
+          recipientMatches: matchesFor(sendLong),
+          onAllow: () => {},
+          onDeny: () => {},
+        }),
+      ),
     );
     const region = host.querySelector<HTMLElement>("[data-google-body-region]")!;
-    const more = () => Number(host!.querySelector<HTMLElement>("[data-google-more-lines]")?.dataset.googleMoreLines ?? 0);
+    const more = () =>
+      Number(
+        host!.querySelector<HTMLElement>("[data-google-more-lines]")?.dataset.googleMoreLines ?? 0,
+      );
     const allow = host.querySelector<HTMLElement>("[data-kit-approval-actions] [data-bk-button]")!;
-    expect(region.scrollHeight, "the body is longer than its region").toBeGreaterThan(region.clientHeight + 100);
+    expect(region.scrollHeight, "the body is longer than its region").toBeGreaterThan(
+      region.clientHeight + 100,
+    );
     const start = more();
     expect(start, "the cue counts what is below").toBeGreaterThan(10);
     region.focus();
@@ -117,15 +148,26 @@ describe("a long body by keyboard", () => {
     // watchdog (1 of 6 loaded passes); a settled End always reached the end. The waits are watchdogs.
     const pageDownEnded = nextScrollEnd(region);
     await userEvent.keyboard("{PageDown}");
-    await expect.poll(pageDownEnded, { message: "PageDown's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
+    await expect
+      .poll(pageDownEnded, { message: "PageDown's scroll ends", timeout: watchdogMs(5000) })
+      .toBe(true);
     expect(region.scrollTop, "PageDown scrolls the body").toBeGreaterThan(region.clientHeight / 2);
-    await expect.poll(more, { message: "the cue counts down", timeout: watchdogMs(5000) }).toBeLessThan(start);
+    await expect
+      .poll(more, { message: "the cue counts down", timeout: watchdogMs(5000) })
+      .toBeLessThan(start);
     expect(allow.getAttribute("aria-disabled"), "Allow is not gated on reading").toBeNull();
     const endEnded = nextScrollEnd(region);
     await userEvent.keyboard("{End}");
-    await expect.poll(endEnded, { message: "End's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
-    expect(region.scrollHeight - region.clientHeight - region.scrollTop, "End reaches the end").toBeLessThanOrEqual(1);
-    await expect.poll(more, { message: "the cue goes at the end", timeout: watchdogMs(5000) }).toBe(0);
+    await expect
+      .poll(endEnded, { message: "End's scroll ends", timeout: watchdogMs(5000) })
+      .toBe(true);
+    expect(
+      region.scrollHeight - region.clientHeight - region.scrollTop,
+      "End reaches the end",
+    ).toBeLessThanOrEqual(1);
+    await expect
+      .poll(more, { message: "the cue goes at the end", timeout: watchdogMs(5000) })
+      .toBe(0);
     expect(host.querySelector("[data-google-more-lines]")).toBeNull();
     expect(allow.getAttribute("aria-disabled")).toBeNull();
   });
@@ -140,13 +182,25 @@ const BASELINES: [story: Runnable, name: string][] = [
   [stories.SendMarkdownLiteralNarrow as unknown as Runnable, "gmail-approval-send-markdown-phone"],
   [stories.SendSpacingLiteralNarrow as unknown as Runnable, "gmail-approval-send-spacing-phone"],
   [stories.DraftReplyNarrow as unknown as Runnable, "gmail-approval-draft-reply-phone"],
-  [stories.DraftReplyQuotedNarrow as unknown as Runnable, "gmail-approval-draft-reply-quoted-phone"],
+  [
+    stories.DraftReplyQuotedNarrow as unknown as Runnable,
+    "gmail-approval-draft-reply-quoted-phone",
+  ],
   [stories.DraftUpdate as unknown as Runnable, "gmail-approval-draft-update"],
-  [stories.DraftUpdateUndoUnavailableNarrow as unknown as Runnable, "gmail-approval-draft-update-undo-phone"],
+  [
+    stories.DraftUpdateUndoUnavailableNarrow as unknown as Runnable,
+    "gmail-approval-draft-update-undo-phone",
+  ],
   [stories.Trash3Narrow as unknown as Runnable, "gmail-approval-trash-phone"],
-  [stories.ModifyArchive12TaintedNarrow as unknown as Runnable, "gmail-approval-archive-tainted-phone"],
+  [
+    stories.ModifyArchive12TaintedNarrow as unknown as Runnable,
+    "gmail-approval-archive-tainted-phone",
+  ],
   [stories.ModifyMixedDelta as unknown as Runnable, "gmail-approval-mixed"],
-  [stories.ModifyIrreversibleNarrow as unknown as Runnable, "gmail-approval-modify-irreversible-phone"],
+  [
+    stories.ModifyIrreversibleNarrow as unknown as Runnable,
+    "gmail-approval-modify-irreversible-phone",
+  ],
 ];
 
 describe("baselines", () => {
@@ -154,7 +208,10 @@ describe("baselines", () => {
     for (const [story, name] of BASELINES) {
       test(`${name}${theme === "light" ? ", on paper" : ""}`, async () => {
         await runAt(story, name.endsWith("-phone"), theme, async (card) => {
-          await expect(card).toMatchScreenshot(theme === "light" ? `${name}-light` : name, TOLERANCE);
+          await expect(card).toMatchScreenshot(
+            theme === "light" ? `${name}-light` : name,
+            TOLERANCE,
+          );
         });
       });
     }
@@ -165,7 +222,10 @@ describe("review captures", () => {
   test("every story is in the capture set, at both widths", () => {
     const names = STORIES.map(([name]) => name);
     expect(names.length, "the stories module has stories").toBeGreaterThan(20);
-    expect(names.filter((name) => !name.endsWith("Narrow") && !names.includes(`${name}Narrow`)), "every story has its phone twin").toEqual([]);
+    expect(
+      names.filter((name) => !name.endsWith("Narrow") && !names.includes(`${name}Narrow`)),
+      "every story has its phone twin",
+    ).toEqual([]);
   });
 
   for (const theme of ["dark", "light"] as const) {
@@ -175,7 +235,10 @@ describe("review captures", () => {
       test(`${base} at ${narrow ? 320 : 680}, ${theme === "light" ? "paper" : "dark"}`, async () => {
         await runAt(story, narrow, theme, async (card) => {
           const shot = (card.closest("[data-approval-host]") as HTMLElement | null) ?? card;
-          await page.screenshot({ element: shot, path: `../../.vitest-attachments/google-mail-approval/${base}-${theme === "light" ? "paper" : "dark"}-${narrow ? 320 : 680}.png` });
+          await page.screenshot({
+            element: shot,
+            path: `../../.vitest-attachments/google-mail-approval/${base}-${theme === "light" ? "paper" : "dark"}-${narrow ? 320 : 680}.png`,
+          });
         });
       });
     }

@@ -9,7 +9,15 @@
  * Free of the credential, so the cron runner can lay the same masks without
  * loading the token code.
  */
-import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, type Stats } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  realpathSync,
+  type Stats,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
@@ -21,10 +29,21 @@ import type { CronConfig } from "../config/env.js";
 
 /** Why a configured home is refused. Each names the setting, never the path. */
 export const GOOGLE_HOME_REASONS = [
-  "home_unset", "home_relative", "home_unresolvable", "home_missing", "home_not_directory", "home_mode", "home_owner",
-  "home_overlaps_brain", "home_overlaps_database", "home_overlaps_worker_mount", "home_overlaps_temp", "home_moved", "home_created_after_boot",
+  "home_unset",
+  "home_relative",
+  "home_unresolvable",
+  "home_missing",
+  "home_not_directory",
+  "home_mode",
+  "home_owner",
+  "home_overlaps_brain",
+  "home_overlaps_database",
+  "home_overlaps_worker_mount",
+  "home_overlaps_temp",
+  "home_moved",
+  "home_created_after_boot",
 ] as const;
-export type GoogleHomeReason = typeof GOOGLE_HOME_REASONS[number];
+export type GoogleHomeReason = (typeof GOOGLE_HOME_REASONS)[number];
 
 /** A place the home may neither be inside nor hold. */
 export interface GoogleHomeArea {
@@ -87,8 +106,16 @@ export function googleWorkerMounts(home: string | undefined): string[] {
   const mounts: string[] = [];
   // A home at `/` is never bound (the launcher refuses it), and would hold everything.
   if (home && isAbsolute(home) && home !== "/") mounts.push(home);
-  try { mounts.push(dirname(realpathSync(process.execPath))); } catch { /* no runtime directory to name */ }
-  try { mounts.push(...serverInstallation()); } catch { /* no installation to name: the runtime and system paths stand */ }
+  try {
+    mounts.push(dirname(realpathSync(process.execPath)));
+  } catch {
+    /* no runtime directory to name */
+  }
+  try {
+    mounts.push(...serverInstallation());
+  } catch {
+    /* no installation to name: the runtime and system paths stand */
+  }
   mounts.push(...workerSystemPaths());
   return [...new Set(mounts)];
 }
@@ -98,39 +125,68 @@ export function googleWorkerMounts(home: string | undefined): string[] {
  * worker mounts that follow from them, and what its SSH sync transport reads
  * (`sshTransportReads`) with the environment that transport gets.
  */
-export function googleHostLayout(input: { brainPath: string; dbPath?: string; serverHome?: string | undefined; transportEnv?: Readonly<Record<string, string | undefined>> }): GoogleHomeLayout {
-  return { brainPath: input.brainPath, ...(input.dbPath !== undefined ? { dbPath: input.dbPath } : {}),
-    workerMounts: googleWorkerMounts(input.serverHome), ...(input.serverHome ? { serverHome: input.serverHome } : {}),
-    ...(input.transportEnv ? { transportReads: sshTransportReads(input.transportEnv).map(read => read.path) } : {}) };
+export function googleHostLayout(input: {
+  brainPath: string;
+  dbPath?: string;
+  serverHome?: string | undefined;
+  transportEnv?: Readonly<Record<string, string | undefined>>;
+}): GoogleHomeLayout {
+  return {
+    brainPath: input.brainPath,
+    ...(input.dbPath !== undefined ? { dbPath: input.dbPath } : {}),
+    workerMounts: googleWorkerMounts(input.serverHome),
+    ...(input.serverHome ? { serverHome: input.serverHome } : {}),
+    ...(input.transportEnv
+      ? { transportReads: sshTransportReads(input.transportEnv).map((read) => read.path) }
+      : {}),
+  };
 }
 
 export function googleHomeAreas(layout: GoogleHomeLayout): GoogleHomeArea[] {
   const areas: GoogleHomeArea[] = [{ kind: "brain", path: canonical(layout.brainPath) }];
-  if (layout.dbPath && layout.dbPath !== ":memory:") areas.push({ kind: "database", path: dirname(canonical(layout.dbPath)) });
-  const serverHome = layout.serverHome && isAbsolute(layout.serverHome) ? canonical(layout.serverHome) : undefined;
+  if (layout.dbPath && layout.dbPath !== ":memory:")
+    areas.push({ kind: "database", path: dirname(canonical(layout.dbPath)) });
+  const serverHome =
+    layout.serverHome && isAbsolute(layout.serverHome) ? canonical(layout.serverHome) : undefined;
   for (const path of layout.workerMounts ?? []) {
     if (!isAbsolute(path)) continue;
     const resolved = canonical(path);
-    areas.push({ kind: "worker_mount", path: resolved, ...(resolved === serverHome && resolved !== "/" ? { serverHome: true as const } : {}) });
+    areas.push({
+      kind: "worker_mount",
+      path: resolved,
+      ...(resolved === serverHome && resolved !== "/" ? { serverHome: true as const } : {}),
+    });
   }
   for (const path of layout.transportReads ?? []) {
     if (!isAbsolute(path)) continue;
     let resolved: string;
-    try { resolved = canonical(path); } catch { continue; }
+    try {
+      resolved = canonical(path);
+    } catch {
+      continue;
+    }
     areas.push({ kind: "worker_mount", path: resolved });
   }
-  for (const path of layout.tempAreas ?? googleTempAreas()) if (isAbsolute(path)) areas.push({ kind: "temp", path: canonical(path) });
+  for (const path of layout.tempAreas ?? googleTempAreas())
+    if (isAbsolute(path)) areas.push({ kind: "temp", path: canonical(path) });
   return areas;
 }
 
-const within = (root: string, path: string) => isWithin(root, path, { trailingSeparator: "boundary" });
+const within = (root: string, path: string) =>
+  isWithin(root, path, { trailingSeparator: "boundary" });
 const overlaps = (a: string, b: string) => within(a, b) || within(b, a);
 
 const AREA_REASON: Readonly<Record<GoogleHomeArea["kind"], GoogleHomeReason>> = {
-  brain: "home_overlaps_brain", database: "home_overlaps_database", worker_mount: "home_overlaps_worker_mount", temp: "home_overlaps_temp",
+  brain: "home_overlaps_brain",
+  database: "home_overlaps_database",
+  worker_mount: "home_overlaps_worker_mount",
+  temp: "home_overlaps_temp",
 };
 const AREA_NAME: Readonly<Record<GoogleHomeArea["kind"], string>> = {
-  brain: "the brain", database: "the UI database's directory", worker_mount: "a directory workers see from the host", temp: "a temp area",
+  brain: "the brain",
+  database: "the UI database's directory",
+  worker_mount: "a directory workers see from the host",
+  temp: "a temp area",
 };
 
 export type GoogleHomeCheck =
@@ -180,7 +236,11 @@ export interface GoogleHomeCheckOptions {
   mask?: GoogleHomeMask;
 }
 
-const refuse = (reason: GoogleHomeReason, detail: string): GoogleHomeCheck => ({ ok: false, reason, detail: `BRAIN_UI_GOOGLE_HOME ${detail}` });
+const refuse = (reason: GoogleHomeReason, detail: string): GoogleHomeCheck => ({
+  ok: false,
+  reason,
+  detail: `BRAIN_UI_GOOGLE_HOME ${detail}`,
+});
 const RESTART = "so no worker view covers it. Restart the server.";
 
 /**
@@ -190,42 +250,88 @@ const RESTART = "so no worker view covers it. Restart the server.";
  * and masked or unreachable for the separate worker identity. The answer names
  * the setting and the problem, never the path. It never throws.
  */
-export function checkGoogleHome(home: string | undefined, areas: readonly GoogleHomeArea[], options: GoogleHomeCheckOptions = {}): GoogleHomeCheck {
+export function checkGoogleHome(
+  home: string | undefined,
+  areas: readonly GoogleHomeArea[],
+  options: GoogleHomeCheckOptions = {},
+): GoogleHomeCheck {
   if (!home) return refuse("home_unset", "is not set.");
   if (!isAbsolute(home)) return refuse("home_relative", "is not an absolute path.");
   let path: string;
-  try { path = canonical(home); } catch { return refuse("home_unresolvable", "cannot be resolved: a component is unreadable or links too deeply."); }
+  try {
+    path = canonical(home);
+  } catch {
+    return refuse(
+      "home_unresolvable",
+      "cannot be resolved: a component is unreadable or links too deeply.",
+    );
+  }
   for (const area of areas) {
     if (!overlaps(area.path, path)) continue;
-    const where = within(area.path, path) ? `is inside ${AREA_NAME[area.kind]}` : `holds ${AREA_NAME[area.kind]}`;
-    return refuse(AREA_REASON[area.kind], `${where}, where a worker may already have read it: treat any token stored there as exposed. `
-      + "Move the home to a directory of its own outside the brain, the database directory, every worker mount and every temp area, restart the server, and connect the account again.");
+    const where = within(area.path, path)
+      ? `is inside ${AREA_NAME[area.kind]}`
+      : `holds ${AREA_NAME[area.kind]}`;
+    return refuse(
+      AREA_REASON[area.kind],
+      `${where}, where a worker may already have read it: treat any token stored there as exposed. ` +
+        "Move the home to a directory of its own outside the brain, the database directory, every worker mount and every temp area, restart the server, and connect the account again.",
+    );
   }
   let stats: Stats | undefined;
-  try { stats = lstatSync(path, { throwIfNoEntry: false }); }
-  catch { return refuse("home_unresolvable", "cannot be inspected: the server may not look at it, or it changed while it was checked."); }
+  try {
+    stats = lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return refuse(
+      "home_unresolvable",
+      "cannot be inspected: the server may not look at it, or it changed while it was checked.",
+    );
+  }
   if (!stats) {
-    return refuse("home_missing", "does not exist. Worker views cover only a home that exists when the server starts: "
-      + "create it with mode 0700, owned by the user the server runs as, restart the server, then connect an account from the host's shell.");
+    return refuse(
+      "home_missing",
+      "does not exist. Worker views cover only a home that exists when the server starts: " +
+        "create it with mode 0700, owned by the user the server runs as, restart the server, then connect an account from the host's shell.",
+    );
   }
   if (!stats.isDirectory()) return refuse("home_not_directory", "is not a directory.");
-  if ((stats.mode & 0o7777) !== 0o700) return refuse("home_mode", `has mode ${(stats.mode & 0o7777).toString(8).padStart(4, "0")}; it must be 0700.`);
+  if ((stats.mode & 0o7777) !== 0o700)
+    return refuse(
+      "home_mode",
+      `has mode ${(stats.mode & 0o7777).toString(8).padStart(4, "0")}; it must be 0700.`,
+    );
   const uid = options.hostUid ?? process.getuid?.();
-  if (stats.uid !== uid) return refuse("home_owner", "is not owned by the user the server runs as.");
+  if (stats.uid !== uid)
+    return refuse("home_owner", "is not owned by the user the server runs as.");
   const mask = options.mask;
   if (mask) {
-    if (mask.path === null && mask.absentAtBoot) return refuse("home_created_after_boot", `did not exist when the server started, ${RESTART}`);
-    if (mask.path !== path) return refuse("home_moved", `is not where the worker views were laid at boot, ${RESTART}`);
+    if (mask.path === null && mask.absentAtBoot)
+      return refuse("home_created_after_boot", `did not exist when the server started, ${RESTART}`);
+    if (mask.path !== path)
+      return refuse("home_moved", `is not where the worker views were laid at boot, ${RESTART}`);
     if (mask.unreachable && reachable(path)) {
-      return refuse("home_moved", "is no longer behind a directory workers cannot pass, and no worker view covers it: treat any token stored there as exposed. "
-        + "Restart the server, and connect the account again.");
+      return refuse(
+        "home_moved",
+        "is no longer behind a directory workers cannot pass, and no worker view covers it: treat any token stored there as exposed. " +
+          "Restart the server, and connect the account again.",
+      );
     }
     // Only a directory held open since boot can be told from one put in its place.
-    if (typeof mask.descriptor !== "number") return refuse("home_unresolvable", `was not held open from the server's start, so a directory put in its place could not be told from it. Restart the server.`);
+    if (typeof mask.descriptor !== "number")
+      return refuse(
+        "home_unresolvable",
+        `was not held open from the server's start, so a directory put in its place could not be told from it. Restart the server.`,
+      );
     let held: Stats;
-    try { held = fstatSync(mask.descriptor); }
-    catch { return refuse("home_unresolvable", "cannot be compared with the directory the server held open at its start. Restart the server."); }
-    if (held.dev !== stats.dev || held.ino !== stats.ino) return refuse("home_created_after_boot", `was replaced after the server started, ${RESTART}`);
+    try {
+      held = fstatSync(mask.descriptor);
+    } catch {
+      return refuse(
+        "home_unresolvable",
+        "cannot be compared with the directory the server held open at its start. Restart the server.",
+      );
+    }
+    if (held.dev !== stats.dev || held.ino !== stats.ino)
+      return refuse("home_created_after_boot", `was replaced after the server started, ${RESTART}`);
   }
   return { ok: true, path };
 }
@@ -255,9 +361,15 @@ const WORKER_PRIVATE_ROOTS: readonly string[] = ["/tmp", "/proc", "/dev"];
  * is safe: a nested mask there is laid again over a HOME bound back inside it.
  */
 function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
-  return !WORKER_PRIVATE_ROOTS.some(root => within(root, path)) && !areas.some(area => area.kind === "brain"
-    ? overlaps(area.path, path)
-    : within(path, area.path) || area.kind === "worker_mount" && !area.serverHome && within(area.path, path));
+  return (
+    !WORKER_PRIVATE_ROOTS.some((root) => within(root, path)) &&
+    !areas.some((area) =>
+      area.kind === "brain"
+        ? overlaps(area.path, path)
+        : within(path, area.path) ||
+          (area.kind === "worker_mount" && !area.serverHome && within(area.path, path)),
+    )
+  );
 }
 
 /**
@@ -272,7 +384,11 @@ function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
  * about maintenance running as the server, which needs an exact mask.
  */
 function reachable(path: string): boolean {
-  try { return workerMaskCover(path) === path; } catch { return false; }
+  try {
+    return workerMaskCover(path) === path;
+  } catch {
+    return false;
+  }
 }
 
 /** Linux's close-on-exec open flag: `node:fs` does not export it, and Bun's `openSync` does not add it. */
@@ -288,7 +404,11 @@ const O_PATH = 0o10000000;
 
 /** The directory at `path`, held for the server's lifetime without reading it; null when it cannot be. */
 function holdOpen(path: string): number | null {
-  try { return openSync(path, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW | O_CLOEXEC); } catch { return null; }
+  try {
+    return openSync(path, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW | O_CLOEXEC);
+  } catch {
+    return null;
+  }
 }
 
 /** Whether boot should hold the configured home open, for a check that will run against it. */
@@ -307,15 +427,31 @@ interface GoogleMaskOptions {
  * separate identity cannot reach ({@link reachable}) is marked so; its exact
  * path still goes to server-identity maintenance.
  */
-export function googleHomeMask(home: string | undefined, areas: readonly GoogleHomeArea[], options: GoogleMaskOptions = {}): GoogleHomeMask {
+export function googleHomeMask(
+  home: string | undefined,
+  areas: readonly GoogleHomeArea[],
+  options: GoogleMaskOptions = {},
+): GoogleHomeMask {
   if (!home || !isAbsolute(home)) return { path: null };
   let path: string;
-  try { path = canonical(home); } catch { return { path: null, absentAtBoot: true }; }
+  try {
+    path = canonical(home);
+  } catch {
+    return { path: null, absentAtBoot: true };
+  }
   if (!maskable(path, areas)) return { path: null };
   let stats: Stats | undefined;
-  try { stats = lstatSync(path, { throwIfNoEntry: false }); } catch { return { path: null, absentAtBoot: true }; }
+  try {
+    stats = lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return { path: null, absentAtBoot: true };
+  }
   if (!stats?.isDirectory()) return { path: null, absentAtBoot: true };
-  return { path, ...(reachable(path) ? {} : { unreachable: true as const }), ...(options.hold ? { descriptor: holdOpen(path) } : {}) };
+  return {
+    path,
+    ...(reachable(path) ? {} : { unreachable: true as const }),
+    ...(options.hold ? { descriptor: holdOpen(path) } : {}),
+  };
 }
 
 /**
@@ -338,14 +474,20 @@ export const GOOGLE_DEFAULT_DIRS: readonly string[] = Object.freeze([BRAIN_GOOGL
  * ({@link maskable}: never into the brain). The separate identity's list omits
  * unreachable homes ({@link reachable}); the server's list includes them.
  */
-function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHomeArea[], serverIdentity = false): string[] {
+function defaultMasks(
+  serverHome: string | undefined,
+  areas: readonly GoogleHomeArea[],
+  serverIdentity = false,
+): string[] {
   if (!serverHome || !isAbsolute(serverHome) || canonical(serverHome) === "/") return [];
-  return GOOGLE_DEFAULT_DIRS.flatMap(relative => {
+  return GOOGLE_DEFAULT_DIRS.flatMap((relative) => {
     try {
       const path = canonical(join(serverHome, relative));
       if (!maskable(path, areas) || (!serverIdentity && !reachable(path))) return [];
       return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? [path] : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   });
 }
 
@@ -364,23 +506,47 @@ function closeMask(mask: GoogleHomeMask): void {
   const descriptor = mask.descriptor;
   if (typeof descriptor !== "number") return;
   mask.descriptor = null;
-  try { closeSync(descriptor); } catch { /* Already closed: nothing is held. */ }
+  try {
+    closeSync(descriptor);
+  } catch {
+    /* Already closed: nothing is held. */
+  }
 }
 
 /**
  * The Google masks for every worker view, fixed at boot. Never throws: a
  * layout it cannot resolve lays no mask, and the home's check then refuses.
  */
-export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLayout, options: GoogleMaskOptions = {}): GoogleWorkerMasks {
+export function googleWorkerMasks(
+  home: string | undefined,
+  layout: GoogleHomeLayout,
+  options: GoogleMaskOptions = {},
+): GoogleWorkerMasks {
   let areas: GoogleHomeArea[];
-  try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], serverPaths: [], close() {} }; }
+  try {
+    areas = googleHomeAreas(layout);
+  } catch {
+    return { home: { path: null }, paths: [], serverPaths: [], close() {} };
+  }
   const mask = googleHomeMask(home, areas, options);
   let defaults: string[];
-  try { defaults = defaultMasks(layout.serverHome, areas); } catch { defaults = []; }
+  try {
+    defaults = defaultMasks(layout.serverHome, areas);
+  } catch {
+    defaults = [];
+  }
   let serverDefaults: string[];
-  try { serverDefaults = defaultMasks(layout.serverHome, areas, true); } catch { serverDefaults = []; }
-  return { home: mask, paths: [...new Set([...(mask.path && !mask.unreachable ? [mask.path] : []), ...defaults])],
-    serverPaths: [...new Set([...(mask.path ? [mask.path] : []), ...serverDefaults])], close: () => closeMask(mask) };
+  try {
+    serverDefaults = defaultMasks(layout.serverHome, areas, true);
+  } catch {
+    serverDefaults = [];
+  }
+  return {
+    home: mask,
+    paths: [...new Set([...(mask.path && !mask.unreachable ? [mask.path] : []), ...defaults])],
+    serverPaths: [...new Set([...(mask.path ? [mask.path] : []), ...serverDefaults])],
+    close: () => closeMask(mask),
+  };
 }
 
 /**
@@ -390,8 +556,23 @@ export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLa
  * `serverIdentity` selects exact masks for any maintenance running as the server;
  * pass no native paths there, since their existing widening stays unchanged.
  */
-export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[], serverIdentity = false): string[] {
+export function cronWorkerMaskPaths(
+  config: Pick<
+    CronConfig,
+    "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv"
+  >,
+  privatePaths: readonly string[],
+  serverIdentity = false,
+): string[] {
   // A sync job's SSH transport gets the job's environment.
-  const google = googleWorkerMasks(config.googleHome, googleHostLayout({ brainPath: config.brainPath, dbPath: config.dbPath, serverHome: config.moduleDiscoveryEnv.HOME, transportEnv: config.childEnv }));
+  const google = googleWorkerMasks(
+    config.googleHome,
+    googleHostLayout({
+      brainPath: config.brainPath,
+      dbPath: config.dbPath,
+      serverHome: config.moduleDiscoveryEnv.HOME,
+      transportEnv: config.childEnv,
+    }),
+  );
   return [...privatePaths, ...(serverIdentity ? google.serverPaths : google.paths)];
 }

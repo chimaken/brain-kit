@@ -14,7 +14,10 @@ export const GOOGLE_GENERATION_FILE = "connection-generation";
 export function readGoogleGeneration(home: string): string | null {
   let fd: number | undefined;
   try {
-    fd = openSync(join(home, GOOGLE_GENERATION_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openSync(
+      join(home, GOOGLE_GENERATION_FILE),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
     const stats = fstatSync(fd);
     if (!stats.isFile() || stats.size !== 33) return null;
     const bytes = Buffer.alloc(34);

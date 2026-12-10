@@ -1,10 +1,7 @@
 // A chat policy panel with nothing to review draws no "To review" section: the
 // Gmail allowances (#4212) live under While restricted, so they never keep an
 // empty review heading alive in the states where main draws none.
-import {
-  registerChatPolicyDom,
-  unregisterChatPolicyDom,
-} from "./chat-policy-dom.js";
+import { registerChatPolicyDom, unregisterChatPolicyDom } from "./chat-policy-dom.js";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
@@ -84,15 +81,12 @@ for (const [what, patch] of [
           canShow={() => false}
           onShow={() => {}}
         />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
-    expect(
-      view.container.querySelector("[data-policy-panel]"),
-      "the panel is open"
-    ).not.toBeNull();
+    expect(view.container.querySelector("[data-policy-panel]"), "the panel is open").not.toBeNull();
     expect(
       view.container.querySelector('[data-policy-slot="review"]'),
-      "CHAT_POLICY_NO_EMPTY_REVIEW"
+      "CHAT_POLICY_NO_EMPTY_REVIEW",
     ).toBeNull();
     root.dispose();
   });

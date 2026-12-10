@@ -29,20 +29,47 @@ export const GMAIL_SYSTEM_LABEL_ID_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
  * structured results, whose system labels are a closed enum.
  */
 export const GMAIL_SYSTEM_LABELS = [
-  "INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "SPAM", "TRASH", "CHAT",
-  "CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS",
+  "INBOX",
+  "UNREAD",
+  "STARRED",
+  "IMPORTANT",
+  "SENT",
+  "DRAFT",
+  "SPAM",
+  "TRASH",
+  "CHAT",
+  "CATEGORY_PERSONAL",
+  "CATEGORY_SOCIAL",
+  "CATEGORY_PROMOTIONS",
+  "CATEGORY_UPDATES",
+  "CATEGORY_FORUMS",
   // Superstars: the starred variants Gmail's settings can enable.
-  "YELLOW_STAR", "ORANGE_STAR", "RED_STAR", "PURPLE_STAR", "BLUE_STAR", "GREEN_STAR",
-  "RED_BANG", "ORANGE_GUILLEMET", "YELLOW_BANG", "GREEN_CHECK", "BLUE_INFO", "PURPLE_QUESTION",
-  "RED_CIRCLE", "GREEN_CIRCLE",
+  "YELLOW_STAR",
+  "ORANGE_STAR",
+  "RED_STAR",
+  "PURPLE_STAR",
+  "BLUE_STAR",
+  "GREEN_STAR",
+  "RED_BANG",
+  "ORANGE_GUILLEMET",
+  "YELLOW_BANG",
+  "GREEN_CHECK",
+  "BLUE_INFO",
+  "PURPLE_QUESTION",
+  "RED_CIRCLE",
+  "GREEN_CIRCLE",
 ] as const;
-export type GmailSystemLabel = typeof GMAIL_SYSTEM_LABELS[number];
+export type GmailSystemLabel = (typeof GMAIL_SYSTEM_LABELS)[number];
 
 /**
  * The only system labels a modify may add or remove and stay reversible
  * (plan §4): archive and unarchive, read and unread, star and unstar.
  */
-export const GMAIL_REVERSIBLE_SYSTEM_LABELS = ["INBOX", "UNREAD", "STARRED"] as const satisfies readonly GmailSystemLabel[];
+export const GMAIL_REVERSIBLE_SYSTEM_LABELS = [
+  "INBOX",
+  "UNREAD",
+  "STARRED",
+] as const satisfies readonly GmailSystemLabel[];
 
 const KNOWN_SYSTEM = new Set<string>(GMAIL_SYSTEM_LABELS);
 
@@ -51,9 +78,12 @@ export type GmailLabelKind = "user" | "system" | "unknown_system";
 
 const text = (value: unknown): value is string => typeof value === "string";
 
-export const isGmailMessageId = (value: unknown): value is string => text(value) && GMAIL_MESSAGE_ID_PATTERN.test(value);
-export const isGmailThreadId = (value: unknown): value is string => text(value) && GMAIL_THREAD_ID_PATTERN.test(value);
-export const isGmailDraftId = (value: unknown): value is string => text(value) && GMAIL_DRAFT_ID_PATTERN.test(value);
+export const isGmailMessageId = (value: unknown): value is string =>
+  text(value) && GMAIL_MESSAGE_ID_PATTERN.test(value);
+export const isGmailThreadId = (value: unknown): value is string =>
+  text(value) && GMAIL_THREAD_ID_PATTERN.test(value);
+export const isGmailDraftId = (value: unknown): value is string =>
+  text(value) && GMAIL_DRAFT_ID_PATTERN.test(value);
 
 /** The kind of a label id, or null when it has neither label shape. */
 export function gmailLabelKind(value: unknown): GmailLabelKind | null {
@@ -74,7 +104,8 @@ export const isKnownGmailLabelId = (value: unknown): value is string => {
 
 /** A sha256 digest in lower-case hex: a draft fingerprint or a sent-message digest. */
 export const GOOGLE_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
-export const isGoogleDigest = (value: unknown): value is string => text(value) && GOOGLE_DIGEST_PATTERN.test(value);
+export const isGoogleDigest = (value: unknown): value is string =>
+  text(value) && GOOGLE_DIGEST_PATTERN.test(value);
 
 /**
  * A page cursor the host mints and maps to Google's page token in its own
@@ -84,4 +115,5 @@ export const isGoogleDigest = (value: unknown): value is string => text(value) &
  */
 export const GOOGLE_HOST_CURSOR_PREFIX = "gc_";
 export const GOOGLE_HOST_CURSOR_PATTERN = /^gc_[A-Za-z0-9_-]{16,64}$/;
-export const isGoogleHostCursor = (value: unknown): value is string => text(value) && GOOGLE_HOST_CURSOR_PATTERN.test(value);
+export const isGoogleHostCursor = (value: unknown): value is string =>
+  text(value) && GOOGLE_HOST_CURSOR_PATTERN.test(value);

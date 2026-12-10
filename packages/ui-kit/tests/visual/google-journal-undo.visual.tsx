@@ -16,10 +16,20 @@ import * as stories from "../../stories/google/GoogleJournalUndo.stories.js";
 interface Runnable {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
-const STORIES = (Object.entries(stories) as [string, unknown][]).filter((entry): entry is [string, Runnable] => typeof (entry[1] as unknown as Runnable).run === "function");
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
+const STORIES = (Object.entries(stories) as [string, unknown][]).filter(
+  (entry): entry is [string, Runnable] =>
+    typeof (entry[1] as unknown as Runnable).run === "function",
+);
 
-async function runAt(story: Runnable, width: number, theme: "dark" | "light", body: (frame: HTMLElement) => Promise<void>) {
+async function runAt(
+  story: Runnable,
+  width: number,
+  theme: "dark" | "light",
+  body: (frame: HTMLElement) => Promise<void>,
+) {
   const before = { width: window.innerWidth, height: window.innerHeight };
   const outer = await commands.formViewport(width === 320 ? 320 : 760, 1000);
   try {
@@ -49,7 +59,10 @@ describe("baselines", () => {
     for (const [story, name, width] of BASELINES) {
       test(`${name}${theme === "light" ? ", on paper" : ""}`, async () => {
         await runAt(story as unknown as Runnable, width, theme, async (frame) => {
-          await expect(frame).toMatchScreenshot(`${name}${theme === "light" ? "-light" : ""}`, TOLERANCE);
+          await expect(frame).toMatchScreenshot(
+            `${name}${theme === "light" ? "-light" : ""}`,
+            TOLERANCE,
+          );
         });
       });
     }
@@ -58,7 +71,16 @@ describe("baselines", () => {
 
 describe("review captures", () => {
   test("all four scenarios have both widths", () => {
-    expect(STORIES.map(([name]) => name).sort()).toEqual(["Refused", "RefusedNarrow", "States", "StatesNarrow", "Undo", "UndoNarrow", "Unknown", "UnknownNarrow"]);
+    expect(STORIES.map(([name]) => name).sort()).toEqual([
+      "Refused",
+      "RefusedNarrow",
+      "States",
+      "StatesNarrow",
+      "Undo",
+      "UndoNarrow",
+      "Unknown",
+      "UnknownNarrow",
+    ]);
   });
   for (const theme of ["dark", "light"] as const) {
     for (const [name, story] of STORIES) {
@@ -67,7 +89,10 @@ describe("review captures", () => {
       const width = narrow ? 320 : 680;
       test(`${base} at ${width}, ${theme === "light" ? "paper" : "dark"}`, async () => {
         await runAt(story, width, theme, async (frame) => {
-          await page.screenshot({ element: frame, path: `../../.vitest-attachments/google-journal-undo/${base}-${theme === "light" ? "paper" : "dark"}-${width}.png` });
+          await page.screenshot({
+            element: frame,
+            path: `../../.vitest-attachments/google-journal-undo/${base}-${theme === "light" ? "paper" : "dark"}-${width}.png`,
+          });
         });
       });
     }

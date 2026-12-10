@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { edgeFor, focusEdge, focusSibling, useRoving } from "../internal/roving.js";
 import { Button } from "../primitives/Button.js";
@@ -19,7 +27,15 @@ import {
   type GooglePolicyModeView,
   type GooglePolicyView,
 } from "./google-settings.js";
-import { EXPLAINER, HEADING, LIST_ROOT, RequestScope, TARGET_ATTR, useFocusAfterRemoval, useRequestHold } from "./shared.js";
+import {
+  EXPLAINER,
+  HEADING,
+  LIST_ROOT,
+  RequestScope,
+  TARGET_ATTR,
+  useFocusAfterRemoval,
+  useRequestHold,
+} from "./shared.js";
 
 /**
  * The Google policy controls of Settings (#4218; plan §9): the three class
@@ -77,29 +93,50 @@ export interface GooglePolicyControlsProps {
 }
 
 const HEADING_TEXT = "What Brain may do in Gmail";
-const EXPLAINER_TEXT = "Each change here is proposed as an edit to your policy file. Nothing changes until you approve it.";
+const EXPLAINER_TEXT =
+  "Each change here is proposed as an edit to your policy file. Nothing changes until you approve it.";
 const PENDING_TEXT = "Proposed. Nothing changes until you approve it.";
 const PROPOSING_TEXT = "Proposing…";
 
 const sub: CSSProperties = { margin: 0, font: `600 12.5px/1.35 ${font.body}`, color: color.ink };
-const note: CSSProperties = { margin: 0, font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute };
-const mono: CSSProperties = { font: `500 10.5px/1.4 ${font.mono}`, color: color.inkMute, overflowWrap: "anywhere" };
+const note: CSSProperties = {
+  margin: 0,
+  font: `400 11.5px/1.5 ${font.body}`,
+  color: color.inkMute,
+};
+const mono: CSSProperties = {
+  font: `500 10.5px/1.4 ${font.mono}`,
+  color: color.inkMute,
+  overflowWrap: "anywhere",
+};
 const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 8, minWidth: 0 };
 
 export function GooglePolicyControls(p: GooglePolicyControlsProps) {
   const editable = p.editable !== false;
   const request = useRequestHold<GooglePolicyField>();
   const held = !editable || Boolean(p.pending) || request.held !== null;
-  const propose = (field: GooglePolicyField, edit: GooglePolicyEdit) => request.hold(field, () => p.onPropose(edit));
+  const propose = (field: GooglePolicyField, edit: GooglePolicyEdit) =>
+    request.hold(field, () => p.onPropose(edit));
   const pendingNote = (field: GooglePolicyField) =>
     p.pending === field ? (
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }} data-google-policy-pending={field}>
-        <p role="status" style={{ ...note, color: accent.amber.ink, fontWeight: 600 }}>{PENDING_TEXT}</p>
+      <div
+        style={{ display: "flex", flexDirection: "column", gap: 8 }}
+        data-google-policy-pending={field}
+      >
+        <p role="status" style={{ ...note, color: accent.amber.ink, fontWeight: 600 }}>
+          {PENDING_TEXT}
+        </p>
         {p.review}
       </div>
     ) : request.held === field ? (
       // Drawn here for the eye; the controls' status region says it once.
-      <p aria-hidden="true" style={{ ...note, color: accent.amber.ink, fontWeight: 600 }} data-google-policy-proposing={field}>{PROPOSING_TEXT}</p>
+      <p
+        aria-hidden="true"
+        style={{ ...note, color: accent.amber.ink, fontWeight: 600 }}
+        data-google-policy-proposing={field}
+      >
+        {PROPOSING_TEXT}
+      </p>
     ) : null;
 
   return (
@@ -111,7 +148,12 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
         <p style={EXPLAINER}>{EXPLAINER_TEXT}</p>
         {!editable ? (
           <div data-google-policy-readonly="">
-            <Callout tone="gold" variant="boxed" icon="policy" text={p.readOnlyReason ?? "The policy can't be changed from here right now."} />
+            <Callout
+              tone="gold"
+              variant="boxed"
+              icon="policy"
+              text={p.readOnlyReason ?? "The policy can't be changed from here right now."}
+            />
           </div>
         ) : null}
 
@@ -122,7 +164,11 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
               effect={effect}
               value={p.policy.modes[effect]}
               held={held}
-              onChoose={(mode) => propose("modes", { modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"] })}
+              onChoose={(mode) =>
+                propose("modes", {
+                  modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"],
+                })
+              }
             />
           ))}
           {pendingNote("modes")}
@@ -132,7 +178,9 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
           operations={p.policy.operations}
           modes={p.policy.modes}
           held={held}
-          onChoose={(id, mode) => propose("operations", { operations: nextOverrides(p.policy.operations, id, mode) })}
+          onChoose={(id, mode) =>
+            propose("operations", { operations: nextOverrides(p.policy.operations, id, mode) })
+          }
           pending={pendingNote("operations")}
         />
 
@@ -175,7 +223,11 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
 }
 
 /** The complete override map after one operation's choice; "default" removes its override. */
-function nextOverrides(operations: readonly GoogleOperationOverrideView[], id: string, mode: GooglePolicyModeView | "default"): Record<string, GooglePolicyModeView> {
+function nextOverrides(
+  operations: readonly GoogleOperationOverrideView[],
+  id: string,
+  mode: GooglePolicyModeView | "default",
+): Record<string, GooglePolicyModeView> {
   const out: Record<string, GooglePolicyModeView> = {};
   for (const operation of operations) {
     const value = operation.id === id ? (mode === "default" ? null : mode) : operation.override;
@@ -186,19 +238,36 @@ function nextOverrides(operations: readonly GoogleOperationOverrideView[], id: s
 
 /* ── Modes ──────────────────────────────────────────────────────────────── */
 
-function ClassMode({ effect, value, held, onChoose }: { effect: GoogleEffectClassView; value: GooglePolicyModeView; held: boolean; onChoose(mode: GooglePolicyModeView): void }) {
+function ClassMode({
+  effect,
+  value,
+  held,
+  onChoose,
+}: {
+  effect: GoogleEffectClassView;
+  value: GooglePolicyModeView;
+  held: boolean;
+  onChoose(mode: GooglePolicyModeView): void;
+}) {
   const id = useId();
   const words = CLASS_WORDS[effect];
   return (
     <div className="bk-google-setting" data-google-class={effect}>
       <div className="bk-google-setting-text">
-        <span id={`${id}-title`} style={{ ...sub, display: "block" }}>{words.title}</span>
-        <span id={`${id}-text`} style={{ ...note, display: "block" }}>{words.text}</span>
+        <span id={`${id}-title`} style={{ ...sub, display: "block" }}>
+          {words.title}
+        </span>
+        <span id={`${id}-text`} style={{ ...note, display: "block" }}>
+          {words.text}
+        </span>
       </div>
       <ModeGroup
         labelledBy={`${id}-title`}
         describedBy={`${id}-text`}
-        options={GOOGLE_SETTINGS_CLASS_MODES[effect].map((mode) => ({ value: mode, label: MODE_WORDS[mode] }))}
+        options={GOOGLE_SETTINGS_CLASS_MODES[effect].map((mode) => ({
+          value: mode,
+          label: MODE_WORDS[mode],
+        }))}
         value={value}
         held={held}
         onChoose={(mode) => onChoose(mode as GooglePolicyModeView)}
@@ -211,7 +280,13 @@ function ClassMode({ effect, value, held, onChoose }: { effect: GoogleEffectClas
  * The per-operation overrides, folded by default behind a 44px toggle that
  * says how many are set. Unfolded, every catalog operation is a row.
  */
-function Operations({ operations, modes, held, onChoose, pending }: {
+function Operations({
+  operations,
+  modes,
+  held,
+  onChoose,
+  pending,
+}: {
   operations: readonly GoogleOperationOverrideView[];
   modes: GooglePolicyView["modes"];
   held: boolean;
@@ -230,19 +305,43 @@ function Operations({ operations, modes, held, onChoose, pending }: {
         aria-expanded={open}
         aria-controls={open ? `${id}-body` : undefined}
         onClick={() => setOpen(!open)}
-        style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 44, margin: 0, padding: "0 10px", border: `1px solid ${color.line}`, borderRadius: 10, background: "transparent", textAlign: "start", cursor: "pointer", ...({ "--hv-bg": color.raised } as CSSProperties) }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          width: "100%",
+          minHeight: 44,
+          margin: 0,
+          padding: "0 10px",
+          border: `1px solid ${color.line}`,
+          borderRadius: 10,
+          background: "transparent",
+          textAlign: "start",
+          cursor: "pointer",
+          ...({ "--hv-bg": color.raised } as CSSProperties),
+        }}
         data-google-operations-toggle=""
       >
         <span style={{ ...sub, flex: 1, minWidth: 0 }}>Per operation</span>
-        <span style={{ ...note, flex: "none" }} data-google-operations-count="">{set === 0 ? "none set" : `${set} set`}</span>
-        <span aria-hidden="true" style={{ flex: "none", display: "inline-flex", transform: open ? "rotate(90deg)" : undefined }}>
+        <span style={{ ...note, flex: "none" }} data-google-operations-count="">
+          {set === 0 ? "none set" : `${set} set`}
+        </span>
+        <span
+          aria-hidden="true"
+          style={{
+            flex: "none",
+            display: "inline-flex",
+            transform: open ? "rotate(90deg)" : undefined,
+          }}
+        >
           <Icon icon="next" size={12} color={color.inkMute} />
         </span>
       </button>
       {open ? (
         <div id={`${id}-body`} style={{ ...block, gap: 0 }}>
           <p style={{ ...note, paddingBottom: 6 }}>
-            Set one operation apart from its class. A call that turns out to be a bigger change than its operation follows the stricter mode.
+            Set one operation apart from its class. A call that turns out to be a bigger change than
+            its operation follows the stricter mode.
           </p>
           {operations.map((operation, i) => (
             <OperationRow
@@ -261,7 +360,13 @@ function Operations({ operations, modes, held, onChoose, pending }: {
   );
 }
 
-function OperationRow({ operation, classMode, first, held, onChoose }: {
+function OperationRow({
+  operation,
+  classMode,
+  first,
+  held,
+  onChoose,
+}: {
   operation: GoogleOperationOverrideView;
   classMode: GooglePolicyModeView;
   first: boolean;
@@ -270,10 +375,16 @@ function OperationRow({ operation, classMode, first, held, onChoose }: {
 }) {
   const id = useId();
   const words = operationWords(operation.id);
-  const now = operation.override === null ? `${MODE_WORDS[classMode]}, from its class` : `${MODE_WORDS[operation.override]}, set here`;
+  const now =
+    operation.override === null
+      ? `${MODE_WORDS[classMode]}, from its class`
+      : `${MODE_WORDS[operation.override]}, set here`;
   const options = [
     { value: "default", label: "Default", name: `Default: ${MODE_WORDS[classMode]}, as its class` },
-    ...GOOGLE_SETTINGS_CLASS_MODES[operation.base].map((mode) => ({ value: mode, label: MODE_WORDS[mode] })),
+    ...GOOGLE_SETTINGS_CLASS_MODES[operation.base].map((mode) => ({
+      value: mode,
+      label: MODE_WORDS[mode],
+    })),
   ];
   return (
     <div
@@ -282,9 +393,17 @@ function OperationRow({ operation, classMode, first, held, onChoose }: {
       data-google-operation={operation.id}
     >
       <div className="bk-google-setting-text">
-        <span id={`${id}-title`} style={{ ...sub, display: "block", overflowWrap: "anywhere" }} data-google-operation-name="">{words}</span>
+        <span
+          id={`${id}-title`}
+          style={{ ...sub, display: "block", overflowWrap: "anywhere" }}
+          data-google-operation-name=""
+        >
+          {words}
+        </span>
         <span style={{ ...mono, display: "block" }}>{operation.id}</span>
-        <span id={`${id}-now`} style={{ ...note, display: "block" }} data-google-operation-now="">Now: {now}</span>
+        <span id={`${id}-now`} style={{ ...note, display: "block" }} data-google-operation-now="">
+          Now: {now}
+        </span>
       </div>
       <ModeGroup
         labelledBy={`${id}-title`}
@@ -307,7 +426,14 @@ const GROUP = '[role="radiogroup"]';
  * proposes it. The checked segment is the host's value; choosing never moves
  * it. Held, every segment stays focusable and says it is unavailable.
  */
-function ModeGroup({ labelledBy, describedBy, options, value, held, onChoose }: {
+function ModeGroup({
+  labelledBy,
+  describedBy,
+  options,
+  value,
+  held,
+  onChoose,
+}: {
   labelledBy: string;
   describedBy: string;
   options: { value: string; label: string; name?: string }[];
@@ -315,10 +441,21 @@ function ModeGroup({ labelledBy, describedBy, options, value, held, onChoose }: 
   held: boolean;
   onChoose(value: string): void;
 }) {
-  const selected = Math.max(0, options.findIndex((option) => option.value === value));
-  const roving = useRoving(options.map(() => true), selected);
+  const selected = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const roving = useRoving(
+    options.map(() => true),
+    selected,
+  );
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
     if (delta !== 0) {
       event.preventDefault();
       focusSibling(event.currentTarget, delta, RADIO, GROUP);
@@ -413,7 +550,12 @@ function EntryList(p: EntryListProps) {
   function add() {
     if (p.held) return;
     const entry = (input.current?.value ?? "").trim();
-    const why = entry === "" ? p.emptyRefusal : p.list.includes(entry) ? "Already on the list." : p.check(entry, p.list);
+    const why =
+      entry === ""
+        ? p.emptyRefusal
+        : p.list.includes(entry)
+          ? "Already on the list."
+          : p.check(entry, p.list);
     setRefusal(why);
     if (why !== null) {
       // Back to the field, so the owner can fix what was refused.
@@ -424,11 +566,28 @@ function EntryList(p: EntryListProps) {
   }
 
   return (
-    <div ref={root} style={block} data-google-entries={p.field} onFocus={focus.onFocus} onBlur={focus.onBlur}>
-      <span ref={heading} id={`${id}-title`} tabIndex={-1} style={{ ...sub, display: "block", outline: "none" }}>{p.title}</span>
-      <p id={`${id}-text`} style={note}>{p.text}</p>
+    <div
+      ref={root}
+      style={block}
+      data-google-entries={p.field}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
+    >
+      <span
+        ref={heading}
+        id={`${id}-title`}
+        tabIndex={-1}
+        style={{ ...sub, display: "block", outline: "none" }}
+      >
+        {p.title}
+      </span>
+      <p id={`${id}-text`} style={note}>
+        {p.text}
+      </p>
       {p.list.length === 0 ? (
-        <p style={{ ...note, color: color.inkDim }} data-google-entries-empty="">{p.empty}</p>
+        <p style={{ ...note, color: color.inkDim }} data-google-entries-empty="">
+          {p.empty}
+        </p>
       ) : (
         <Surface pad={0}>
           <ul className="bk-google-list" role="list" aria-labelledby={`${id}-title`}>
@@ -436,10 +595,27 @@ function EntryList(p: EntryListProps) {
               <li
                 key={entry}
                 {...{ [TARGET_ATTR]: entry }}
-                style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 13px", borderBottom: i === p.list.length - 1 ? "none" : `1px solid ${color.line}` }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "8px 8px 8px 13px",
+                  borderBottom: i === p.list.length - 1 ? "none" : `1px solid ${color.line}`,
+                }}
                 data-google-entry=""
               >
-                <bdi style={{ flex: 1, minWidth: 0, font: `500 12px/1.4 ${font.mono}`, color: color.ink, overflowWrap: "anywhere" }} data-google-title="">{entry}</bdi>
+                <bdi
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    font: `500 12px/1.4 ${font.mono}`,
+                    color: color.ink,
+                    overflowWrap: "anywhere",
+                  }}
+                  data-google-title=""
+                >
+                  {entry}
+                </bdi>
                 <Button
                   label={p.removeLabel}
                   tone="quiet"
@@ -457,8 +633,20 @@ function EntryList(p: EntryListProps) {
           </ul>
         </Surface>
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0 }}>
-        <div className="bk-field" style={{ flex: "1 1 180px", minWidth: 0, display: "flex", background: "transparent", border: `1px solid ${refusal ? accent.red.ink : color.edge}`, borderRadius: 9 }}>
+      <div
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0 }}
+      >
+        <div
+          className="bk-field"
+          style={{
+            flex: "1 1 180px",
+            minWidth: 0,
+            display: "flex",
+            background: "transparent",
+            border: `1px solid ${refusal ? accent.red.ink : color.edge}`,
+            borderRadius: 9,
+          }}
+        >
           <input
             className="bk-google-input"
             type="text"
@@ -480,9 +668,28 @@ function EntryList(p: EntryListProps) {
             }}
           />
         </div>
-        <Button label="Add" tone="ghost" size="sm" block={false} reach ariaLabel={p.addName} ariaDisabled={p.held} onClick={add} />
+        <Button
+          label="Add"
+          tone="ghost"
+          size="sm"
+          block={false}
+          reach
+          ariaLabel={p.addName}
+          ariaDisabled={p.held}
+          onClick={add}
+        />
       </div>
-      <p id={`${id}-refusal`} role="alert" style={{ ...note, color: accent.red.ink, fontWeight: 600, display: refusal ? undefined : "none" }} data-google-refusal="">
+      <p
+        id={`${id}-refusal`}
+        role="alert"
+        style={{
+          ...note,
+          color: accent.red.ink,
+          fontWeight: 600,
+          display: refusal ? undefined : "none",
+        }}
+        data-google-refusal=""
+      >
         {refusal ?? ""}
       </p>
       {p.pending}

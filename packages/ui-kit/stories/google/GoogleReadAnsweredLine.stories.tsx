@@ -1,8 +1,17 @@
 import preview from "#.storybook/preview";
 import { expect, fn, waitFor } from "storybook/test";
 
-import { answeredHostile, answeredLong, answeredThread, changeReads, searchHits } from "../../fixtures/google-read-answered.js";
-import { GoogleReadAnsweredLine, type GoogleReadAnsweredBy } from "../../src/google/GoogleReadAnsweredLine.js";
+import {
+  answeredHostile,
+  answeredLong,
+  answeredThread,
+  changeReads,
+  searchHits,
+} from "../../fixtures/google-read-answered.js";
+import {
+  GoogleReadAnsweredLine,
+  type GoogleReadAnsweredBy,
+} from "../../src/google/GoogleReadAnsweredLine.js";
 import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
 import { containment, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
@@ -24,22 +33,36 @@ const meta = preview.meta({
   args: { entries: [answeredThread], answeredBy: LIVE as GoogleReadAnsweredBy, onEndGrant: fn() },
 });
 
-const summary = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-google-answered-summary]")!;
-const endControl = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-google-read-answered] [data-bk-button]");
+const summary = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>("[data-google-answered-summary]")!;
+const endControl = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>("[data-google-read-answered] [data-bk-button]");
 
 /** One thread read the session grant answered: one line, with the first line of Google's message, and the control that ends the grant. */
 export const SingleAnswered = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
-    await expect(summary(canvasElement).textContent).toBe("Google asked to read a thread: allowed for this session · Read the thread The loom, again · Penelope · 12 Jul");
+    await expect(summary(canvasElement).textContent).toBe(
+      "Google asked to read a thread: allowed for this session · Read the thread The loom, again · Penelope · 12 Jul",
+    );
     // Half a line of slack: two lines measure a hair under twice the line height.
-    await expect(summary(canvasElement).getBoundingClientRect().height, "ANSWERED_LINE_ONE_LINE").toBeLessThan(1.5 * parseFloat(getComputedStyle(summary(canvasElement)).lineHeight));
-    await expect(canvas.getByRole("button", { name: "End this chat's grant for reading threads" })).toBeVisible();
+    await expect(
+      summary(canvasElement).getBoundingClientRect().height,
+      "ANSWERED_LINE_ONE_LINE",
+    ).toBeLessThan(1.5 * parseFloat(getComputedStyle(summary(canvasElement)).lineHeight));
+    await expect(
+      canvas.getByRole("button", { name: "End this chat's grant for reading threads" }),
+    ).toBeVisible();
     const where = containment(canvasElement, ["The loom, again", "Penelope"]);
-    await expect(where.unguarded, "nothing Google wrote sits outside an untrusted field").toEqual([]);
+    await expect(where.unguarded, "nothing Google wrote sits outside an untrusted field").toEqual(
+      [],
+    );
     await expect(where.guarded).toEqual(["The loom, again", "Penelope"]);
-    await expect(canvasElement.textContent, "Google's question stays in the details until opened").not.toContain("Allow Brain to run get_thread?");
+    await expect(
+      canvasElement.textContent,
+      "Google's question stays in the details until opened",
+    ).not.toContain("Allow Brain to run get_thread?");
   },
 });
 export const SingleAnsweredNarrow = SingleAnswered.extend({ ...narrow });
@@ -53,15 +76,23 @@ export const SingleAnsweredOpen = meta.story({
     await userEvent.click(toggle);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const dialog = canvasElement.querySelector<HTMLElement>("[data-google-answered-dialog]")!;
-    await expect(dialog.querySelector("[data-google-message] [data-untrusted-text]")!.textContent).toBe("Read the thread The loom, again · Penelope · 12 Jul");
-    await expect(dialog.querySelector("[data-google-answered-question]")!.textContent).toBe("Allow Brain to run get_thread?");
-    await expect([...dialog.querySelectorAll("[data-google-answered-choices] li")].map((li) => li.textContent)).toEqual([
+    await expect(
+      dialog.querySelector("[data-google-message] [data-untrusted-text]")!.textContent,
+    ).toBe("Read the thread The loom, again · Penelope · 12 Jul");
+    await expect(dialog.querySelector("[data-google-answered-question]")!.textContent).toBe(
+      "Allow Brain to run get_thread?",
+    );
+    await expect(
+      [...dialog.querySelectorAll("[data-google-answered-choices] li")].map((li) => li.textContent),
+    ).toEqual([
       "ALLOW_ONCE · Allow · sent",
       "ALLOW_RESOURCE_ALWAYS · Always allow this thread",
       "ALLOW_TOOL_ALWAYS · Always allow",
       "DENY_ONCE · Don't allow",
     ]);
-    await expect(dialog.querySelector("[data-google-answered-sent]")!.textContent).toBe("Allow once");
+    await expect(dialog.querySelector("[data-google-answered-sent]")!.textContent).toBe(
+      "Allow once",
+    );
     await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe(
       "Brain answered Allow once for you: this chat holds a session grant for reading threads.",
     );
@@ -76,18 +107,37 @@ export const SearchGrouped = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(summary(canvasElement).textContent).toBe("Google asked to read 3 threads: allowed with the search");
-    await expect(endControl(canvasElement), "SEARCH_NO_END_CONTROL: a search's reads have no grant to end").toBeNull();
-    await expect(canvasElement.querySelectorAll("[data-google-read-answered]"), "one line for the run").toHaveLength(1);
+    await expect(summary(canvasElement).textContent).toBe(
+      "Google asked to read 3 threads: allowed with the search",
+    );
+    await expect(
+      endControl(canvasElement),
+      "SEARCH_NO_END_CONTROL: a search's reads have no grant to end",
+    ).toBeNull();
+    await expect(
+      canvasElement.querySelectorAll("[data-google-read-answered]"),
+      "one line for the run",
+    ).toHaveLength(1);
     await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read 3 threads/ }));
-    const entries = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]")];
-    await expect(entries.map((li) => li.dataset.googleAnsweredEntry), "GROUP_ONE_ENTRY_EACH").toEqual(["answered-hit-1", "answered-hit-2", "answered-hit-3"]);
-    await expect(entries.map((li) => li.querySelector("[data-google-message] [data-untrusted-text]")!.textContent)).toEqual([
+    const entries = [
+      ...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]"),
+    ];
+    await expect(
+      entries.map((li) => li.dataset.googleAnsweredEntry),
+      "GROUP_ONE_ENTRY_EACH",
+    ).toEqual(["answered-hit-1", "answered-hit-2", "answered-hit-3"]);
+    await expect(
+      entries.map(
+        (li) => li.querySelector("[data-google-message] [data-untrusted-text]")!.textContent,
+      ),
+    ).toEqual([
       "Read the thread The loom, again · Penelope · 12 Jul",
       "Read the thread Wool for the shroud · Eurycleia · 11 Jul",
       "Read the thread Suitors at supper, a count · Penelope · 9 Jul",
     ]);
-    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe("Brain answered Allow once for you: these reads belong to a search you allowed.");
+    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe(
+      "Brain answered Allow once for you: these reads belong to a search you allowed.",
+    );
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
   },
 });
@@ -99,12 +149,24 @@ export const ChangeReads = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(summary(canvasElement).textContent).toBe("Google asked to read 2 emails: allowed with the change");
-    await expect(endControl(canvasElement), "WRITE_NO_END_CONTROL: a change's reads have no grant to end").toBeNull();
+    await expect(summary(canvasElement).textContent).toBe(
+      "Google asked to read 2 emails: allowed with the change",
+    );
+    await expect(
+      endControl(canvasElement),
+      "WRITE_NO_END_CONTROL: a change's reads have no grant to end",
+    ).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read 2 emails/ }));
-    const entries = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]")];
-    await expect(entries.map((li) => li.dataset.googleAnsweredEntry), "WRITE_ONE_ENTRY_EACH").toEqual(["answered-change-1", "answered-change-2"]);
-    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe("Brain answered Allow once for you: these reads belong to a change you allowed.");
+    const entries = [
+      ...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]"),
+    ];
+    await expect(
+      entries.map((li) => li.dataset.googleAnsweredEntry),
+      "WRITE_ONE_ENTRY_EACH",
+    ).toEqual(["answered-change-1", "answered-change-2"]);
+    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe(
+      "Brain answered Allow once for you: these reads belong to a change you allowed.",
+    );
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
   },
 });
@@ -116,13 +178,19 @@ export const LongDialog = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read a thread/ }));
-    const body = canvasElement.querySelector<HTMLElement>("[data-google-message] [data-untrusted-text]")!;
+    const body = canvasElement.querySelector<HTMLElement>(
+      "[data-google-message] [data-untrusted-text]",
+    )!;
     const lineHeight = parseFloat(getComputedStyle(body).lineHeight);
     await waitFor(() => expect(canvas.getByRole("button", { name: "Show all" })).toBeVisible());
-    await expect(body.getBoundingClientRect().height, "three lines show").toBeLessThanOrEqual(3 * lineHeight + 1);
+    await expect(body.getBoundingClientRect().height, "three lines show").toBeLessThanOrEqual(
+      3 * lineHeight + 1,
+    );
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 3 });
     await userEvent.click(canvas.getByRole("button", { name: "Show all" }));
-    await expect(body.getBoundingClientRect().height, "all five lines show").toBeGreaterThan(4 * lineHeight);
+    await expect(body.getBoundingClientRect().height, "all five lines show").toBeGreaterThan(
+      4 * lineHeight,
+    );
   },
 });
 export const LongDialogNarrow = LongDialog.extend({ ...narrow });
@@ -134,7 +202,9 @@ export const EndedGrant = meta.story({
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
     await expect(endControl(canvasElement), "an ended grant has nothing to end").toBeNull();
-    await expect(canvasElement.querySelector("[data-google-grant-ended]")!.textContent).toBe("Grant ended");
+    await expect(canvasElement.querySelector("[data-google-grant-ended]")!.textContent).toBe(
+      "Grant ended",
+    );
   },
 });
 export const EndedGrantNarrow = EndedGrant.extend({ ...narrow });
@@ -143,7 +213,9 @@ export const EndedGrantNarrow = EndedGrant.extend({ ...narrow });
 export const EndGrantOnce = meta.story({
   ...desktop,
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "End this chat's grant for reading threads" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "End this chat's grant for reading threads" }),
+    );
     await expect(args.onEndGrant, "LINE_END_ONCE").toHaveBeenCalledTimes(1);
   },
 });
@@ -152,7 +224,9 @@ export const Ending = meta.story({
   args: { answeredBy: { kind: "grant", grant: "ending" } },
   ...desktop,
   play: async ({ args, canvas, canvasElement, parameters }) => {
-    const control = canvas.getByRole("button", { name: "End this chat's grant for reading threads" });
+    const control = canvas.getByRole("button", {
+      name: "End this chat's grant for reading threads",
+    });
     await expect(control).toHaveAttribute("aria-disabled", "true");
     control.click();
     await expect(args.onEndGrant, "an end on its way is not sent again").not.toHaveBeenCalled();
@@ -168,21 +242,46 @@ export const HostileDialog = meta.story({
     const line = summary(canvasElement);
     await expect(line.querySelectorAll("a, img").length, "the line's summary is text").toBe(0);
     // Each chip's name, which says nothing about what the chip draws.
-    await expect([...line.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "HOSTILE_LINE_MARKED").toEqual(["‹U+202E›", "‹U+200F›"]);
+    await expect(
+      [...line.querySelectorAll("[data-hidden-char]")].map((el) =>
+        el.getAttribute("data-hidden-char"),
+      ),
+      "HOSTILE_LINE_MARKED",
+    ).toEqual(["‹U+202E›", "‹U+200F›"]);
     // What a sighted reader sees: Google's first line, without its bold marks, each marker drawn where its character was.
-    await expect(drawnText(line.querySelector("[data-untrusted-field]")!), "HOSTILE_LINE_DRAWN: Google's words as drawn")
-      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
+    await expect(
+      drawnText(line.querySelector("[data-untrusted-field]")!),
+      "HOSTILE_LINE_DRAWN: Google's words as drawn",
+    ).toBe(
+      'Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">',
+    );
     await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read a thread/ }));
-    const message = canvasElement.querySelector<HTMLElement>("[data-google-answered-dialog] [data-google-message]")!;
-    await expect(message.querySelectorAll("a, img, button[data-link], [role='link']").length, "HOSTILE_NO_LINK_OR_IMAGE").toBe(0);
-    await expect(message.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
+    const message = canvasElement.querySelector<HTMLElement>(
+      "[data-google-answered-dialog] [data-google-message]",
+    )!;
+    await expect(
+      message.querySelectorAll("a, img, button[data-link], [role='link']").length,
+      "HOSTILE_NO_LINK_OR_IMAGE",
+    ).toBe(0);
+    await expect(message.textContent).toContain(
+      "[the ledger](https://ithaca-steward.example/ledger)",
+    );
     await expect(message.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
     await expect(message.textContent).toContain("<img src=");
     // Each chip's name, which says nothing about what the chip draws.
-    await expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "HOSTILE_BIDI_VISIBLE").toEqual(["‹U+202E›", "‹U+200F›"]);
+    await expect(
+      [...message.querySelectorAll("[data-hidden-char]")].map((el) =>
+        el.getAttribute("data-hidden-char"),
+      ),
+      "HOSTILE_BIDI_VISIBLE",
+    ).toEqual(["‹U+202E›", "‹U+200F›"]);
     // What a sighted reader sees: the message with each marker drawn where its character was, in the bold part and outside it.
-    await expect(drawnText(message.querySelector("[data-untrusted-text]")!), "HOSTILE_BIDI_DRAWN: the message as drawn")
-      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
+    await expect(
+      drawnText(message.querySelector("[data-untrusted-text]")!),
+      "HOSTILE_BIDI_DRAWN: the message as drawn",
+    ).toBe(
+      'Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">',
+    );
     await expect(canvasElement.textContent).not.toContain("\u202E");
     await expect(canvasElement.textContent).not.toContain("\u200F");
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });

@@ -13,10 +13,20 @@ import * as stories from "../../stories/google/GoogleJournalCalls.stories.js";
 interface Runnable {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
-const STORIES = (Object.entries(stories) as [string, unknown][]).filter((entry): entry is [string, Runnable] => typeof (entry[1] as unknown as Runnable).run === "function");
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
+const STORIES = (Object.entries(stories) as [string, unknown][]).filter(
+  (entry): entry is [string, Runnable] =>
+    typeof (entry[1] as unknown as Runnable).run === "function",
+);
 
-async function runAt(story: Runnable, width: number, theme: "dark" | "light", body: (frame: HTMLElement) => Promise<void>) {
+async function runAt(
+  story: Runnable,
+  width: number,
+  theme: "dark" | "light",
+  body: (frame: HTMLElement) => Promise<void>,
+) {
   const before = { width: window.innerWidth, height: window.innerHeight };
   const outer = await commands.formViewport(width === 320 ? 320 : 760, 1000);
   try {
@@ -43,7 +53,10 @@ describe("baselines", () => {
     for (const [story, name] of BASELINES) {
       test(`${name}${theme === "light" ? ", on paper" : ""}`, async () => {
         await runAt(story as unknown as Runnable, 320, theme, async (frame) => {
-          await expect(frame).toMatchScreenshot(`${name}${theme === "light" ? "-light" : ""}`, TOLERANCE);
+          await expect(frame).toMatchScreenshot(
+            `${name}${theme === "light" ? "-light" : ""}`,
+            TOLERANCE,
+          );
         });
       });
     }
@@ -53,8 +66,20 @@ describe("baselines", () => {
 describe("review captures", () => {
   test("all seven scenarios have both widths", () => {
     expect(STORIES.map(([name]) => name).sort()).toEqual([
-      "Empty", "EmptyNarrow", "EveryDecision", "EveryDecisionNarrow", "LongTarget", "LongTargetNarrow", "Mixed", "MixedNarrow",
-      "TaintedDeclined", "TaintedDeclinedNarrow", "Truncated", "TruncatedNarrow", "UnknownOperation", "UnknownOperationNarrow",
+      "Empty",
+      "EmptyNarrow",
+      "EveryDecision",
+      "EveryDecisionNarrow",
+      "LongTarget",
+      "LongTargetNarrow",
+      "Mixed",
+      "MixedNarrow",
+      "TaintedDeclined",
+      "TaintedDeclinedNarrow",
+      "Truncated",
+      "TruncatedNarrow",
+      "UnknownOperation",
+      "UnknownOperationNarrow",
     ]);
   });
   for (const theme of ["dark", "light"] as const) {
@@ -64,7 +89,10 @@ describe("review captures", () => {
       const width = narrow ? 320 : 680;
       test(`${base} at ${width}, ${theme === "light" ? "paper" : "dark"}`, async () => {
         await runAt(story, width, theme, async (frame) => {
-          await page.screenshot({ element: frame, path: `../../.vitest-attachments/google-journal-calls/${base}-${theme === "light" ? "paper" : "dark"}-${width}.png` });
+          await page.screenshot({
+            element: frame,
+            path: `../../.vitest-attachments/google-journal-calls/${base}-${theme === "light" ? "paper" : "dark"}-${width}.png`,
+          });
         });
       });
     }

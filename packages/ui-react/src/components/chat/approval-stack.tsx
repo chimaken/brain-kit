@@ -238,7 +238,11 @@ export function ChatApprovalStack({
       // Keyboard shortcut `a` picks the narrowest choice the card draws: once < origin < session (#3595),
       // or legacy unscoped allow when the host did not advertise explicit scopes. The card prints `a` on
       // that same choice (`networkAllowKeyChoice`), so with none drawn `a` makes none (#5579).
-      const choice = networkAllowKeyChoice({ scopes: group.scopes, managedReference: group.managedReference, hideSessionButton: showAllowAll });
+      const choice = networkAllowKeyChoice({
+        scopes: group.scopes,
+        managedReference: group.managedReference,
+        hideSessionButton: showAllowAll,
+      });
       if (choice === "legacy") decideGroup(group, { approved: true });
       else if (choice) decideGroup(group, { approved: true, scope: choice });
     } else {

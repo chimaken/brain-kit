@@ -1,7 +1,10 @@
 import preview from "#.storybook/preview";
 import { expect, fn, within } from "storybook/test";
 
-import { GoogleUnreadableApprovalCard, type GoogleUnreadableApprovalCardProps } from "../../src/index.js";
+import {
+  GoogleUnreadableApprovalCard,
+  type GoogleUnreadableApprovalCardProps,
+} from "../../src/index.js";
 import { color, font } from "../../src/tokens.js";
 import { stage } from "../_stage.js";
 import { cards, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
@@ -14,12 +17,24 @@ import { cards, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
  */
 
 /** A request the app reads as neither a mail read nor a mail write: invented for the story, in the Odysseus world. */
-const RAW_INPUT = { operation: "gmail.modify", payload: { message_ids: ["ithaca-suitors-ledger"], label: "Suitors/Unanswered" } };
+const RAW_INPUT = {
+  operation: "gmail.modify",
+  payload: { message_ids: ["ithaca-suitors-ledger"], label: "Suitors/Unanswered" },
+};
 
 /** Stands in for the caller's raw input view: the input as JSON, wrapped. */
 function RawInput() {
   return (
-    <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+    <pre
+      data-story-raw-input=""
+      style={{
+        margin: 0,
+        font: `400 11.5px/1.5 ${font.mono}`,
+        color: color.inkDim,
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+      }}
+    >
       {JSON.stringify(RAW_INPUT, null, 2)}
     </pre>
   );
@@ -37,7 +52,8 @@ const meta = preview.meta({
   ),
 });
 
-const MESSAGE = "Approval needed. This app cannot read what this Google tool would do, so you can only refuse it.";
+const MESSAGE =
+  "Approval needed. This app cannot read what this Google tool would do, so you can only refuse it.";
 
 /** Every text node under `root`, one by one, so words in neighbouring elements never run together. */
 function texts(root: HTMLElement): string[] {
@@ -48,18 +64,38 @@ function texts(root: HTMLElement): string[] {
 }
 
 /** Every control on the card the story drew: buttons, links and form fields, named or not. */
-const controls = (card: HTMLElement) =>
-  [...card.querySelectorAll<HTMLElement>("button, [role='button'], a[href], input, select, textarea")];
+const controls = (card: HTMLElement) => [
+  ...card.querySelectorAll<HTMLElement>(
+    "button, [role='button'], a[href], input, select, textarea",
+  ),
+];
 
 /** What every state shows: the words, the raw input, one Don't allow that refuses once, and nothing that allows. */
-async function refusesOnly(canvasElement: HTMLElement, onDeny: unknown, userEvent: { click: (element: Element) => Promise<void> }, needle = "ithaca-suitors-ledger") {
+async function refusesOnly(
+  canvasElement: HTMLElement,
+  onDeny: unknown,
+  userEvent: { click: (element: Element) => Promise<void> },
+  needle = "ithaca-suitors-ledger",
+) {
   const card = cards(canvasElement)[0]!;
   await expect(within(card).getByText(MESSAGE)).toBeVisible();
-  await expect(card.querySelector("[data-google-unreadable-input] [data-story-raw-input]")?.textContent ?? "", "the raw input sits in the card").toContain(needle);
-  await expect(controls(card).map((c) => c.getAttribute("aria-label") ?? c.textContent), "one control, and it refuses").toEqual(["Don't allow"]);
-  await expect(texts(card).filter((text) => /\bAllow\b|Always|for this chat/.test(text)), "no word on the card allows").toEqual([]);
+  await expect(
+    card.querySelector("[data-google-unreadable-input] [data-story-raw-input]")?.textContent ?? "",
+    "the raw input sits in the card",
+  ).toContain(needle);
+  await expect(
+    controls(card).map((c) => c.getAttribute("aria-label") ?? c.textContent),
+    "one control, and it refuses",
+  ).toEqual(["Don't allow"]);
+  await expect(
+    texts(card).filter((text) => /\bAllow\b|Always|for this chat/.test(text)),
+    "no word on the card allows",
+  ).toEqual([]);
   const deny = within(card).getByRole("button", { name: "Don't allow" });
-  await expect(deny.getBoundingClientRect().height, "Don't allow is at least 44px tall").toBeGreaterThanOrEqual(44);
+  await expect(
+    deny.getBoundingClientRect().height,
+    "Don't allow is at least 44px tall",
+  ).toBeGreaterThanOrEqual(44);
   await userEvent.click(deny);
   await expect(onDeny, "Don't allow refuses once").toHaveBeenCalledTimes(1);
 }
@@ -70,7 +106,10 @@ export const Pending = meta.story({
   play: async ({ canvasElement, args, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
     await refusesOnly(canvasElement, args.onDeny, userEvent);
-    await expect(cards(canvasElement)[0]!.querySelector("[data-bk-button] span")?.textContent, "no key printed").toBe("Don't allow");
+    await expect(
+      cards(canvasElement)[0]!.querySelector("[data-bk-button] span")?.textContent,
+      "no key printed",
+    ).toBe("Don't allow");
   },
 });
 export const PendingNarrow = Pending.extend({ ...narrow });
@@ -81,7 +120,10 @@ export const DenyKeyPrinted = meta.story({
   ...desktop,
   play: async ({ canvasElement, args, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(cards(canvasElement)[0]!.querySelector("[data-bk-button] span")?.textContent, "the key is printed").toBe("Don't allow d");
+    await expect(
+      cards(canvasElement)[0]!.querySelector("[data-bk-button] span")?.textContent,
+      "the key is printed",
+    ).toBe("Don't allow d");
     await refusesOnly(canvasElement, args.onDeny, userEvent);
   },
 });
@@ -101,7 +143,10 @@ export const RestoredNarrow = Restored.extend({ ...narrow });
 /** A request whose input is one long line, as a caller may draw it unwrapped. */
 const WIDE_INPUT = {
   operation: "gmail.modify",
-  payload: { message_ids: ["ithaca-suitors-ledger"], label: "Suitors/Unanswered/Antinous-Eurymachus-Amphinomus-Ctesippus-Leodes-Agelaus" },
+  payload: {
+    message_ids: ["ithaca-suitors-ledger"],
+    label: "Suitors/Unanswered/Antinous-Eurymachus-Amphinomus-Ctesippus-Leodes-Agelaus",
+  },
 };
 
 /**
@@ -112,16 +157,30 @@ export const WideRawInputNarrow = meta.story({
   ...narrow,
   render: (args) => (
     <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
-      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre" }}>
+      <pre
+        data-story-raw-input=""
+        style={{
+          margin: 0,
+          font: `400 11.5px/1.5 ${font.mono}`,
+          color: color.inkDim,
+          whiteSpace: "pre",
+        }}
+      >
         {JSON.stringify(WIDE_INPUT)}
       </pre>
     </GoogleUnreadableApprovalCard>
   ),
   play: async ({ canvasElement, args, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>("[data-google-unreadable-input]")!;
-    await expect(slot.scrollWidth, "the wide input is wider than the card").toBeGreaterThan(slot.clientWidth);
-    await expect(["auto", "scroll"], "the reader can scroll it sideways").toContain(getComputedStyle(slot).overflowX);
+    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>(
+      "[data-google-unreadable-input]",
+    )!;
+    await expect(slot.scrollWidth, "the wide input is wider than the card").toBeGreaterThan(
+      slot.clientWidth,
+    );
+    await expect(["auto", "scroll"], "the reader can scroll it sideways").toContain(
+      getComputedStyle(slot).overflowX,
+    );
     await expect(slot.tabIndex, "and reach it by keyboard").toBe(0);
     await expect(slot.textContent, "none of the input is cut off").toBe(JSON.stringify(WIDE_INPUT));
     await refusesOnly(canvasElement, args.onDeny, userEvent);
@@ -131,7 +190,10 @@ export const WideRawInputNarrow = meta.story({
 /** A request whose raw input runs long, one message per suitor: invented for the story, in the Odysseus world. */
 const TALL_INPUT = {
   operation: "gmail.modify",
-  payload: { message_ids: Array.from({ length: 40 }, (_, i) => `ithaca-suitor-${i + 1}`), label: "Suitors/Unanswered" },
+  payload: {
+    message_ids: Array.from({ length: 40 }, (_, i) => `ithaca-suitor-${i + 1}`),
+    label: "Suitors/Unanswered",
+  },
 };
 
 /**
@@ -143,19 +205,39 @@ export const TallRawInput = meta.story({
   ...desktop,
   render: (args) => (
     <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
-      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <pre
+        data-story-raw-input=""
+        style={{
+          margin: 0,
+          font: `400 11.5px/1.5 ${font.mono}`,
+          color: color.inkDim,
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+        }}
+      >
         {JSON.stringify(TALL_INPUT, null, 2)}
       </pre>
     </GoogleUnreadableApprovalCard>
   ),
   play: async ({ canvasElement, args, parameters, userEvent }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>("[data-google-unreadable-input]")!;
-    await expect(slot.getBoundingClientRect().height, "the input stops at 256px").toBeLessThanOrEqual(256);
-    await expect(slot.scrollHeight, "the tall input is taller than its region").toBeGreaterThan(slot.clientHeight);
-    await expect(["auto", "scroll"], "the reader can scroll it down").toContain(getComputedStyle(slot).overflowY);
+    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>(
+      "[data-google-unreadable-input]",
+    )!;
+    await expect(
+      slot.getBoundingClientRect().height,
+      "the input stops at 256px",
+    ).toBeLessThanOrEqual(256);
+    await expect(slot.scrollHeight, "the tall input is taller than its region").toBeGreaterThan(
+      slot.clientHeight,
+    );
+    await expect(["auto", "scroll"], "the reader can scroll it down").toContain(
+      getComputedStyle(slot).overflowY,
+    );
     await expect(slot.tabIndex, "and reach it by keyboard").toBe(0);
-    await expect(slot.textContent, "none of the input is cut off").toBe(JSON.stringify(TALL_INPUT, null, 2));
+    await expect(slot.textContent, "none of the input is cut off").toBe(
+      JSON.stringify(TALL_INPUT, null, 2),
+    );
     await refusesOnly(canvasElement, args.onDeny, userEvent, "ithaca-suitor-40");
   },
 });
@@ -167,8 +249,12 @@ export const TallRawInputNarrow = TallRawInput.extend({ ...narrow });
  * Google's list, so the app cannot show the read card.
  */
 const SELF_NAMED_READ = {
-  request: "read", operation: "gmail.thread.get", tool: "get_thread",
-  arguments: { threadId: "ithaca-loom-thread" }, choices: "ALLOW_ONCE", sessionGrant: true,
+  request: "read",
+  operation: "gmail.thread.get",
+  tool: "get_thread",
+  arguments: { threadId: "ithaca-loom-thread" },
+  choices: "ALLOW_ONCE",
+  sessionGrant: true,
 };
 
 /**
@@ -179,7 +265,16 @@ export const SelfNamedRead = meta.story({
   ...desktop,
   render: (args) => (
     <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
-      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <pre
+        data-story-raw-input=""
+        style={{
+          margin: 0,
+          font: `400 11.5px/1.5 ${font.mono}`,
+          color: color.inkDim,
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+        }}
+      >
         {JSON.stringify(SELF_NAMED_READ, null, 2)}
       </pre>
     </GoogleUnreadableApprovalCard>
@@ -188,7 +283,9 @@ export const SelfNamedRead = meta.story({
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
     const words = [...cards(canvasElement)[0]!.querySelectorAll("p")].map((p) => p.textContent);
     await expect(words, "the words are the unreadable card's, and only those").toEqual([MESSAGE]);
-    await expect(words.join(" "), "they name no sender, no read and no cause").not.toMatch(/\basked\b|\bsent\b|\ba read\b|mail|because/i);
+    await expect(words.join(" "), "they name no sender, no read and no cause").not.toMatch(
+      /\basked\b|\bsent\b|\ba read\b|mail|because/i,
+    );
     await refusesOnly(canvasElement, args.onDeny, userEvent, "ithaca-loom-thread");
   },
 });

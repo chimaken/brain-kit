@@ -10,17 +10,26 @@ export interface GoogleTerminal {
   answered(line: string): void;
 }
 // Mail may be quoted in Google's dialog: render controls inert, never terminal escapes.
-export const inert = (value: string) => value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, char => char.split("").map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+export const inert = (value: string) =>
+  value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (char) =>
+    char
+      .split("")
+      .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+      .join(""),
+  );
 /** Preserve message lines, but never let untrusted controls drive the terminal. */
 export function renderGoogleApproval(request: McpApproval): string {
   const message = (request.message ?? request.tool).split("\n").map(inert).join("\n");
-  return `${message}\n${inert(request.question ?? "Google approval")}\n`
-    + request.choices.map((value, i) => `${i + 1}. ${inert(request.labels?.[i] ?? value)}\n`).join("");
+  return (
+    `${message}\n${inert(request.question ?? "Google approval")}\n` +
+    request.choices.map((value, i) => `${i + 1}. ${inert(request.labels?.[i] ?? value)}\n`).join("")
+  );
 }
 function openTerminal() {
   let inputFd: number | undefined, outputFd: number | undefined;
   try {
-    inputFd = openSync("/dev/tty", "r"); outputFd = openSync("/dev/tty", "w");
+    inputFd = openSync("/dev/tty", "r");
+    outputFd = openSync("/dev/tty", "w");
     return { input: new ReadStream(inputFd), output: new WriteStream(outputFd) };
   } catch {
     if (inputFd !== undefined) closeSync(inputFd);
@@ -29,17 +38,23 @@ function openTerminal() {
   }
 }
 /** Test dependencies replace the terminal streams and the five-minute prompt deadline. */
-export function createGoogleTerminal(deps: {
-  open?: () => { input: Readable; output: Writable } | null;
-  timeoutMs?: number;
-  write?: (line: string) => void;
-} = {}): GoogleTerminal {
+export function createGoogleTerminal(
+  deps: {
+    open?: () => { input: Readable; output: Writable } | null;
+    timeoutMs?: number;
+    write?: (line: string) => void;
+  } = {},
+): GoogleTerminal {
   let tail = Promise.resolve();
   async function choose(request: McpApproval, signal: AbortSignal): Promise<string | null> {
     if (signal.aborted) return null;
     let streams: ReturnType<NonNullable<typeof deps.open>>;
     // A terminal that cannot be opened declines, like no terminal at all.
-    try { streams = (deps.open ?? openTerminal)(); } catch { return null; }
+    try {
+      streams = (deps.open ?? openTerminal)();
+    } catch {
+      return null;
+    }
     if (!streams) return null;
     const { input, output } = streams;
     const rl = createInterface({ input, output, terminal: true });
@@ -47,24 +62,43 @@ export function createGoogleTerminal(deps: {
     const timer = setTimeout(() => timeout.abort(), deps.timeoutMs ?? 5 * 60_000);
     try {
       output.write(renderGoogleApproval(request));
-      const answer = await rl.question("Choice (blank declines): ", { signal: AbortSignal.any([signal, timeout.signal]) });
+      const answer = await rl.question("Choice (blank declines): ", {
+        signal: AbortSignal.any([signal, timeout.signal]),
+      });
       if (!/^[1-9]\d*$/.test(answer.trim())) return null;
       return request.choices[Number(answer.trim()) - 1] ?? null;
-    } catch { return null; }
-    finally { clearTimeout(timer); rl.close(); input.destroy(); output.destroy(); }
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      rl.close();
+      input.destroy();
+      output.destroy();
+    }
   }
   return {
     choose(request, signal) {
       const answer = tail.then(() => choose(request, signal));
-      tail = answer.then(() => {}, () => {});
+      tail = answer.then(
+        () => {},
+        () => {},
+      );
       return answer;
     },
     answered(line) {
-      if (deps.write) { deps.write(inert(line)); return; }
+      if (deps.write) {
+        deps.write(inert(line));
+        return;
+      }
       let fd: number | undefined;
-      try { fd = openSync("/dev/tty", "w"); writeSync(fd, `${inert(line)}\n`); }
-      catch { /* No controlling terminal: no disclosure on stdout or stderr. */ }
-      finally { if (fd !== undefined) closeSync(fd); }
+      try {
+        fd = openSync("/dev/tty", "w");
+        writeSync(fd, `${inert(line)}\n`);
+      } catch {
+        /* No controlling terminal: no disclosure on stdout or stderr. */
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
     },
   };
 }
@@ -72,7 +106,11 @@ export const googleTerminal = createGoogleTerminal();
 
 export function googleApproval(terminal: GoogleTerminal | null) {
   return async (request: McpApproval, signal: AbortSignal): Promise<string | null> => {
-    if (request.operation === "gmail.search" && request.tool === "get_thread" && request.choices.includes("ALLOW_ONCE")) {
+    if (
+      request.operation === "gmail.search" &&
+      request.tool === "get_thread" &&
+      request.choices.includes("ALLOW_ONCE")
+    ) {
       terminal?.answered("Google approval: gmail.search get_thread — answered Allow once.");
       return "ALLOW_ONCE";
     }

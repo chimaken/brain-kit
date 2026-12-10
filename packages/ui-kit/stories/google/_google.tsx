@@ -5,7 +5,12 @@
 import type { Decorator } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 
-import type { GoogleAllowanceListProps, GoogleApprovalListProps, GoogleHostTime, GoogleStandingAction } from "../../src/index.js";
+import type {
+  GoogleAllowanceListProps,
+  GoogleApprovalListProps,
+  GoogleHostTime,
+  GoogleStandingAction,
+} from "../../src/index.js";
 import { accent } from "../../src/tokens.js";
 import { hiddenFromScreenReaders } from "../../tests/_status-region.js";
 import { viewportAt } from "../_viewports.js";
@@ -19,7 +24,14 @@ import { viewportAt } from "../_viewports.js";
  * own viewport.
  */
 export const column: Decorator = (Story, context) => (
-  <div data-google-column="" style={{ width: (context.parameters.googleWidth as number | undefined) ?? 680, flex: "none", boxSizing: "border-box" }}>
+  <div
+    data-google-column=""
+    style={{
+      width: (context.parameters.googleWidth as number | undefined) ?? 680,
+      flex: "none",
+      boxSizing: "border-box",
+    }}
+  >
     <Story />
   </div>
 );
@@ -47,9 +59,21 @@ export const ARCHIVE: GoogleStandingAction = { kind: "archive" };
 export const MARK_READ: GoogleStandingAction = { kind: "mark_read" };
 export const STAR: GoogleStandingAction = { kind: "star" };
 export const DRAFTS: GoogleStandingAction = { kind: "drafts" };
-export const VOYAGE: GoogleStandingAction = { kind: "label", labelId: "Label_12", labelName: "Voyage" };
-export const SUITORS: GoogleStandingAction = { kind: "unlabel", labelId: "Label_7", labelName: "Suitors" };
-export const ESTATE: GoogleStandingAction = { kind: "label", labelId: "Label_31", labelName: "Estate · herds and orchards" };
+export const VOYAGE: GoogleStandingAction = {
+  kind: "label",
+  labelId: "Label_12",
+  labelName: "Voyage",
+};
+export const SUITORS: GoogleStandingAction = {
+  kind: "unlabel",
+  labelId: "Label_7",
+  labelName: "Suitors",
+};
+export const ESTATE: GoogleStandingAction = {
+  kind: "label",
+  labelId: "Label_31",
+  labelName: "Estate · herds and orchards",
+};
 
 /**
  * The longest name the host can hand over: Gmail's 225 code points, escaped
@@ -92,8 +116,22 @@ export const twoAccounts = (): Approvals => [
 
 /** The mock: a two-action card with most of its budget left, and one nearly used. */
 export const nearlyUsed = (): Grants => [
-  { id: "card-ithaca", address: ODYSSEUS, actions: [ARCHIVE, MARK_READ], remaining: 84, limit: 100, until: UNTIL_1802 },
-  { id: "card-drafts", address: ODYSSEUS, actions: [DRAFTS], remaining: 3, limit: 100, until: UNTIL_2140 },
+  {
+    id: "card-ithaca",
+    address: ODYSSEUS,
+    actions: [ARCHIVE, MARK_READ],
+    remaining: 84,
+    limit: 100,
+    until: UNTIL_1802,
+  },
+  {
+    id: "card-drafts",
+    address: ODYSSEUS,
+    actions: [DRAFTS],
+    remaining: 3,
+    limit: 100,
+    until: UNTIL_2140,
+  },
 ];
 
 /* ── Checks ───────────────────────────────────────────────────────────── */
@@ -102,7 +140,9 @@ type List = HTMLElement;
 
 /** The list the story rendered. */
 export function listIn(canvasElement: HTMLElement): List {
-  const list = canvasElement.querySelector<HTMLElement>("[data-google-approvals], [data-google-allowances]");
+  const list = canvasElement.querySelector<HTMLElement>(
+    "[data-google-approvals], [data-google-allowances]",
+  );
   if (!list) throw new Error("the story rendered no Google list");
   return list;
 }
@@ -126,15 +166,26 @@ export function listIn(canvasElement: HTMLElement): List {
 function paintsNothing(el: HTMLElement): boolean {
   if (/^(svg|img|canvas|video)$/i.test(el.tagName)) return false;
   const style = getComputedStyle(el);
-  const borders = ["top", "right", "bottom", "left"].some((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0);
-  const text = [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
-  return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.boxShadow === "none" && !borders && !text;
+  const borders = ["top", "right", "bottom", "left"].some(
+    (side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0,
+  );
+  const text = [...el.childNodes].some(
+    (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+  );
+  return (
+    style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+    style.backgroundImage === "none" &&
+    style.boxShadow === "none" &&
+    !borders &&
+    !text
+  );
 }
 
 function boxEscapes(list: List): string[] {
   const box = list.getBoundingClientRect();
   const out: string[] = [];
-  if (list.scrollWidth > list.clientWidth + 1) out.push(`content is ${list.scrollWidth}px wide inside a ${list.clientWidth}px list`);
+  if (list.scrollWidth > list.clientWidth + 1)
+    out.push(`content is ${list.scrollWidth}px wide inside a ${list.clientWidth}px list`);
   for (const el of list.querySelectorAll<HTMLElement>("*")) {
     if ((el as unknown as { ownerSVGElement?: unknown }).ownerSVGElement) continue;
     if (paintsNothing(el)) continue;
@@ -145,15 +196,21 @@ function boxEscapes(list: List): string[] {
       const style = getComputedStyle(up);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const clip = up.getBoundingClientRect();
-      if (style.overflowX !== "visible") [left, right] = [Math.max(left, clip.left), Math.min(right, clip.right)];
-      if (style.overflowY !== "visible") [top, bottom] = [Math.max(top, clip.top), Math.min(bottom, clip.bottom)];
+      if (style.overflowX !== "visible")
+        [left, right] = [Math.max(left, clip.left), Math.min(right, clip.right)];
+      if (style.overflowY !== "visible")
+        [top, bottom] = [Math.max(top, clip.top), Math.min(bottom, clip.bottom)];
     }
     if (right <= left || bottom <= top) continue;
     const name = `<${el.tagName.toLowerCase()}>${(el.textContent ?? "").trim().slice(0, 24)}`;
-    if (right > box.right + 1) out.push(`${name} shows ${Math.round(right - box.right)}px past the right edge`);
-    if (left < box.left - 1) out.push(`${name} shows ${Math.round(box.left - left)}px past the left edge`);
-    if (bottom > box.bottom + 1) out.push(`${name} shows ${Math.round(bottom - box.bottom)}px past the bottom edge`);
-    if (top < box.top - 1) out.push(`${name} shows ${Math.round(box.top - top)}px past the top edge`);
+    if (right > box.right + 1)
+      out.push(`${name} shows ${Math.round(right - box.right)}px past the right edge`);
+    if (left < box.left - 1)
+      out.push(`${name} shows ${Math.round(box.left - left)}px past the left edge`);
+    if (bottom > box.bottom + 1)
+      out.push(`${name} shows ${Math.round(bottom - box.bottom)}px past the bottom edge`);
+    if (top < box.top - 1)
+      out.push(`${name} shows ${Math.round(box.top - top)}px past the top edge`);
   }
   return out;
 }
@@ -167,12 +224,17 @@ function boxEscapes(list: List): string[] {
  */
 function clippedText(list: List): string[] {
   const out: string[] = [];
-  for (const box of list.querySelectorAll<HTMLElement>("[data-google-title], [data-google-address], [data-google-meta]")) {
+  for (const box of list.querySelectorAll<HTMLElement>(
+    "[data-google-title], [data-google-address], [data-google-meta]",
+  )) {
     const name = `"${(box.textContent ?? "").trim().slice(0, 32)}"`;
     if (box.clientWidth === 0) out.push(`${name} has no box to hold its text`);
-    if (box.scrollWidth > box.clientWidth) out.push(`${name} holds ${box.scrollWidth}px of text in ${box.clientWidth}px`);
-    if (box.scrollHeight > box.clientHeight) out.push(`${name} holds ${box.scrollHeight}px of text in ${box.clientHeight}px of height`);
-    if (getComputedStyle(box).textOverflow === "ellipsis") out.push(`${name} can end in an ellipsis`);
+    if (box.scrollWidth > box.clientWidth)
+      out.push(`${name} holds ${box.scrollWidth}px of text in ${box.clientWidth}px`);
+    if (box.scrollHeight > box.clientHeight)
+      out.push(`${name} holds ${box.scrollHeight}px of text in ${box.clientHeight}px of height`);
+    if (getComputedStyle(box).textOverflow === "ellipsis")
+      out.push(`${name} can end in an ellipsis`);
     // An enclosing box that clips can hide a fully sized text box (#4212 re-review R2):
     // the text must lie inside every clipping ancestor's client box, up to the list root.
     const own = box.getBoundingClientRect();
@@ -180,8 +242,14 @@ function clippedText(list: List): string[] {
       const style = getComputedStyle(el);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const r = el.getBoundingClientRect();
-      const left = r.left + el.clientLeft, top = r.top + el.clientTop;
-      if (own.left < left - 0.5 || own.top < top - 0.5 || own.right > left + el.clientWidth + 0.5 || own.bottom > top + el.clientHeight + 0.5) {
+      const left = r.left + el.clientLeft,
+        top = r.top + el.clientTop;
+      if (
+        own.left < left - 0.5 ||
+        own.top < top - 0.5 ||
+        own.right > left + el.clientWidth + 0.5 ||
+        own.bottom > top + el.clientHeight + 0.5
+      ) {
         out.push(`${name} is cut off by an enclosing box that clips`);
         break;
       }
@@ -196,17 +264,30 @@ function clippedText(list: List): string[] {
  */
 export function ghostLines(list: List): HTMLElement[] {
   const busy = list.querySelector<HTMLElement>("[aria-busy='true']");
-  return busy ? [...busy.querySelectorAll<HTMLElement>(".bk-ghost")].filter((ghost) => !ghost.closest(".bk-ghost-viewport")) : [];
+  return busy
+    ? [...busy.querySelectorAll<HTMLElement>(".bk-ghost")].filter(
+        (ghost) => !ghost.closest(".bk-ghost-viewport"),
+      )
+    : [];
 }
 
 /** Loading draws the busy placeholder: exactly two ghost lines, each painted with real height. */
 export async function loadingRows(list: List) {
-  await expect(list.querySelector("[aria-busy='true']"), "the placeholder says it is loading").not.toBeNull();
+  await expect(
+    list.querySelector("[aria-busy='true']"),
+    "the placeholder says it is loading",
+  ).not.toBeNull();
   const lines = ghostLines(list);
   await expect(lines, "exactly two ghost lines").toHaveLength(2);
   for (const [i, line] of lines.entries()) {
-    await expect(line.getBoundingClientRect().height, `ghost line ${i + 1} has height`).toBeGreaterThan(0);
-    await expect(line.checkVisibility({ visibilityProperty: true, opacityProperty: true }), `ghost line ${i + 1} is visible`).toBe(true);
+    await expect(
+      line.getBoundingClientRect().height,
+      `ghost line ${i + 1} has height`,
+    ).toBeGreaterThan(0);
+    await expect(
+      line.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+      `ghost line ${i + 1} is visible`,
+    ).toBe(true);
   }
 }
 
@@ -214,10 +295,15 @@ export async function loadingRows(list: List) {
  * A finished read that failed: the kit's error state, and nothing that says
  * a read is running (no `aria-busy`, no ghost) or that the list is empty.
  */
-export async function failedRead(list: List, claims: { failed: string; detail: string; empty: string; unavailable: string }) {
+export async function failedRead(
+  list: List,
+  claims: { failed: string; detail: string; empty: string; unavailable: string },
+) {
   const box = list.querySelector<HTMLElement>("[data-google-failed]");
   await expect(box, "the failed state is drawn").not.toBeNull();
-  await expect(box!.textContent, "the failure, then what it means").toContain(`${claims.failed}${claims.detail}`);
+  await expect(box!.textContent, "the failure, then what it means").toContain(
+    `${claims.failed}${claims.detail}`,
+  );
   await expect(list.querySelector("[aria-busy]"), "nothing claims to be loading").toBeNull();
   await expect(list.querySelectorAll(".bk-ghost"), "no loading ghost").toHaveLength(0);
   await expect(list.textContent, "no empty claim").not.toContain(claims.empty);
@@ -226,9 +312,17 @@ export async function failedRead(list: List, claims: { failed: string; detail: s
   // The failure is what the list's one status region holds: the drawn words, once.
   const region = await statusRegion(list);
   await expect(box!.contains(region), "the region is the failed box's").toBe(true);
-  await expect(spokenText(region), "the region holds the drawn failure").toBe(`${claims.failed}${claims.detail}`);
-  await expect(region.querySelector("[role='button']"), "Try again sits outside the region").toBeNull();
-  await expect(spokenText(list).split(`${claims.failed}${claims.detail}`).length - 1, "the failure is drawn once, never copied for the region").toBe(1);
+  await expect(spokenText(region), "the region holds the drawn failure").toBe(
+    `${claims.failed}${claims.detail}`,
+  );
+  await expect(
+    region.querySelector("[role='button']"),
+    "Try again sits outside the region",
+  ).toBeNull();
+  await expect(
+    spokenText(list).split(`${claims.failed}${claims.detail}`).length - 1,
+    "the failure is drawn once, never copied for the region",
+  ).toBe(1);
 }
 
 /**
@@ -245,7 +339,10 @@ export async function statusRegion(list: List): Promise<HTMLElement> {
   const regions = [...list.querySelectorAll<HTMLElement>("[role='status']")];
   await expect(regions, "one status region").toHaveLength(1);
   const region = regions[0]!;
-  await expect(hiddenFromScreenReaders(region), "a screen reader meets the region: not hidden, aria-hidden or removed by its style").toBeNull();
+  await expect(
+    hiddenFromScreenReaders(region),
+    "a screen reader meets the region: not hidden, aria-hidden or removed by its style",
+  ).toBeNull();
   await expect(region.getAttribute("aria-live"), "polite by its role, never assertive").toBeNull();
   await expect(region.closest("[role='alert']"), "never inside an alert").toBeNull();
   return region;
@@ -260,30 +357,56 @@ export async function statusRegion(list: List): Promise<HTMLElement> {
  */
 export async function announcesRequest(list: HTMLElement, words: string | null) {
   const region = await statusRegion(list);
-  await expect(region.closest("[aria-busy='true']"), "never inside a busy subtree, where it could be held back").toBeNull();
+  await expect(
+    region.closest("[aria-busy='true']"),
+    "never inside a busy subtree, where it could be held back",
+  ).toBeNull();
   const running = region.querySelector<HTMLElement>("[data-google-running]");
-  await expect(running?.textContent ?? null, words === null ? "nothing runs, so it says no running words" : "the running words, in the region").toBe(words);
+  await expect(
+    running?.textContent ?? null,
+    words === null
+      ? "nothing runs, so it says no running words"
+      : "the running words, in the region",
+  ).toBe(words);
   if (running) await expect(region.firstElementChild, "the running words come first").toBe(running);
-  const rows = [...list.querySelectorAll<HTMLElement>("[data-google-target], [data-google-read-grant]")];
+  const rows = [
+    ...list.querySelectorAll<HTMLElement>("[data-google-target], [data-google-read-grant]"),
+  ];
   await expect(rows.length, "rows to hold").toBeGreaterThan(0);
   const busy = rows.map((row) => row.closest("[aria-busy='true']") !== null);
-  await expect(busy, words === null ? "no row is busy" : "every row is inside the busy subtree").toEqual(rows.map(() => words !== null));
+  await expect(
+    busy,
+    words === null ? "no row is busy" : "every row is inside the busy subtree",
+  ).toEqual(rows.map(() => words !== null));
 }
 
 /**
  * Rows the host holds but cannot show: the count notice, after any rows and
  * before any revoke-error banner, and never the empty line.
  */
-export async function unshownNotice(list: List, expected: { count: number; text: string; empty: string }) {
+export async function unshownNotice(
+  list: List,
+  expected: { count: number; text: string; empty: string },
+) {
   const notice = list.querySelector<HTMLElement>("[data-google-unshown]");
   await expect(notice, "the count notice is drawn").not.toBeNull();
   await expect(notice!.getAttribute("data-google-unshown")).toBe(String(expected.count));
   await expect(notice!.textContent, "the count notice's copy").toBe(expected.text);
-  await expect(list.textContent, "rows that exist are never called none").not.toContain(expected.empty);
+  await expect(list.textContent, "rows that exist are never called none").not.toContain(
+    expected.empty,
+  );
   const rows = [...list.querySelectorAll<HTMLElement>("[data-google-target]")];
-  if (rows.length) await expect(notice!.getBoundingClientRect().top, "the notice is under the rows").toBeGreaterThanOrEqual(rows.at(-1)!.getBoundingClientRect().bottom);
+  if (rows.length)
+    await expect(
+      notice!.getBoundingClientRect().top,
+      "the notice is under the rows",
+    ).toBeGreaterThanOrEqual(rows.at(-1)!.getBoundingClientRect().bottom);
   const alert = list.querySelector<HTMLElement>("[role='alert']");
-  if (alert) await expect(alert.getBoundingClientRect().top, "a revoke error sits under the notice").toBeGreaterThanOrEqual(notice!.getBoundingClientRect().bottom);
+  if (alert)
+    await expect(
+      alert.getBoundingClientRect().top,
+      "a revoke error sits under the notice",
+    ).toBeGreaterThanOrEqual(notice!.getBoundingClientRect().bottom);
 }
 
 /** The document point (x, y) brought on screen, and what is hit there. */
@@ -319,7 +442,16 @@ function geometry(control: HTMLElement) {
     right = Math.max(right, inner.right - parseFloat(style.right));
     bottom = Math.max(bottom, inner.bottom - parseFloat(style.bottom));
   }
-  return { paint, pseudo, reach: { left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY } };
+  return {
+    paint,
+    pseudo,
+    reach: {
+      left: left + scrollX,
+      top: top + scrollY,
+      right: right + scrollX,
+      bottom: bottom + scrollY,
+    },
+  };
 }
 
 /**
@@ -346,8 +478,14 @@ async function targets(list: List) {
     const width = reach.right - reach.left;
     const height = reach.bottom - reach.top;
     if (coarse || !control.classList.contains("bk-hit")) {
-      await expect(width, `${label}: touch target width (${width.toFixed(2)}px)`).toBeGreaterThanOrEqual(44 - FLOAT_SLACK);
-      await expect(height, `${label}: touch target height (${height.toFixed(2)}px)`).toBeGreaterThanOrEqual(44 - FLOAT_SLACK);
+      await expect(
+        width,
+        `${label}: touch target width (${width.toFixed(2)}px)`,
+      ).toBeGreaterThanOrEqual(44 - FLOAT_SLACK);
+      await expect(
+        height,
+        `${label}: touch target height (${height.toFixed(2)}px)`,
+      ).toBeGreaterThanOrEqual(44 - FLOAT_SLACK);
     } else {
       await expect(pseudo, `${label}: a fine pointer gains no reach`).toBe(false);
     }
@@ -359,7 +497,8 @@ async function targets(list: List) {
       ["left", reach.left + 1, midY],
       ["right", reach.right - 1, midY],
     ];
-    for (const [edge, x, y] of probes) await expect(ownerAt(x, y), `${label}: its own ${edge} edge`).toBe(control);
+    for (const [edge, x, y] of probes)
+      await expect(ownerAt(x, y), `${label}: its own ${edge} edge`).toBe(control);
   }
   window.scrollTo({ ...scroll, behavior: "instant" });
 }
@@ -381,13 +520,26 @@ export interface Expected {
 }
 
 /** What every story's play asserts about the rendered list. */
-export async function looksRight(context: { canvasElement: HTMLElement; parameters: Record<string, unknown> }, expected: Expected) {
+export async function looksRight(
+  context: { canvasElement: HTMLElement; parameters: Record<string, unknown> },
+  expected: Expected,
+) {
   const { canvasElement, parameters } = context;
   const list = listIn(canvasElement);
-  await expect((parameters.a11y as { test?: string } | undefined)?.test, "the a11y gate is at error").toBe("error");
-  await expect(list.getBoundingClientRect().width, "drew at its width").toBe(parameters.googleWidth);
-  await expect(boxEscapes(list), "no element box escapes the card (clipped containment)").toEqual([]);
-  await expect(list.querySelectorAll("[data-google-title]").length, "one action title per row").toBe(expected.names.length);
+  await expect(
+    (parameters.a11y as { test?: string } | undefined)?.test,
+    "the a11y gate is at error",
+  ).toBe("error");
+  await expect(list.getBoundingClientRect().width, "drew at its width").toBe(
+    parameters.googleWidth,
+  );
+  await expect(boxEscapes(list), "no element box escapes the card (clipped containment)").toEqual(
+    [],
+  );
+  await expect(
+    list.querySelectorAll("[data-google-title]").length,
+    "one action title per row",
+  ).toBe(expected.names.length);
   await expect(clippedText(list), "no title, address or count is clipped").toEqual([]);
 
   const heading = within(list).getByRole("heading");
@@ -399,19 +551,32 @@ export async function looksRight(context: { canvasElement: HTMLElement; paramete
 
   const buttons = within(list).queryAllByRole("button");
   const controls = expected.controls ?? [];
-  await expect(buttons.length, "one Revoke control per row, then the list's own").toBe(expected.names.length + controls.length);
+  await expect(buttons.length, "one Revoke control per row, then the list's own").toBe(
+    expected.names.length + controls.length,
+  );
   for (const [i, name] of expected.names.entries()) {
-    await expect(within(list).getByRole("button", { name }), `Revoke control ${i + 1}'s accessible name`).toBe(buttons[i]);
+    await expect(
+      within(list).getByRole("button", { name }),
+      `Revoke control ${i + 1}'s accessible name`,
+    ).toBe(buttons[i]);
   }
   for (const [i, name] of controls.entries()) {
-    await expect(within(list).getByRole("button", { name }), `the list's control "${name}"`).toBe(buttons[expected.names.length + i]);
+    await expect(within(list).getByRole("button", { name }), `the list's control "${name}"`).toBe(
+      buttons[expected.names.length + i],
+    );
   }
   const lists = within(list).queryAllByRole("list");
-  await expect(lists.map((ul) => within(ul).queryAllByRole("listitem").length), "a list per card, an item per row").toEqual(expected.lists);
+  await expect(
+    lists.map((ul) => within(ul).queryAllByRole("listitem").length),
+    "a list per card, an item per row",
+  ).toEqual(expected.lists);
   const groups = within(list).queryAllByRole("group");
   await expect(groups.length, "one named group per account").toBe(expected.groups.length);
   for (const [i, name] of expected.groups.entries()) {
-    await expect(within(list).getByRole("group", { name }), `group ${i + 1} is named by its address`).toBe(groups[i]);
+    await expect(
+      within(list).getByRole("group", { name }),
+      `group ${i + 1} is named by its address`,
+    ).toBe(groups[i]);
   }
   await targets(list);
 }

@@ -6,8 +6,22 @@ import { color, font } from "../tokens.js";
 import { GmailLabels } from "./GmailLabels.js";
 import { mailboxLabel } from "./mail-text.js";
 import {
-  CAPS, CONTENT_LINE, Field, Flags, META, PROVENANCE, STRUCTURED_LINE, UnreadDot, When, accessibleName, plural, shownLabels,
-  type GmailDate, type GmailFlags, type GmailLabel, type GmailSizeBucket,
+  CAPS,
+  CONTENT_LINE,
+  Field,
+  Flags,
+  META,
+  PROVENANCE,
+  STRUCTURED_LINE,
+  UnreadDot,
+  When,
+  accessibleName,
+  plural,
+  shownLabels,
+  type GmailDate,
+  type GmailFlags,
+  type GmailLabel,
+  type GmailSizeBucket,
 } from "./shared.js";
 
 /**
@@ -58,7 +72,10 @@ export type GmailResultListProps = {
   nextPage?: boolean;
   /** Rows shown before "Show more". Defaults to 8. */
   initial?: number;
-} & ({ view: "structured"; threads: readonly GmailStructuredThread[] } | { view: "content"; threads: readonly GmailContentThread[] });
+} & (
+  | { view: "structured"; threads: readonly GmailStructuredThread[] }
+  | { view: "content"; threads: readonly GmailContentThread[] }
+);
 
 const BODY_TEXT = { font: `400 12px/1.5 ${font.body}`, color: color.inkMute } as const;
 
@@ -66,21 +83,37 @@ const BODY_TEXT = { font: `400 12px/1.5 ${font.body}`, color: color.inkMute } as
 function structuredWhen(thread: Omit<GmailStructuredThread, "threadId">) {
   const parts: string[] = [];
   if (thread.date) parts.push(thread.date.short);
-  if (thread.messageCount !== undefined && thread.messageCount !== null) parts.push(plural(thread.messageCount, "message"));
+  if (thread.messageCount !== undefined && thread.messageCount !== null)
+    parts.push(plural(thread.messageCount, "message"));
   return parts;
 }
 
-export function StructuredRow({ item, attachments }: { item: Omit<GmailStructuredThread, "threadId">; attachments?: number | null }) {
+export function StructuredRow({
+  item,
+  attachments,
+}: {
+  item: Omit<GmailStructuredThread, "threadId">;
+  attachments?: number | null;
+}) {
   const when = structuredWhen(item);
   const bold = item.unread ? 650 : 500;
   return (
     <li className="bk-gm-srow" data-gmail-row="structured">
       <UnreadDot unread={item.unread} />
-      <span className="bk-gm-when" style={{ font: `${bold} 12.5px/1.4 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }}>
+      <span
+        className="bk-gm-when"
+        style={{
+          font: `${bold} 12.5px/1.4 ${font.body}`,
+          color: color.ink,
+          overflowWrap: "anywhere",
+        }}
+      >
         {item.date ? <When date={item.date} /> : null}
         {when.length === 2 ? " · " : null}
         {item.messageCount !== undefined && item.messageCount !== null ? (
-          <span style={{ fontWeight: 400, color: color.inkDim }}>{plural(item.messageCount, "message")}</span>
+          <span style={{ fontWeight: 400, color: color.inkDim }}>
+            {plural(item.messageCount, "message")}
+          </span>
         ) : null}
       </span>
       <GmailLabels labels={item.labels} />
@@ -96,7 +129,8 @@ function contentName(thread: GmailContentThread, sender: string | null) {
   parts.push(sender ?? "Sender not given");
   parts.push(thread.untrusted.subject ? accessibleName(thread.untrusted.subject) : "no subject");
   if (thread.date) parts.push(thread.date.full);
-  if (thread.messageCount !== undefined && thread.messageCount !== null) parts.push(plural(thread.messageCount, "message"));
+  if (thread.messageCount !== undefined && thread.messageCount !== null)
+    parts.push(plural(thread.messageCount, "message"));
   if (thread.starred) parts.push("starred");
   if (thread.hasAttachment) parts.push("has an attachment");
   return parts.join(", ");
@@ -121,28 +155,72 @@ function ContentRow({ thread }: { thread: GmailContentThread }) {
   const sender = u.from ? accessibleName(mailboxLabel(u.from)) : null;
   const weight = thread.unread ? 650 : 500;
   const labels = shownLabels(thread.labels);
-  const count = thread.messageCount !== undefined && thread.messageCount !== null ? plural(thread.messageCount, "message") : null;
+  const count =
+    thread.messageCount !== undefined && thread.messageCount !== null
+      ? plural(thread.messageCount, "message")
+      : null;
   return (
     <li style={{ borderTop: `1px solid ${color.line}` }} data-gmail-row="content">
-      <button type="button" className="bk-row bk-gm-crow" aria-expanded={open} aria-controls={panel} aria-label={contentName(thread, sender)} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        className="bk-row bk-gm-crow"
+        aria-expanded={open}
+        aria-controls={panel}
+        aria-label={contentName(thread, sender)}
+        onClick={() => setOpen(!open)}
+      >
         <UnreadDot unread={thread.unread} />
         <span className="bk-gm-crow-main">
           <span className="bk-gm-line">
-            <span className="bk-gm-grow" style={{ font: `${weight} 12.5px/1.4 ${font.body}`, color: color.ink }}>
-              {u.from ? <Field text={mailboxLabel(u.from)} /> : <span style={{ fontStyle: "italic", fontWeight: 400, color: color.inkMute }}>— sender not given</span>}
+            <span
+              className="bk-gm-grow"
+              style={{ font: `${weight} 12.5px/1.4 ${font.body}`, color: color.ink }}
+            >
+              {u.from ? (
+                <Field text={mailboxLabel(u.from)} />
+              ) : (
+                <span style={{ fontStyle: "italic", fontWeight: 400, color: color.inkMute }}>
+                  — sender not given
+                </span>
+              )}
             </span>
-            {thread.date ? <When date={thread.date} style={{ ...META, color: thread.unread ? color.ink : color.inkMute }} /> : null}
+            {thread.date ? (
+              <When
+                date={thread.date}
+                style={{ ...META, color: thread.unread ? color.ink : color.inkMute }}
+              />
+            ) : null}
           </span>
-          <span className="bk-gm-clamp-2 bk-gm-subject" style={{ font: `${weight} 12.5px/1.4 ${font.body}`, color: color.ink }}>
-            {u.subject ? <Field text={u.subject} /> : <span style={{ fontStyle: "italic", fontWeight: 400, color: color.inkMute }}>— no subject</span>}
+          <span
+            className="bk-gm-clamp-2 bk-gm-subject"
+            style={{ font: `${weight} 12.5px/1.4 ${font.body}`, color: color.ink }}
+          >
+            {u.subject ? (
+              <Field text={u.subject} />
+            ) : (
+              <span style={{ fontStyle: "italic", fontWeight: 400, color: color.inkMute }}>
+                — no subject
+              </span>
+            )}
           </span>
           {u.snippet ? (
-            <span className="bk-gm-clamp-2" style={{ font: `400 12px/1.5 ${font.body}`, color: color.inkDim }}>
+            <span
+              className="bk-gm-clamp-2"
+              style={{ font: `400 12px/1.5 ${font.body}`, color: color.inkDim }}
+            >
               <Field text={u.snippet} />
             </span>
           ) : null}
           {count || labels.length > 0 || thread.starred || thread.hasAttachment ? (
-            <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", marginTop: 2 }}>
+            <span
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "4px 8px",
+                marginTop: 2,
+              }}
+            >
               {count ? <span style={META}>{count}</span> : null}
               <GmailLabels labels={thread.labels} static />
               <Flags flags={{ starred: thread.starred, hasAttachment: thread.hasAttachment }} />
@@ -154,19 +232,34 @@ function ContentRow({ thread }: { thread: GmailContentThread }) {
         </span>
       </button>
       {open ? (
-        <div id={panel} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 14px 12px 30px", minWidth: 0 }} data-gmail-row-panel="">
+        <div
+          id={panel}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: "0 14px 12px 30px",
+            minWidth: 0,
+          }}
+          data-gmail-row-panel=""
+        >
           <Header name="From" value={u.from} />
           <Header name="To" value={u.to} />
           <Header name="Cc" value={u.cc} />
           {u.snippet ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
               <span style={CAPS}>Snippet</span>
-              <span className="bk-gm-body" style={{ font: `400 12px/1.6 ${font.body}`, color: color.ink }}>
+              <span
+                className="bk-gm-body"
+                style={{ font: `400 12px/1.6 ${font.body}`, color: color.ink }}
+              >
                 <Field text={u.snippet} />
               </span>
             </div>
           ) : null}
-          {labels.length > 0 ? <GmailLabels labels={thread.labels} limit={Number.POSITIVE_INFINITY} /> : null}
+          {labels.length > 0 ? (
+            <GmailLabels labels={thread.labels} limit={Number.POSITIVE_INFINITY} />
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -198,29 +291,62 @@ export function GmailResultList(p: GmailResultListProps) {
     // alone would shrink to its content.
     <div style={{ width: "100%", minWidth: 0 }}>
       <Surface pad={0}>
-        <section className="bk-gm-frame" aria-label="Gmail search results" data-gmail-results={p.view} style={{ display: "flex", flexDirection: "column" }}>
-          <header style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 3 }}>
-            <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>{plural(total, "thread")}</h3>
+        <section
+          className="bk-gm-frame"
+          aria-label="Gmail search results"
+          data-gmail-results={p.view}
+          style={{ display: "flex", flexDirection: "column" }}
+        >
+          <header
+            style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 3 }}
+          >
+            <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>
+              {plural(total, "thread")}
+            </h3>
             {p.query ? (
               <span style={META}>
                 “<Field text={p.query} />” · newest first
               </span>
             ) : null}
-            <span style={p.view === "structured" ? { ...META, color: color.inkDim } : PROVENANCE} data-gmail-view-line="">
+            <span
+              style={p.view === "structured" ? { ...META, color: color.inkDim } : PROVENANCE}
+              data-gmail-view-line=""
+            >
               {p.view === "structured" ? STRUCTURED_LINE : CONTENT_LINE}
             </span>
           </header>
           {total === 0 ? (
-            <p style={{ margin: 0, padding: "10px 14px 14px", borderTop: `1px solid ${color.line}`, ...BODY_TEXT }}>— Gmail found nothing for this search.</p>
+            <p
+              style={{
+                margin: 0,
+                padding: "10px 14px 14px",
+                borderTop: `1px solid ${color.line}`,
+                ...BODY_TEXT,
+              }}
+            >
+              — Gmail found nothing for this search.
+            </p>
           ) : (
             <ul ref={list} className="bk-gm-list">
               {p.view === "structured"
-                ? p.threads.slice(0, shownCount).map((thread) => <StructuredRow key={thread.threadId} item={thread} />)
-                : p.threads.slice(0, shownCount).map((thread) => <ContentRow key={thread.threadId} thread={thread} />)}
+                ? p.threads
+                    .slice(0, shownCount)
+                    .map((thread) => <StructuredRow key={thread.threadId} item={thread} />)
+                : p.threads
+                    .slice(0, shownCount)
+                    .map((thread) => <ContentRow key={thread.threadId} thread={thread} />)}
             </ul>
           )}
           {hidden > 0 || p.nextPage ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 14px 12px", borderTop: `1px solid ${color.line}` }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                padding: "10px 14px 12px",
+                borderTop: `1px solid ${color.line}`,
+              }}
+            >
               {hidden > 0 ? (
                 <Button
                   label={`Show ${hidden} more · ${shownCount} of ${total} shown`}

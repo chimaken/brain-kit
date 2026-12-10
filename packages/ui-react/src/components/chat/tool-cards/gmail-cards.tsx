@@ -17,11 +17,29 @@ import {
   type GmailContentMessage,
   type GmailDetailState,
 } from "@schlessera/brain-ui-kit";
-import { GMAIL_TOOL_NAMES, type GmailContentMessagePayload, type GoogleToolError, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GMAIL_TOOL_NAMES,
+  type GmailContentMessagePayload,
+  type GoogleToolError,
+  type GoogleToolResult,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../../root-context.js";
 import type { BrainUiRoot } from "../../../root.js";
-import { bodyFailureReport, fetchGmailMessageBody, type GmailBodyResult } from "../../../lib/gmail-details.js";
-import { contentMessage, contentThread, detailErrorState, gmailDate, restOfBody, structuredMessage, structuredThread, type DateFor } from "../renderers/gmail-mapping.js";
+import {
+  bodyFailureReport,
+  fetchGmailMessageBody,
+  type GmailBodyResult,
+} from "../../../lib/gmail-details.js";
+import {
+  contentMessage,
+  contentThread,
+  detailErrorState,
+  gmailDate,
+  restOfBody,
+  structuredMessage,
+  structuredThread,
+  type DateFor,
+} from "../renderers/gmail-mapping.js";
 
 /** A search row shows the day; a message shows the day and the time. */
 const dayOnly: DateFor = (iso) => gmailDate(iso, { time: false });
@@ -46,7 +64,9 @@ export interface BodyDetail {
 function settled(message: GmailContentMessagePayload, answer: GmailBodyResult): BodyDetail {
   if (!answer.ok) return { state: detailErrorState(answer.error.code) };
   const rest = restOfBody(message.untrusted.body_text, answer.body);
-  return rest ? { state: "loaded", rest: rest.rest, restTruncated: rest.truncated } : { state: "unavailable" };
+  return rest
+    ? { state: "loaded", rest: rest.rest, restTruncated: rest.truncated }
+    : { state: "unavailable" };
 }
 
 /**
@@ -85,11 +105,17 @@ function reportBodyAnswer(root: BrainUiRoot, messageId: string, answer: GmailBod
  * every request in flight and drops any answer still to come. `report` hears
  * each answer that is drawn, after it is drawn (#5444).
  */
-export function createBodyLoader(publish: (messageId: string, detail: BodyDetail) => void, report: (messageId: string, answer: GmailBodyResult) => void = () => {}) {
+export function createBodyLoader(
+  publish: (messageId: string, detail: BodyDetail) => void,
+  report: (messageId: string, answer: GmailBodyResult) => void = () => {},
+) {
   const tickets = new Map<string, number>();
   const closed = new AbortController();
   return {
-    async load(message: GmailContentMessagePayload, request: (signal: AbortSignal) => Promise<GmailBodyResult>): Promise<void> {
+    async load(
+      message: GmailContentMessagePayload,
+      request: (signal: AbortSignal) => Promise<GmailBodyResult>,
+    ): Promise<void> {
       if (closed.signal.aborted) return;
       const id = message.message_id;
       const ticket = (tickets.get(id) ?? 0) + 1;
@@ -99,7 +125,11 @@ export function createBodyLoader(publish: (messageId: string, detail: BodyDetail
       if (closed.signal.aborted || tickets.get(id) !== ticket) return;
       publish(id, settled(message, answer));
       // Guarded: a report that throws can never change what the card draws or escape the press.
-      try { report(id, answer); } catch { /* the card already shows what happened */ }
+      try {
+        report(id, answer);
+      } catch {
+        /* the card already shows what happened */
+      }
     },
     close: (): void => closed.abort(),
   };
@@ -121,11 +151,18 @@ type BodyLoader = ReturnType<typeof createBodyLoader>;
 function useBodyDetails(): (message: GmailContentMessagePayload) => GmailBodyDetail | undefined {
   const root = useBrainUiRoot();
   const sessionId = useRootStore("chat", (s) => s.activeSessionId);
-  const [held, setHeld] = useState<{ root: BrainUiRoot; details: Readonly<Record<string, BodyDetail>> }>(() => ({ root, details: {} }));
+  const [held, setHeld] = useState<{
+    root: BrainUiRoot;
+    details: Readonly<Record<string, BodyDetail>>;
+  }>(() => ({ root, details: {} }));
   const loader = useRef<BodyLoader | null>(null);
   useEffect(() => {
     const own = createBodyLoader(
-      (id, detail) => setHeld((h) => ({ root, details: { ...(h.root === root ? h.details : {}), [id]: detail } })),
+      (id, detail) =>
+        setHeld((h) => ({
+          root,
+          details: { ...(h.root === root ? h.details : {}), [id]: detail },
+        })),
       (id, answer) => reportBodyAnswer(root, id, answer),
     );
     loader.current = own;
@@ -136,12 +173,18 @@ function useBodyDetails(): (message: GmailContentMessagePayload) => GmailBodyDet
   return (message) => {
     if (!message.untrusted.body_truncated || !sessionId) return undefined;
     const detail = details[message.message_id] ?? { state: "idle" };
-    const load = () => void loader.current?.load(message, (signal) => fetchGmailMessageBody(root, { sessionId, messageId: message.message_id, signal }));
+    const load = () =>
+      void loader.current?.load(message, (signal) =>
+        fetchGmailMessageBody(root, { sessionId, messageId: message.message_id, signal }),
+      );
     return { ...detail, onLoad: load, onRetry: load };
   };
 }
 
-function withDetail(message: GmailContentMessagePayload, detailFor: ReturnType<typeof useBodyDetails>): GmailContentMessage {
+function withDetail(
+  message: GmailContentMessagePayload,
+  detailFor: ReturnType<typeof useBodyDetails>,
+): GmailContentMessage {
   const detail = detailFor(message);
   return { ...contentMessage(message, withTime), ...(detail ? { detail } : {}) };
 }
@@ -162,22 +205,45 @@ function ContentMessage({ message }: { message: GmailContentMessagePayload }) {
 
 /** A tool refusal in the result's own words, as GitHub's are drawn. */
 function GmailRefusal({ error }: { error: GoogleToolError }) {
-  return <Callout tone={error.code === "rate_limited" ? "gold" : "red"} variant="boxed" icon="failed" text={error.message} />;
+  return (
+    <Callout
+      tone={error.code === "rate_limited" ? "gold" : "red"}
+      variant="boxed"
+      icon="failed"
+      text={error.message}
+    />
+  );
 }
 
 /**
  * `brain_google_gmail_search`'s result. The page carries no query, so the
  * query is the tool call's own input.
  */
-export function GmailSearchCard({ result, query }: { result: GoogleToolResult; query: string | null }) {
+export function GmailSearchCard({
+  result,
+  query,
+}: {
+  result: GoogleToolResult;
+  query: string | null;
+}) {
   if (!result.ok) return <GmailRefusal error={result.error} />;
   if (result.tool !== GMAIL_TOOL_NAMES.search) return null;
   const page = result.result;
   const nextPage = page.next_cursor !== null;
   return page.view === "structured" ? (
-    <GmailResultList view="structured" query={query} nextPage={nextPage} threads={page.threads.map((hit) => structuredThread(hit, dayOnly))} />
+    <GmailResultList
+      view="structured"
+      query={query}
+      nextPage={nextPage}
+      threads={page.threads.map((hit) => structuredThread(hit, dayOnly))}
+    />
   ) : (
-    <GmailResultList view="content" query={query} nextPage={nextPage} threads={page.threads.map((hit) => contentThread(hit, dayOnly))} />
+    <GmailResultList
+      view="content"
+      query={query}
+      nextPage={nextPage}
+      threads={page.threads.map((hit) => contentThread(hit, dayOnly))}
+    />
   );
 }
 
@@ -188,19 +254,32 @@ export function GmailSearchCard({ result, query }: { result: GoogleToolResult; q
  * UNREAD, STARRED and the other system labels, which would drop entries from
  * the account's list.
  */
-export function GmailReadCard({ result, fallback }: { result: GoogleToolResult; fallback: ReactNode }) {
+export function GmailReadCard({
+  result,
+  fallback,
+}: {
+  result: GoogleToolResult;
+  fallback: ReactNode;
+}) {
   if (!result.ok) return <GmailRefusal error={result.error} />;
   if (result.tool !== GMAIL_TOOL_NAMES.read) return null;
   const read = result.result;
   switch (read.kind) {
     case "thread":
       return read.view === "structured" ? (
-        <GmailThread view="structured" messages={read.messages.map((m) => structuredMessage(m, withTime))} />
+        <GmailThread
+          view="structured"
+          messages={read.messages.map((m) => structuredMessage(m, withTime))}
+        />
       ) : (
         <ContentThread messages={read.messages} />
       );
     case "message":
-      return read.view === "structured" ? <GmailMessage view="structured" message={structuredMessage(read.message, withTime)} /> : <ContentMessage message={read.message} />;
+      return read.view === "structured" ? (
+        <GmailMessage view="structured" message={structuredMessage(read.message, withTime)} />
+      ) : (
+        <ContentMessage message={read.message} />
+      );
     case "labels":
     case "draft":
       return <>{fallback}</>;

@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GoogleAllowanceList, type GoogleAllowanceListProps } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useChatStore } from "../../stores/chat-store.js";
-import { allowanceGrants, completedAllowanceWrites, googleStandingApi, standingFailure } from "../../lib/google-standing.js";
+import {
+  allowanceGrants,
+  completedAllowanceWrites,
+  googleStandingApi,
+  standingFailure,
+} from "../../lib/google-standing.js";
 
 /** Not this owner's chat, not the owner, or a server without the route: no list. */
 const HIDE = [401, 403, 404];
@@ -74,7 +79,7 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const writes = useChatStore(s => completedAllowanceWrites(s.buffers[sessionId]?.messages));
+  const writes = useChatStore((s) => completedAllowanceWrites(s.buffers[sessionId]?.messages));
   const seenWrites = useRef(writes);
   /** Every end already past whose reconcile read has run, this appearance: each is reconciled once. */
   const reconciled = useRef(new Set<number>());
@@ -89,8 +94,10 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
   function fail(err: unknown) {
     pending.current = null;
     const failure = standingFailure(err, HIDE);
-    if (failure === "hidden") { setShown(null); setError(null); }
-    else setShown({ state: failure, ...NONE });
+    if (failure === "hidden") {
+      setShown(null);
+      setError(null);
+    } else setShown({ state: failure, ...NONE });
   }
 
   async function load(generation: number) {
@@ -99,10 +106,17 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
       const allowances = await api.allowances(sessionId);
       if (generation !== lifetime.current || read !== reads.current) return;
       const { grants, unshown, nextEnd, pastEnds } = allowanceGrants(allowances, Date.now());
-      const fresh = pastEnds.filter(end => !reconciled.current.has(end));
-      pending.current = fresh.length === 0 ? null : { at: pending.current?.at ?? Date.now() + EXPIRY_GRACE_MS, ends: fresh };
+      const fresh = pastEnds.filter((end) => !reconciled.current.has(end));
+      pending.current =
+        fresh.length === 0
+          ? null
+          : { at: pending.current?.at ?? Date.now() + EXPIRY_GRACE_MS, ends: fresh };
       const reconcileAt = pending.current?.at ?? null;
-      setShown(was => (was === null && grants.length === 0 && unshown === 0 ? null : { state: "ready", grants, unshown, nextEnd, reconcileAt }));
+      setShown((was) =>
+        was === null && grants.length === 0 && unshown === 0
+          ? null
+          : { state: "ready", grants, unshown, nextEnd, reconcileAt },
+      );
     } catch (err) {
       if (generation !== lifetime.current || read !== reads.current) return;
       fail(err);
@@ -117,9 +131,13 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
     setBusy(null);
     setError(null);
     void load(generation);
-    const visible = () => { if (document.visibilityState === "visible") void load(generation); };
+    const visible = () => {
+      if (document.visibilityState === "visible") void load(generation);
+    };
     document.addEventListener("visibilitychange", visible);
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return () => {
       invalidate();
       document.removeEventListener("visibilitychange", visible);
@@ -142,7 +160,10 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (nextEnd === null) return;
     const generation = lifetime.current;
-    const timer = setTimeout(() => void load(generation), Math.max(0, nextEnd - Date.now()) + EXPIRY_GRACE_MS);
+    const timer = setTimeout(
+      () => void load(generation),
+      Math.max(0, nextEnd - Date.now()) + EXPIRY_GRACE_MS,
+    );
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextEnd]);
@@ -154,11 +175,14 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (reconcileAt === null) return;
     const generation = lifetime.current;
-    const timer = setTimeout(() => {
-      for (const end of pending.current?.ends ?? []) reconciled.current.add(end);
-      pending.current = null;
-      void load(generation);
-    }, Math.max(0, reconcileAt - Date.now()));
+    const timer = setTimeout(
+      () => {
+        for (const end of pending.current?.ends ?? []) reconciled.current.add(end);
+        pending.current = null;
+        void load(generation);
+      },
+      Math.max(0, reconcileAt - Date.now()),
+    );
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconcileAt]);
@@ -171,7 +195,10 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
     try {
       const revoked = await api.revokeAllowance(sessionId, cardId);
       if (generation !== lifetime.current) return;
-      if (revoked) setShown(was => was && { ...was, grants: was.grants.filter(grant => grant.id !== cardId) });
+      if (revoked)
+        setShown(
+          (was) => was && { ...was, grants: was.grants.filter((grant) => grant.id !== cardId) },
+        );
       await load(generation);
     } catch (err) {
       if (generation !== lifetime.current) return;

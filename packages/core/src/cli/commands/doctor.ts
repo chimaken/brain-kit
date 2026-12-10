@@ -1168,15 +1168,33 @@ export function checkGoogleStandaloneHome(root: string): Check {
   const env = resolveEnv().google;
   const home = standaloneGoogleHome(env);
   const placed = checkGoogleHome(home.path, root, { rootUid: env.rootUid });
-  const fix = "set BRAIN_GOOGLE_HOME to an absolute directory outside every brain repository, and move the Google home there";
-  if (!placed.ok && ["home_invalid", "home_inside_brain", "home_holds_brain"].includes(placed.reason)) {
-    return { id: "google-home", status: "fail", detail: `${home.path} (${home.source}): ${placed.detail}`, fix };
+  const fix =
+    "set BRAIN_GOOGLE_HOME to an absolute directory outside every brain repository, and move the Google home there";
+  if (
+    !placed.ok &&
+    ["home_invalid", "home_inside_brain", "home_holds_brain"].includes(placed.reason)
+  ) {
+    return {
+      id: "google-home",
+      status: "fail",
+      detail: `${home.path} (${home.source}): ${placed.detail}`,
+      fix,
+    };
   }
   // Where it lies could not be established: never a pass.
   if (!placed.ok && ["home_unreadable", "home_ancestor_unsafe"].includes(placed.reason)) {
-    return { id: "google-home", status: "warn", detail: `${home.path} (${home.source}): ${placed.detail}`, fix };
+    return {
+      id: "google-home",
+      status: "warn",
+      detail: `${home.path} (${home.source}): ${placed.detail}`,
+      fix,
+    };
   }
-  return { id: "google-home", status: "pass", detail: `standalone Google home ${home.path} is outside every brain repository` };
+  return {
+    id: "google-home",
+    status: "pass",
+    detail: `standalone Google home ${home.path} is outside every brain repository`,
+  };
 }
 
 /**

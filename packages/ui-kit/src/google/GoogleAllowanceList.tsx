@@ -75,7 +75,14 @@ import {
  */
 export interface GoogleAllowanceListProps {
   state: "ready" | "loading" | "unavailable" | "failed";
-  grants: { id: string; address: string; actions: GoogleStandingAction[]; remaining: number; limit: number; until: GoogleHostTime }[];
+  grants: {
+    id: string;
+    address: string;
+    actions: GoogleStandingAction[];
+    remaining: number;
+    limit: number;
+    until: GoogleHostTime;
+  }[];
   /** Ready only: allowances that exist in this chat but cannot be shown here. */
   unshown?: number;
   /** The grant whose revoke is in flight. */
@@ -92,7 +99,8 @@ const HEADING_TEXT = "Allowed in this chat";
 const EXPLAINER_LEAD = "This chat is restricted, so remembered approvals are off.";
 const EXPLAINER_TEXT = `${EXPLAINER_LEAD} You allowed these on a card here. They end at the time shown, when the chat returns to normal, when the policy changes or when Brain restarts.`;
 const EMPTY_TEXT = "Nothing is allowed in this chat. Each Gmail change asks.";
-const UNAVAILABLE_TEXT = "Allowances for this chat can't be read right now, so each Gmail change asks until they can.";
+const UNAVAILABLE_TEXT =
+  "Allowances for this chat can't be read right now, so each Gmail change asks until they can.";
 const FAILED_TEXT = "Couldn't load this chat's allowances.";
 const FAILED_DETAIL = "Any you allowed here may still apply.";
 /** What the list's status region says while a revoke runs, as the Revoke being revoked reads. */
@@ -120,15 +128,31 @@ export function GoogleAllowanceList(p: GoogleAllowanceListProps) {
   const running = held ? RUNNING : null;
 
   return (
-    <div ref={root} data-google-allowances={p.state} style={LIST_ROOT} onFocus={focus.onFocus} onBlur={focus.onBlur}>
+    <div
+      ref={root}
+      data-google-allowances={p.state}
+      style={LIST_ROOT}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
+    >
       <div ref={heading} role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
         <Label text={HEADING_TEXT} icon="capability" />
       </div>
       <p style={EXPLAINER}>{grants.length > 0 ? EXPLAINER_TEXT : EXPLAINER_LEAD}</p>
       {p.state === "loading" ? <Placeholder variant="loading" lines={2} /> : null}
-      {p.state === "unavailable" ? <Callout tone="amber" variant="boxed" icon="unverified" text={UNAVAILABLE_TEXT} /> : null}
-      <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} running={running} onRetry={retry} />
-      {p.state === "ready" && grants.length === 0 && unshown === 0 ? <Placeholder variant="empty" message={EMPTY_TEXT} /> : null}
+      {p.state === "unavailable" ? (
+        <Callout tone="amber" variant="boxed" icon="unverified" text={UNAVAILABLE_TEXT} />
+      ) : null}
+      <FailedRead
+        failed={p.state === "failed"}
+        message={FAILED_TEXT}
+        detail={FAILED_DETAIL}
+        running={running}
+        onRetry={retry}
+      />
+      {p.state === "ready" && grants.length === 0 && unshown === 0 ? (
+        <Placeholder variant="empty" message={EMPTY_TEXT} />
+      ) : null}
       {grants.length > 0 ? (
         <Surface pad={0}>
           {/* `role="list"` restates the list a `list-style: none` can strip in WebKit. */}
@@ -149,7 +173,8 @@ export function GoogleAllowanceList(p: GoogleAllowanceListProps) {
       ) : null}
       {unshown > 0 ? (
         <UnshownNotice count={unshown}>
-          {counted(unshown, "allowance", "allowances")} in this chat can't be shown here. {unshown === 1 ? "It still applies." : "They still apply."}
+          {counted(unshown, "allowance", "allowances")} in this chat can't be shown here.{" "}
+          {unshown === 1 ? "It still applies." : "They still apply."}
         </UnshownNotice>
       ) : null}
       {p.error ? (
@@ -197,8 +222,13 @@ function GrantRow({ grant, showAddress, busy, held, last, onRevoke }: GrantRowPr
   // A held Enter or Space repeats, and after a revoke focus moves to the next row's Revoke, so a
   // repeat could revoke row after row; the row stops one before its Revoke sees it (#5579).
   return (
-    <li {...{ [TARGET_ATTR]: grant.id }} data-google-grant={used ? "used" : low ? "low" : "open"} data-busy={busy ? "" : undefined} style={box}
-      onKeyDownCapture={guardApprovalActivation}>
+    <li
+      {...{ [TARGET_ATTR]: grant.id }}
+      data-google-grant={used ? "used" : low ? "low" : "open"}
+      data-busy={busy ? "" : undefined}
+      style={box}
+      onKeyDownCapture={guardApprovalActivation}
+    >
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={titleStyle(busy || used)} data-google-title="">
           {grant.actions.map((action, i) => (
@@ -208,10 +238,18 @@ function GrantRow({ grant, showAddress, busy, held, last, onRevoke }: GrantRowPr
             </Fragment>
           ))}
         </span>
-        {showAddress ? <span style={ADDRESS} data-google-address="">{grant.address}</span> : null}
-        <span style={metaStyle} data-google-meta="">{meta}</span>
+        {showAddress ? (
+          <span style={ADDRESS} data-google-address="">
+            {grant.address}
+          </span>
+        ) : null}
+        <span style={metaStyle} data-google-meta="">
+          {meta}
+        </span>
       </span>
-      <span id={untilId} hidden>until {grant.until.full}</span>
+      <span id={untilId} hidden>
+        until {grant.until.full}
+      </span>
       <Button
         label={busy ? RUNNING : "Revoke"}
         tone="quiet"

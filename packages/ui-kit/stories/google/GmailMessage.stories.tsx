@@ -3,10 +3,27 @@ import { useState } from "react";
 import { expect, fn, waitFor } from "storybook/test";
 
 import {
-  clampedMessage, herdsMessage, herdsRest, hiddenCharsMessage, L, linkMessage, loomMessages, noBodyMessage, spartaMessages, structuredMessages, UNBROKEN_ADDRESS, UNBROKEN_FILENAME,
-  unbrokenMessage, unreadBudgetMessage,
+  clampedMessage,
+  herdsMessage,
+  herdsRest,
+  hiddenCharsMessage,
+  L,
+  linkMessage,
+  loomMessages,
+  noBodyMessage,
+  spartaMessages,
+  structuredMessages,
+  UNBROKEN_ADDRESS,
+  UNBROKEN_FILENAME,
+  unbrokenMessage,
+  unreadBudgetMessage,
 } from "../../fixtures/gmail.js";
-import { GmailMessage, type GmailBodyDetail, type GmailContentMessage, type GmailDetailState } from "../../src/google/GmailMessage.js";
+import {
+  GmailMessage,
+  type GmailBodyDetail,
+  type GmailContentMessage,
+  type GmailDetailState,
+} from "../../src/google/GmailMessage.js";
 import { STRUCTURED_LINE_ONE } from "../../src/google/shared.js";
 import { stage } from "../_stage.js";
 import { cards, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
@@ -28,9 +45,13 @@ const meta = preview.meta({
 const READ_LINE = "Brain read the first 32,768 of 49,152 characters.";
 
 /** The body a removed control hands focus to: a labelled group that takes focus from script only. */
-const bodyRegion = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>("[data-gmail-message-body]")!;
+const bodyRegion = (canvasElement: HTMLElement) =>
+  canvasElement.querySelector<HTMLElement>("[data-gmail-message-body]")!;
 
-const cut = (state: GmailDetailState, extra: Partial<GmailBodyDetail> = {}): GmailContentMessage => ({
+const cut = (
+  state: GmailDetailState,
+  extra: Partial<GmailBodyDetail> = {},
+): GmailContentMessage => ({
   ...herdsMessage,
   detail: { state, onLoad: fn(), onRetry: fn(), ...extra },
 });
@@ -38,7 +59,10 @@ const cut = (state: GmailDetailState, extra: Partial<GmailBodyDetail> = {}): Gma
 /** A short message: sender, address, recipients, body. */
 const short: GmailContentMessage = {
   ...spartaMessages[0]!,
-  untrusted: { ...spartaMessages[0]!.untrusted, body: "Nestor sent me on with a chariot and his son. I will write from Sparta." },
+  untrusted: {
+    ...spartaMessages[0]!.untrusted,
+    body: "Nestor sent me on with a chariot and his son. I will write from Sparta.",
+  },
 };
 
 export const Short = meta.story({
@@ -48,9 +72,17 @@ export const Short = meta.story({
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
     await expect(canvas.getByRole("article", { name: "Email from Telemachus" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Leaving for Sparta" })).toBeVisible();
-    await expect(canvasElement.querySelector("[data-gmail-recipients]")!.textContent).toBe("to Odysseus · cc Penelope");
-    await expect(canvas.queryByRole("button", { name: /Show whole message/ }), "a short body is not clamped").toBeNull();
-    await expect(canvasElement.querySelector("[data-brain-read]"), "an uncut body has no read line").toBeNull();
+    await expect(canvasElement.querySelector("[data-gmail-recipients]")!.textContent).toBe(
+      "to Odysseus · cc Penelope",
+    );
+    await expect(
+      canvas.queryByRole("button", { name: /Show whole message/ }),
+      "a short body is not clamped",
+    ).toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-brain-read]"),
+      "an uncut body has no read line",
+    ).toBeNull();
   },
 });
 export const ShortNarrow = Short.extend({ ...narrow });
@@ -67,13 +99,19 @@ export const Clamped = meta.story({
     await holdsTogether(canvasElement, widthOf(parameters));
     const field = canvasElement.querySelector<HTMLElement>("[data-gmail-body] .bk-ut")!;
     const line = parseFloat(getComputedStyle(field).lineHeight);
-    await expect(Math.round(field.getBoundingClientRect().height / line)).toBe(widthOf(parameters) === "narrow" ? 4 : 6);
+    await expect(Math.round(field.getBoundingClientRect().height / line)).toBe(
+      widthOf(parameters) === "narrow" ? 4 : 6,
+    );
     const expand = canvas.getByRole("button", { name: "Show whole message" });
     expand.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(field.classList.contains("bk-ut-clamp")).toBe(false));
     await expect(canvas.getByText(/asked for a cup instead/)).toBeVisible();
-    await waitFor(() => expect(document.activeElement, "focus moves to the message body").toBe(bodyRegion(canvasElement)));
+    await waitFor(() =>
+      expect(document.activeElement, "focus moves to the message body").toBe(
+        bodyRegion(canvasElement),
+      ),
+    );
     await expect(document.activeElement).toHaveAccessibleName("Message body");
     await expect(document.activeElement).toHaveAttribute("tabindex", "-1");
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
@@ -88,7 +126,9 @@ export const LinkInBody = meta.story({
   play: async ({ canvas, canvasElement, userEvent, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
     await expect(canvasElement.querySelectorAll("a"), "no anchor in the body").toHaveLength(0);
-    const link = canvas.getByRole("button", { name: "the route from Pharos, outside link to pharos.example, asks first" });
+    const link = canvas.getByRole("button", {
+      name: "the route from Pharos, outside link to pharos.example, asks first",
+    });
     link.focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await waitFor(() => {
@@ -96,9 +136,15 @@ export const LinkInBody = meta.story({
       if (!open?.open) throw new Error("the interstitial is not open yet");
       return open;
     });
-    await expect(dialog.textContent).toContain("This link was written in this email. Brain hasn't checked where it goes.");
-    await expect(dialog.querySelector("[data-untrusted-gate-address]")!.textContent).toBe("https://charts.pharos.example/route?from=pharos&to=ithaca");
-    await expect(document.activeElement?.textContent, "focus starts on Stay here").toBe("Stay here");
+    await expect(dialog.textContent).toContain(
+      "This link was written in this email. Brain hasn't checked where it goes.",
+    );
+    await expect(dialog.querySelector("[data-untrusted-gate-address]")!.textContent).toBe(
+      "https://charts.pharos.example/route?from=pharos&to=ithaca",
+    );
+    await expect(document.activeElement?.textContent, "focus starts on Stay here").toBe(
+      "Stay here",
+    );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(link));
   },
@@ -111,7 +157,9 @@ export const RtlOverrideInBody = meta.story({
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     // The phone clamps the body to four lines, so it has "Show whole message"; the desktop shows it all.
-    await holdsTogether(canvasElement, widthOf(parameters), { controls: widthOf(parameters) === "narrow" ? 1 : 0 });
+    await holdsTogether(canvasElement, widthOf(parameters), {
+      controls: widthOf(parameters) === "narrow" ? 1 : 0,
+    });
     const body = canvasElement.querySelector("[data-gmail-body]")!.textContent!;
     await expect(body).toContain("invoice-‹U+202E›fdp.exe");
     await expect(body).toContain("Pay‹U+200B ×5›ment");
@@ -121,14 +169,18 @@ export const RtlOverrideInBody = meta.story({
     // The marker and "fdp.exe" read left to right: the override no longer reverses anything.
     const text = canvasElement.querySelector<HTMLElement>("[data-gmail-body] .bk-ut-p")!;
     const range = document.createRange();
-    const node = [...text.querySelectorAll("bdi")].map((b) => b.firstChild).find((n) => n?.nodeValue?.includes("fdp.exe"))!;
+    const node = [...text.querySelectorAll("bdi")]
+      .map((b) => b.firstChild)
+      .find((n) => n?.nodeValue?.includes("fdp.exe"))!;
     const at = node.nodeValue!.indexOf("‹U+202E›");
     range.setStart(node, at);
     range.setEnd(node, at + 1);
     const marker = range.getBoundingClientRect();
     range.setStart(node, at + "‹U+202E›".length);
     range.setEnd(node, at + "‹U+202E›".length + 1);
-    await expect(range.getBoundingClientRect().left, "f follows the marker").toBeGreaterThanOrEqual(marker.left);
+    await expect(range.getBoundingClientRect().left, "f follows the marker").toBeGreaterThanOrEqual(
+      marker.left,
+    );
   },
 });
 export const RtlOverrideInBodyNarrow = RtlOverrideInBody.extend({ ...narrow });
@@ -140,7 +192,9 @@ export const NoBody = meta.story({
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
     await expect(canvas.getByText("— This message has no text body.")).toBeVisible();
-    await expect(canvas.getByRole("list", { name: "Attachment" }).textContent).toBe("harbour.jpg · 2.4 MB · not loaded");
+    await expect(canvas.getByRole("list", { name: "Attachment" }).textContent).toBe(
+      "harbour.jpg · 2.4 MB · not loaded",
+    );
   },
 });
 export const NoBodyNarrow = NoBody.extend({ ...narrow });
@@ -151,7 +205,10 @@ export const QuotedHistory = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
-    await expect(canvas.getByRole("button", { name: "Show quoted text" })).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.getByRole("button", { name: "Show quoted text" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   },
 });
 export const QuotedHistoryNarrow = QuotedHistory.extend({ ...narrow });
@@ -165,7 +222,9 @@ export const TruncatedIdle = meta.story({
   play: async ({ args, canvas, canvasElement, userEvent, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
     await expect(canvas.getByText(READ_LINE)).toBeVisible();
-    await expect(canvas.getByText("Loads from Gmail when you ask. Brain won't see it.")).toBeVisible();
+    await expect(
+      canvas.getByText("Loads from Gmail when you ask. Brain won't see it."),
+    ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Show what Brain read" })).toBeVisible();
     const load = canvas.getByRole("button", { name: "Show the rest · 16,384 characters" });
     load.focus();
@@ -181,7 +240,10 @@ export const TruncatedLoading = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(canvasElement.querySelector("[data-gmail-detail='loading']")).toHaveAttribute("aria-busy", "true");
+    await expect(canvasElement.querySelector("[data-gmail-detail='loading']")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
     await expect(canvasElement.querySelector("[data-gmail-body] .bk-ut-clamp")).toBeNull();
     await expect(canvas.getByText(READ_LINE)).toBeVisible();
   },
@@ -198,7 +260,10 @@ export const TruncatedLoadingReducedMotion = meta.story({
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(canvasElement.querySelector("[data-gmail-detail='loading']")).toHaveAttribute("aria-busy", "true");
+    await expect(canvasElement.querySelector("[data-gmail-detail='loading']")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
   },
 });
 
@@ -226,15 +291,34 @@ export const TruncatedLoadsOnDemand = meta.story({
   ...desktop,
   render: function LoadBody() {
     const [state, setState] = useState<GmailDetailState>("idle");
-    return <GmailMessage view="content" message={{ ...herdsMessage, detail: { state, rest: state === "loaded" ? herdsRest : null, onLoad: () => { setState("loading"); setTimeout(() => setState("loaded"), 50); } } }} />;
+    return (
+      <GmailMessage
+        view="content"
+        message={{
+          ...herdsMessage,
+          detail: {
+            state,
+            rest: state === "loaded" ? herdsRest : null,
+            onLoad: () => {
+              setState("loading");
+              setTimeout(() => setState("loaded"), 50);
+            },
+          },
+        }}
+      />
+    );
   },
   play: async ({ canvas, canvasElement, userEvent, parameters }) => {
     const load = canvas.getByRole("button", { name: "Show the rest · 16,384 characters" });
     load.focus();
     await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(canvasElement.querySelector("[data-gmail-detail='loaded']")).not.toBeNull());
+    await waitFor(() =>
+      expect(canvasElement.querySelector("[data-gmail-detail='loaded']")).not.toBeNull(),
+    );
     await expect(canvas.getByText(READ_LINE)).toBeVisible();
-    await expect(document.activeElement, "focus moved to the message body, not the page").toBe(bodyRegion(canvasElement));
+    await expect(document.activeElement, "focus moved to the message body, not the page").toBe(
+      bodyRegion(canvasElement),
+    );
     await expect(document.activeElement).toHaveAccessibleName("Message body");
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
   },
@@ -247,7 +331,9 @@ export const TruncatedError = meta.story({
   ...desktop,
   play: async ({ args, canvas, canvasElement, userEvent, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
-    await expect(canvas.getByRole("status")).toHaveTextContent("Couldn't load the rest of this message. Gmail answered 502.");
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Couldn't load the rest of this message. Gmail answered 502.",
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect((args.message as GmailContentMessage).detail!.onRetry).toHaveBeenCalled();
   },
@@ -282,7 +368,9 @@ export const TruncatedUnavailable = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(canvas.getByRole("status")).toHaveTextContent("The rest of this message can't load: Gmail isn't available to this brain right now.");
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "The rest of this message can't load: Gmail isn't available to this brain right now.",
+    );
     await expect(canvas.queryByRole("button", { name: /Try again|Show the rest/ })).toBeNull();
   },
 });
@@ -294,19 +382,28 @@ export const TruncatedGone = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(canvas.getByRole("status")).toHaveTextContent("Gmail no longer shows this message to this brain.");
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Gmail no longer shows this message to this brain.",
+    );
   },
 });
 export const TruncatedGoneNarrow = TruncatedGone.extend({ ...narrow });
 
 /** A later message in a thread whose reading budget was spent: Brain read none of it. */
 export const TruncatedNoneRead = meta.story({
-  args: { view: "content", message: { ...unreadBudgetMessage, detail: { state: "idle", onLoad: fn() } } },
+  args: {
+    view: "content",
+    message: { ...unreadBudgetMessage, detail: { state: "idle", onLoad: fn() } },
+  },
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
-    await expect(canvas.getByText("Brain read none of this message's 6,240 characters.")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Show the rest · 6,240 characters" })).toBeVisible();
+    await expect(
+      canvas.getByText("Brain read none of this message's 6,240 characters."),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Show the rest · 6,240 characters" }),
+    ).toBeVisible();
   },
 });
 export const TruncatedNoneReadNarrow = TruncatedNoneRead.extend({ ...narrow });
@@ -317,13 +414,25 @@ export const TruncatedNoneReadNarrow = TruncatedNoneRead.extend({ ...narrow });
  * offered with no count.
  */
 export const TruncatedLengthUnknown = meta.story({
-  args: { view: "content", message: { ...herdsMessage, untrusted: { ...herdsMessage.untrusted, bodyLength: null }, detail: { state: "idle", onLoad: fn() } } },
+  args: {
+    view: "content",
+    message: {
+      ...herdsMessage,
+      untrusted: { ...herdsMessage.untrusted, bodyLength: null },
+      detail: { state: "idle", onLoad: fn() },
+    },
+  },
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
-    await expect(canvas.getByText("Brain read the first 32,768 characters of this message.")).toBeVisible();
+    await expect(
+      canvas.getByText("Brain read the first 32,768 characters of this message."),
+    ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Show the rest" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Show what Brain read" }), "a cut body never claims to be whole").toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Show what Brain read" }),
+      "a cut body never claims to be whole",
+    ).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /whole message|quoted text/ })).toBeNull();
   },
 });
@@ -331,7 +440,14 @@ export const TruncatedLengthUnknownNarrow = TruncatedLengthUnknown.extend({ ...n
 
 /** Cut, nothing read and no length: Brain read none of it, and the rest is offered with no count. */
 export const TruncatedNoneReadLengthUnknown = meta.story({
-  args: { view: "content", message: { ...unreadBudgetMessage, untrusted: { ...unreadBudgetMessage.untrusted, bodyLength: null }, detail: { state: "idle", onLoad: fn() } } },
+  args: {
+    view: "content",
+    message: {
+      ...unreadBudgetMessage,
+      untrusted: { ...unreadBudgetMessage.untrusted, bodyLength: null },
+      detail: { state: "idle", onLoad: fn() },
+    },
+  },
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
@@ -340,7 +456,9 @@ export const TruncatedNoneReadLengthUnknown = meta.story({
     await expect(canvas.queryByText(/no text body/)).toBeNull();
   },
 });
-export const TruncatedNoneReadLengthUnknownNarrow = TruncatedNoneReadLengthUnknown.extend({ ...narrow });
+export const TruncatedNoneReadLengthUnknownNarrow = TruncatedNoneReadLengthUnknown.extend({
+  ...narrow,
+});
 
 /**
  * The longest unbroken strings the payload carries: a 2,250-character label
@@ -352,9 +470,16 @@ export const LongestUnbroken = meta.story({
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(canvasElement.querySelector(`[data-gmail-label='${L.longest.id}']`)!.textContent, "the whole label name is drawn").toBe(L.longest.name);
-    const fields = [...canvasElement.querySelectorAll("[data-untrusted-field]")].map((f) => f.textContent);
-    await expect(fields, "the whole address and the whole file name are drawn").toEqual(expect.arrayContaining([UNBROKEN_ADDRESS, UNBROKEN_FILENAME]));
+    await expect(
+      canvasElement.querySelector(`[data-gmail-label='${L.longest.id}']`)!.textContent,
+      "the whole label name is drawn",
+    ).toBe(L.longest.name);
+    const fields = [...canvasElement.querySelectorAll("[data-untrusted-field]")].map(
+      (f) => f.textContent,
+    );
+    await expect(fields, "the whole address and the whole file name are drawn").toEqual(
+      expect.arrayContaining([UNBROKEN_ADDRESS, UNBROKEN_FILENAME]),
+    );
   },
 });
 export const LongestUnbrokenNarrow = LongestUnbroken.extend({ ...narrow });
@@ -365,21 +490,37 @@ export const EveryDetailState = meta.story({
   play: async ({ canvasElement, parameters }) => {
     // Only the idle body's "Show what Brain read": these sections get no handlers, so their buttons are not controls.
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(cards(canvasElement).map((c) => c.querySelector("[data-gmail-detail]")?.getAttribute("data-gmail-detail"))).toEqual(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"]);
+    await expect(
+      cards(canvasElement).map((c) =>
+        c.querySelector("[data-gmail-detail]")?.getAttribute("data-gmail-detail"),
+      ),
+    ).toEqual(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"]);
   },
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, width: "100%" }}>
-      {(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"] as const).map((state) => (
-        <GmailMessage
-          key={state}
-          view="content"
-          message={{
-            ...herdsMessage,
-            untrusted: { ...herdsMessage.untrusted, body: herdsMessage.untrusted.body!.slice(0, 600), bodyLength: 49_152 - 32_768 + 600 },
-            detail: { state, rest: state === "loaded" ? herdsRest.slice(0, 600) : null, errorStatus: 502, resetAt: "07:10", resetIn: "30 min" },
-          }}
-        />
-      ))}
+      {(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"] as const).map(
+        (state) => (
+          <GmailMessage
+            key={state}
+            view="content"
+            message={{
+              ...herdsMessage,
+              untrusted: {
+                ...herdsMessage.untrusted,
+                body: herdsMessage.untrusted.body!.slice(0, 600),
+                bodyLength: 49_152 - 32_768 + 600,
+              },
+              detail: {
+                state,
+                rest: state === "loaded" ? herdsRest.slice(0, 600) : null,
+                errorStatus: 502,
+                resetAt: "07:10",
+                resetIn: "30 min",
+              },
+            }}
+          />
+        ),
+      )}
     </div>
   ),
 });
@@ -391,9 +532,14 @@ export const Structured = meta.story({
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
     await expect(canvas.getByText(STRUCTURED_LINE_ONE)).toBeVisible();
-    await expect(canvasElement.querySelector("[data-gmail-row]")!.textContent).toContain("Sat 11 Jul 18:02");
-    await expect(canvasElement.querySelector("[data-gmail-flags]")!.textContent).toBe("unread\u{a0}·\u{a0}starred\u{a0}·\u{a0}1 attachment\u{a0}·\u{a0}under 1 MB");
-    for (const word of ["Penelope", "loom", "@"]) await expect(canvasElement.textContent ?? "").not.toContain(word);
+    await expect(canvasElement.querySelector("[data-gmail-row]")!.textContent).toContain(
+      "Sat 11 Jul 18:02",
+    );
+    await expect(canvasElement.querySelector("[data-gmail-flags]")!.textContent).toBe(
+      "unread\u{a0}·\u{a0}starred\u{a0}·\u{a0}1 attachment\u{a0}·\u{a0}under 1 MB",
+    );
+    for (const word of ["Penelope", "loom", "@"])
+      await expect(canvasElement.textContent ?? "").not.toContain(word);
   },
 });
 export const StructuredNarrow = Structured.extend({ ...narrow });

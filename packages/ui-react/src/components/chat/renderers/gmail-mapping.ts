@@ -35,7 +35,10 @@ import type {
  * view and never reach these renderers.
  */
 export type GmailReadResult =
-  | Extract<GoogleToolResult, { ok: true; tool: typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read }>
+  | Extract<
+      GoogleToolResult,
+      { ok: true; tool: typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read }
+    >
   | Extract<GoogleToolResult, { ok: false }>;
 
 type StructuredHit = Extract<GmailSearchPayload, { view: "structured" }>["threads"][number];
@@ -63,10 +66,22 @@ export function gmailDate(iso: string | null, options: DateOptions): GmailDate |
   const parts = (ms: number) => {
     const format = new Intl.DateTimeFormat("en-GB", {
       ...(options.timeZone ? { timeZone: options.timeZone } : {}),
-      weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
     });
     const read = Object.fromEntries(format.formatToParts(ms).map((p) => [p.type, p.value]));
-    return { weekday: read.weekday ?? "", day: read.day ?? "", month: read.month ?? "", year: read.year ?? "", clock: `${read.hour ?? ""}:${read.minute ?? ""}` };
+    return {
+      weekday: read.weekday ?? "",
+      day: read.day ?? "",
+      month: read.month ?? "",
+      year: read.year ?? "",
+      clock: `${read.hour ?? ""}:${read.minute ?? ""}`,
+    };
   };
   const p = parts(at);
   const thisYear = parts(options.now ?? Date.now()).year;
@@ -78,7 +93,10 @@ export function gmailDate(iso: string | null, options: DateOptions): GmailDate |
 export type DateFor = (iso: string | null) => GmailDate | null;
 
 /** A search hit's structured facts, in the kit's terms. It copies no `untrusted` field, whatever the hit's view. */
-export function structuredThread(hit: StructuredHit | ContentHit, dateFor: DateFor): GmailStructuredThread {
+export function structuredThread(
+  hit: StructuredHit | ContentHit,
+  dateFor: DateFor,
+): GmailStructuredThread {
   return {
     threadId: hit.thread_id,
     date: dateFor(hit.latest_internal_date),
@@ -98,11 +116,17 @@ export function structuredThread(hit: StructuredHit | ContentHit, dateFor: DateF
  */
 export function contentThread(hit: ContentHit, dateFor: DateFor): GmailContentThread {
   const u = hit.untrusted;
-  return { ...structuredThread(hit, dateFor), untrusted: { from: u.from, to: u.to, cc: u.cc, subject: u.subject, snippet: u.snippet } };
+  return {
+    ...structuredThread(hit, dateFor),
+    untrusted: { from: u.from, to: u.to, cc: u.cc, subject: u.subject, snippet: u.snippet },
+  };
 }
 
 /** One message's structured facts. It copies no `untrusted` field, whatever the message's view. */
-export function structuredMessage(message: GmailStructuredMessagePayload | GmailContentMessagePayload, dateFor: DateFor): GmailStructuredMessage {
+export function structuredMessage(
+  message: GmailStructuredMessagePayload | GmailContentMessagePayload,
+  dateFor: DateFor,
+): GmailStructuredMessage {
   return {
     messageId: message.message_id,
     date: dateFor(message.internal_date),
@@ -120,7 +144,10 @@ export function structuredMessage(message: GmailStructuredMessagePayload | Gmail
  * JavaScript does (UTF-16 code units), which is how the host counts and cuts
  * it, so the kit's "Brain read the first n of m characters" holds.
  */
-export function contentMessage(message: GmailContentMessagePayload, dateFor: DateFor): GmailContentMessage {
+export function contentMessage(
+  message: GmailContentMessagePayload,
+  dateFor: DateFor,
+): GmailContentMessage {
   const u = message.untrusted;
   return {
     ...structuredMessage(message, dateFor),
@@ -134,7 +161,11 @@ export function contentMessage(message: GmailContentMessagePayload, dateFor: Dat
       body: u.body_text,
       bodyTruncated: u.body_truncated,
       bodyLength: u.body_length,
-      attachments: u.attachments.map((a) => ({ filename: a.filename, mimeType: a.mime_type, size: a.size })),
+      attachments: u.attachments.map((a) => ({
+        filename: a.filename,
+        mimeType: a.mime_type,
+        size: a.size,
+      })),
     },
   };
 }
@@ -145,7 +176,10 @@ export function contentMessage(message: GmailContentMessagePayload, dateFor: Dat
  * spliced: a body that changed, came back shorter, or no longer starts with
  * the text Brain saw shows no rest at all.
  */
-export function restOfBody(shown: string | null, body: GmailMessageBody): { rest: string; truncated: boolean } | null {
+export function restOfBody(
+  shown: string | null,
+  body: GmailMessageBody,
+): { rest: string; truncated: boolean } | null {
   const seen = shown ?? "";
   const full = body.body_text;
   if (full === null || full.length <= seen.length || !full.startsWith(seen)) return null;
@@ -153,7 +187,9 @@ export function restOfBody(shown: string | null, body: GmailMessageBody): { rest
 }
 
 /** The kit's detail state for a refused or failed detail request. */
-export function detailErrorState(code: GoogleErrorCode): Extract<GmailDetailState, "gone" | "unavailable" | "rate-limited" | "error"> {
+export function detailErrorState(
+  code: GoogleErrorCode,
+): Extract<GmailDetailState, "gone" | "unavailable" | "rate-limited" | "error"> {
   switch (code) {
     case "not_found":
       return "gone";

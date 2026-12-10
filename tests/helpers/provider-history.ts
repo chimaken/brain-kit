@@ -24,7 +24,11 @@ export interface HistoryCapture {
   /** Digests of the tool roster a backend assembled for each turn, where the client may replay an earlier one. */
   rosters?: (string | null)[];
   /** #5268: what each Google card named, what the Google host reported and the MCP tools it called, in order. */
-  gmail?: { cards: { item: unknown; sourceToolUseId: string | null }[]; reports: string[]; calls: string[] };
+  gmail?: {
+    cards: { item: unknown; sourceToolUseId: string | null }[];
+    reports: string[];
+    calls: string[];
+  };
 }
 export type Captures = Record<string, HistoryCapture>;
 
@@ -196,8 +200,13 @@ export function history(previous: Exchange, next: Exchange): void {
  * system and messages, request for request: whatever differed between their
  * hosts never reached the model.
  */
-export function sameProviderRequests(expected: HistoryCapture, actual: HistoryCapture, label: string): void {
-  const before = main(expected), after = main(actual);
+export function sameProviderRequests(
+  expected: HistoryCapture,
+  actual: HistoryCapture,
+  label: string,
+): void {
+  const before = main(expected),
+    after = main(actual);
   expect(after.length, `${label}: the same number of requests`).toBe(before.length);
   before.forEach((exchange, index) => {
     identical(body(exchange).tools, body(after[index]!).tools, `${label} tools ${index}`);

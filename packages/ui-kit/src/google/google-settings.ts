@@ -28,7 +28,9 @@ export type GooglePolicyModeView = "deny" | "ask" | "allow";
  * `packages/common/src/google/policy.ts`) so that a control never offers a
  * mode the schema refuses; the host still validates every proposal.
  */
-export const GOOGLE_SETTINGS_CLASS_MODES: Readonly<Record<GoogleEffectClassView, readonly GooglePolicyModeView[]>> = Object.freeze({
+export const GOOGLE_SETTINGS_CLASS_MODES: Readonly<
+  Record<GoogleEffectClassView, readonly GooglePolicyModeView[]>
+> = Object.freeze({
   read: Object.freeze(["deny", "allow"] as const),
   reversible: Object.freeze(["deny", "ask", "allow"] as const),
   irreversible: Object.freeze(["deny", "ask"] as const),
@@ -76,13 +78,26 @@ export type GooglePolicyEdit =
 /** The key an edit changes. */
 export type GooglePolicyField = "modes" | "operations" | "send_to" | "hidden_labels";
 
-export const MODE_WORDS: Record<GooglePolicyModeView, string> = { deny: "Deny", ask: "Ask", allow: "Allow" };
+export const MODE_WORDS: Record<GooglePolicyModeView, string> = {
+  deny: "Deny",
+  ask: "Ask",
+  allow: "Allow",
+};
 
 /** Each class, as Settings names it, and what falls in it. */
 export const CLASS_WORDS: Record<GoogleEffectClassView, { title: string; text: string }> = {
-  read: { title: "Reading mail", text: "Searching, reading and listing labels. A read has no card to ask with, so it is allowed or denied." },
-  reversible: { title: "Changes Brain can reverse", text: "Archiving, marking, starring, labelling and saving drafts. They change only your mailbox." },
-  irreversible: { title: "Changes that can't be undone", text: "Sending and trashing. Each one asks on its card, or is denied." },
+  read: {
+    title: "Reading mail",
+    text: "Searching, reading and listing labels. A read has no card to ask with, so it is allowed or denied.",
+  },
+  reversible: {
+    title: "Changes Brain can reverse",
+    text: "Archiving, marking, starring, labelling and saving drafts. They change only your mailbox.",
+  },
+  irreversible: {
+    title: "Changes that can't be undone",
+    text: "Sending and trashing. Each one asks on its card, or is denied.",
+  },
 };
 
 /** An operation's words: the read card's short name for a read, the journal's for a write. */
@@ -169,7 +184,13 @@ export const serviceWords = (service: string): string => SERVICE_WORDS[service] 
  * or a voice provider. `vendor` is for display only.
  */
 export type GoogleTrainingRecipientView =
-  | { kind: "model"; backend: string; origin: string; billing: "subscription" | "api" | "unknown"; vendor: string | null }
+  | {
+      kind: "model";
+      backend: string;
+      origin: string;
+      billing: "subscription" | "api" | "unknown";
+      vendor: string | null;
+    }
   | { kind: "voice"; provider: string };
 
 /** One confirmation that a recipient does not train on the owner's data, for one Google account. */
@@ -181,11 +202,26 @@ export interface GoogleTrainingConfirmation {
 }
 
 const VENDORS: Record<string, string> = {
-  anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", mistral: "Mistral", deepseek: "DeepSeek", groq: "Groq",
-  cerebras: "Cerebras", fireworks: "Fireworks", together: "Together AI", moonshotai: "Moonshot AI", minimax: "MiniMax", zai: "Z.ai",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  google: "Google",
+  xai: "xAI",
+  mistral: "Mistral",
+  deepseek: "DeepSeek",
+  groq: "Groq",
+  cerebras: "Cerebras",
+  fireworks: "Fireworks",
+  together: "Together AI",
+  moonshotai: "Moonshot AI",
+  minimax: "MiniMax",
+  zai: "Z.ai",
 };
 const BACKENDS: Record<string, string> = { claude: "Claude", pi: "Pi" };
-const BILLING: Record<string, string | null> = { subscription: "subscription", api: "API key", unknown: null };
+const BILLING: Record<string, string | null> = {
+  subscription: "subscription",
+  api: "API key",
+  unknown: null,
+};
 const VOICE: Record<string, string> = { "gemini-live": "Gemini Live", "gpt-live": "GPT-Live" };
 
 /** A voice provider's name. */
@@ -202,13 +238,17 @@ function hostOf(origin: string): string {
 /** The recipient as the training warning names it: the provider Brain knows runs that address, or the address's host. */
 export function trainingRecipientWords(recipient: GoogleTrainingRecipientView): string {
   if (recipient.kind === "voice") return voiceProviderName(recipient.provider);
-  return recipient.vendor ? VENDORS[recipient.vendor] ?? recipient.vendor : hostOf(recipient.origin);
+  return recipient.vendor
+    ? (VENDORS[recipient.vendor] ?? recipient.vendor)
+    : hostOf(recipient.origin);
 }
 
 /** How it receives the mail: "Claude · subscription", or "Voice". */
 export function trainingRouteWords(recipient: GoogleTrainingRecipientView): string {
   if (recipient.kind === "voice") return "Voice";
-  return [BACKENDS[recipient.backend] ?? recipient.backend, BILLING[recipient.billing] ?? null].filter(Boolean).join(" · ");
+  return [BACKENDS[recipient.backend] ?? recipient.backend, BILLING[recipient.billing] ?? null]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /* ── Disconnect (#5124) ─────────────────────────────────────────────────── */
@@ -243,7 +283,11 @@ export interface GoogleDisconnectChoice {
 /** What confirm answered. */
 export interface GoogleDisconnectAnswer {
   status: "complete" | "revocation_failed" | "partial";
-  revocation: { state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed"; reason: string | null; manualStep: string | null };
+  revocation: {
+    state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed";
+    reason: string | null;
+    manualStep: string | null;
+  };
   token: "removed" | "absent" | "failed";
   home: { removed: readonly string[]; failed: readonly { name: string; code: string }[] };
   stores: readonly { store: string; outcome: "purged" | "failed" }[];

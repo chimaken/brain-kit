@@ -10,8 +10,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { enterActEnvironment, restoreActEnvironment } from "../act-environment.js";
 
-const native = { Response: globalThis.Response, Request: globalThis.Request, Headers: globalThis.Headers,
-  AbortController: globalThis.AbortController, AbortSignal: globalThis.AbortSignal };
+const native = {
+  Response: globalThis.Response,
+  Request: globalThis.Request,
+  Headers: globalThis.Headers,
+  AbortController: globalThis.AbortController,
+  AbortSignal: globalThis.AbortSignal,
+};
 /** Bun's own fetch, for the host's loopback calls; the page keeps happy-dom's. */
 export const nativeFetch = globalThis.fetch;
 

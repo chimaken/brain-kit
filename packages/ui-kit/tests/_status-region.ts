@@ -26,13 +26,17 @@ export function hiddenFromScreenReaders(region: Element): string | null {
   }
   // Inherited, so the region's own computed value is the one that counts.
   const visibility = view?.getComputedStyle(region).visibility;
-  if (visibility === "hidden" || visibility === "collapse") return `the region is visibility: ${visibility}`;
+  if (visibility === "hidden" || visibility === "collapse")
+    return `the region is visibility: ${visibility}`;
   return null;
 }
 
 /** How a screen reader meets `region`'s changes: "announced", or why not. */
 export function heard(region: Element): string {
-  return hiddenFromScreenReaders(region) ?? (region.closest("[aria-busy='true']") ? "held back inside a busy subtree" : "announced");
+  return (
+    hiddenFromScreenReaders(region) ??
+    (region.closest("[aria-busy='true']") ? "held back inside a busy subtree" : "announced")
+  );
 }
 
 /**

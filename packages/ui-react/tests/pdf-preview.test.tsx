@@ -363,8 +363,16 @@ if (!process.env[CHILD_MARKER]) {
       // reaches the previous file's previewer before its cleanup has run.
       const { createRoot } = await import("react-dom/client");
       const { useLayoutEffect } = await import("react");
-      const actEnvironment = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-      Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, enumerable: true, writable: true, value: false });
+      const actEnvironment = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "IS_REACT_ACT_ENVIRONMENT",
+      );
+      Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: false,
+      });
       const container = document.createElement("div");
       document.body.append(container);
       const reactRoot = createRoot(container);
@@ -406,7 +414,8 @@ if (!process.env[CHILD_MARKER]) {
           reactRoot.unmount();
           container.remove();
         } finally {
-          if (actEnvironment) Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvironment);
+          if (actEnvironment)
+            Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvironment);
           else Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
         }
       }

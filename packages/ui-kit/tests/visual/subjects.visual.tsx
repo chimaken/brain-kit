@@ -813,7 +813,12 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
 // failed check, and empty. These catch a line that grew a second row, a list
 // row that lost its meter or a quote rule that went missing; inertness and the
 // one-press end are the stories' own play functions.
-const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+const GOOGLE_READ_ANSWERED: [
+  story: unknown,
+  name: string,
+  width: 320 | 760 | 1280,
+  height: number,
+][] = [
   [gReadAnswered.SingleAnswered, "google-read-answered-line", 760, 120],
   [gReadAnswered.SingleAnsweredNarrow, "google-read-answered-line-phone", 320, 120],
   [gReadAnswered.SingleAnsweredOpen, "google-read-answered-line-open", 760, 380],
@@ -880,7 +885,13 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED, ...GOOGLE_SETTINGS]) {
+  for (const [story, name, width, height] of [
+    ...GITHUB,
+    ...GMAIL,
+    ...GOOGLE_READ,
+    ...GOOGLE_READ_ANSWERED,
+    ...GOOGLE_SETTINGS,
+  ]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));
@@ -917,9 +928,14 @@ for (const light of [false, true]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));
-        expect(document.body.getBoundingClientRect().width, `${name}: captured at its viewport width`).toBe(width);
+        expect(
+          document.body.getBoundingClientRect().width,
+          `${name}: captured at its viewport width`,
+        ).toBe(width);
         const list = document.querySelector("[data-google-approvals], [data-google-allowances]")!;
-        expect(list.getBoundingClientRect().width, `${name}: the list drew at its column`).toBe(width === 320 ? 320 : 680);
+        expect(list.getBoundingClientRect().width, `${name}: the list drew at its column`).toBe(
+          width === 320 ? 320 : 680,
+        );
       });
     });
   }

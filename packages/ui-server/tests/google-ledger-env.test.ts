@@ -9,7 +9,10 @@ test("Google ephemeral database requires an explicit absolute ledger", () => {
     const path = resolve("tmp/ithaca-ledger.sqlite");
     expect(googleHostEnv(db, { BRAIN_GOOGLE_LEDGER: path }).ledgerPath).toBe(path);
     const relative = googleHostEnv(db, { BRAIN_GOOGLE_LEDGER: "ithaca-ledger.sqlite" }).ledgerPath!;
-    expect(() => googleLedgerPath(relative, resolve("tmp/ithaca-brain")), "GOOGLE_EPHEMERAL_LEDGER_ABSOLUTE").toThrow("absolute");
+    expect(
+      () => googleLedgerPath(relative, resolve("tmp/ithaca-brain")),
+      "GOOGLE_EPHEMERAL_LEDGER_ABSOLUTE",
+    ).toThrow("absolute");
   }
   expect(googleHostEnv("tmp/ui.db", {}).ledgerPath).toBe(resolve("tmp/ui.db.google-ledger.sqlite"));
 });

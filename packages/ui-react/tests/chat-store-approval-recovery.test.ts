@@ -216,7 +216,6 @@ describe("replayed turn ids", () => {
   });
 });
 
-
 test("google cards never offer the generic always control", () => {
   for (const approvalRememberable of [undefined, false] as const) {
     expect(offersAlwaysAllow({ approvalKind: "google", approvalRememberable })).toBe(false);

@@ -60,25 +60,37 @@ export interface GoogleJournalCallsProps {
 /** Words for a Google operation, also used by the journal's outward rows. */
 export function googleOperationWords(operation: string): { text: string; mono?: string } {
   switch (operation) {
-    case "gmail.modify": return { text: "Gmail label change" };
-    case "gmail.draft.save": return { text: "Gmail draft save" };
-    case "gmail.draft.send": return { text: "Gmail send" };
-    case "gmail.trash": return { text: "Gmail trash" };
-    default: return { text: "Google call", mono: operation };
+    case "gmail.modify":
+      return { text: "Gmail label change" };
+    case "gmail.draft.save":
+      return { text: "Gmail draft save" };
+    case "gmail.draft.send":
+      return { text: "Gmail send" };
+    case "gmail.trash":
+      return { text: "Gmail trash" };
+    default:
+      return { text: "Google call", mono: operation };
   }
 }
 
 function decisionWords(call: GoogleJournalCall): string {
   switch (call.decision) {
-    case "approved": return "Approved on its card";
-    case "declined": return "Declined";
-    case "refused": return "Refused";
+    case "approved":
+      return "Approved on its card";
+    case "declined":
+      return "Declined";
+    case "refused":
+      return "Refused";
     case "allowed":
       switch (call.admission) {
-        case "policy": return "Allowed by policy";
-        case "remembered_approval": return "Allowed by your Google approvals";
-        case "session_allowance": return "Allowed for this chat";
-        default: return "Allowed";
+        case "policy":
+          return "Allowed by policy";
+        case "remembered_approval":
+          return "Allowed by your Google approvals";
+        case "session_allowance":
+          return "Allowed for this chat";
+        default:
+          return "Allowed";
       }
   }
 }
@@ -99,13 +111,26 @@ export const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>> = Obj
   record_unreadable: "No undo: its record cannot be read.",
 });
 
-const INTRO = "These record each decision, not that Google applied it. Brain recorded how to reverse each admitted change, but restoring local files does not reverse them.";
+const INTRO =
+  "These record each decision, not that Google applied it. Brain recorded how to reverse each admitted change, but restoring local files does not reverse them.";
 
 // Ids take `.bk-google-mono-id` from components.css, which the journal's outward
 // receipts share; a ui-react host loads that file and no kit inline style.
 const NOTE: CSSProperties = { margin: "8px 0 0", color: color.inkMute };
-const UNDO_LINE: CSSProperties = { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 4, minWidth: 0 };
-const REFUSAL: CSSProperties = { display: "block", marginTop: 4, color: accent.gold.ink, overflowWrap: "anywhere" };
+const UNDO_LINE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: 8,
+  marginTop: 4,
+  minWidth: 0,
+};
+const REFUSAL: CSSProperties = {
+  display: "block",
+  marginTop: 4,
+  color: accent.gold.ink,
+  overflowWrap: "anywhere",
+};
 
 /**
  * Reversible admission receipts, inheriting the surrounding journal's type.
@@ -118,7 +143,12 @@ const REFUSAL: CSSProperties = { display: "block", marginTop: 4, color: accent.g
  * Undoing…, and the list's status region says so once. A refusal the host
  * passes back is shown under its row, as the host worded it.
  */
-export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo }: GoogleJournalCallsProps) {
+export function GoogleJournalCalls({
+  calls,
+  truncated,
+  headingLevel = 3,
+  onUndo,
+}: GoogleJournalCallsProps) {
   const request = useRequestHold<string>();
   if (calls.length === 0) return null;
   const Heading = `h${headingLevel}` as "h2" | "h3" | "h4";
@@ -130,15 +160,37 @@ export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo 
         return (
           <li key={call.id}>
             <span data-google-journal-row="">
-              {words.text}{words.mono !== undefined ? <> <span className="bk-google-mono-id" data-google-operation-id="">{words.mono}</span></> : null}
-              {" · "}{decisionWords(call)}
-              {call.target !== null && call.target !== call.operation ? <> · <span className="bk-google-mono-id" data-google-journal-target="">{call.target}</span></> : null}
+              {words.text}
+              {words.mono !== undefined ? (
+                <>
+                  {" "}
+                  <span className="bk-google-mono-id" data-google-operation-id="">
+                    {words.mono}
+                  </span>
+                </>
+              ) : null}
+              {" · "}
+              {decisionWords(call)}
+              {call.target !== null && call.target !== call.operation ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <span className="bk-google-mono-id" data-google-journal-target="">
+                    {call.target}
+                  </span>
+                </>
+              ) : null}
             </span>
             {call.tainted && (call.decision === "allowed" || call.decision === "approved") ? (
-              <span data-google-journal-taint="" style={{ display: "block", color: color.inkMute }}>Review recommended: the chat had read text other people wrote.</span>
+              <span data-google-journal-taint="" style={{ display: "block", color: color.inkMute }}>
+                Review recommended: the chat had read text other people wrote.
+              </span>
             ) : null}
             {undo ? (
-              <span data-google-undo={undo.available ? "available" : undo.reason ?? "unavailable"} style={UNDO_LINE}>
+              <span
+                data-google-undo={undo.available ? "available" : (undo.reason ?? "unavailable")}
+                style={UNDO_LINE}
+              >
                 {undo.available ? (
                   <Button
                     label={request.held === undo.inverseId ? "Undoing…" : "Undo"}
@@ -148,14 +200,22 @@ export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo 
                     size="sm"
                     block={false}
                     reach
-                    onClick={() => { request.hold(undo.inverseId, () => onUndo!(undo.inverseId)); }}
+                    onClick={() => {
+                      request.hold(undo.inverseId, () => onUndo!(undo.inverseId));
+                    }}
                   />
                 ) : (
-                  <span data-google-undo-state="" style={{ color: color.inkMute }}>{undo.reason ? GOOGLE_UNDO_WORDS[undo.reason] : "No undo."}</span>
+                  <span data-google-undo-state="" style={{ color: color.inkMute }}>
+                    {undo.reason ? GOOGLE_UNDO_WORDS[undo.reason] : "No undo."}
+                  </span>
                 )}
               </span>
             ) : null}
-            {undo?.refusal ? <span data-google-undo-refusal="" style={REFUSAL}>{undo.refusal}</span> : null}
+            {undo?.refusal ? (
+              <span data-google-undo-refusal="" style={REFUSAL}>
+                {undo.refusal}
+              </span>
+            ) : null}
           </li>
         );
       })}
@@ -163,11 +223,17 @@ export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo 
   );
   return (
     <section data-google-journal-calls="" style={{ minWidth: 0 }}>
-      <Heading style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>Reversible Google calls</Heading>
+      <Heading style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>
+        Reversible Google calls
+      </Heading>
       {onUndo ? (
         <>
-          <p style={{ margin: "8px 0 0" }}>{INTRO} Undo reverses one in Gmail, once, within seven days.</p>
-          <RequestScope running={request.held !== null ? "Undoing…" : null} gap={0}>{list}</RequestScope>
+          <p style={{ margin: "8px 0 0" }}>
+            {INTRO} Undo reverses one in Gmail, once, within seven days.
+          </p>
+          <RequestScope running={request.held !== null ? "Undoing…" : null} gap={0}>
+            {list}
+          </RequestScope>
         </>
       ) : (
         <>
@@ -175,7 +241,12 @@ export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo 
           {list}
         </>
       )}
-      {truncated ? <p style={NOTE}>Showing the first 1,000 reversible Google calls. More remain in the retained governance records.</p> : null}
+      {truncated ? (
+        <p style={NOTE}>
+          Showing the first 1,000 reversible Google calls. More remain in the retained governance
+          records.
+        </p>
+      ) : null}
     </section>
   );
 }

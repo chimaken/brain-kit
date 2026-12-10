@@ -19,7 +19,8 @@ const meta = preview.meta({
   args: { labels: [L.inbox, L.family, L.ithaca] },
 });
 
-const names = (root: HTMLElement) => [...root.querySelectorAll("[data-gmail-label]")].map((n) => n.textContent);
+const names = (root: HTMLElement) =>
+  [...root.querySelectorAll("[data-gmail-label]")].map((n) => n.textContent);
 
 /** System labels only: words, not ids; UNREAD, STARRED and a superstar are flags, not chips. */
 export const SystemOnly = meta.story({
@@ -50,7 +51,9 @@ export const Overflow = meta.story({
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
     await expect(names(canvasElement)).toEqual(["Inbox", "Important", "Family"]);
-    await expect(canvas.getByRole("button", { name: "Show 4 more labels" })).toHaveTextContent("+4");
+    await expect(canvas.getByRole("button", { name: "Show 4 more labels" })).toHaveTextContent(
+      "+4",
+    );
   },
 });
 export const OverflowNarrow = Overflow.extend({ ...narrow });
@@ -65,7 +68,15 @@ export const OverflowExpanded = meta.story({
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Ithaca"));
     await expect(document.activeElement?.getAttribute("data-gmail-label")).toBe("Label_2");
-    await expect(names(canvasElement)).toEqual(["Inbox", "Important", "Family", "Ithaca", "Voyage", "Suitors", "Raft"]);
+    await expect(names(canvasElement)).toEqual([
+      "Inbox",
+      "Important",
+      "Family",
+      "Ithaca",
+      "Voyage",
+      "Suitors",
+      "Raft",
+    ]);
     await expect(canvas.queryByRole("button")).toBeNull();
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 }); // "+4" went with the labels it showed
   },
@@ -83,8 +94,14 @@ export const EscapedName = meta.story({
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
-    await expect(names(canvasElement)).toEqual(["Suitors \\u{202E}gol", "Label_8", "Estate · herds and orchards"]);
-    await expect(getComputedStyle(canvasElement.querySelector("[data-gmail-label='Label_8']")!).fontFamily).toContain("JetBrains Mono");
+    await expect(names(canvasElement)).toEqual([
+      "Suitors \\u{202E}gol",
+      "Label_8",
+      "Estate · herds and orchards",
+    ]);
+    await expect(
+      getComputedStyle(canvasElement.querySelector("[data-gmail-label='Label_8']")!).fontFamily,
+    ).toContain("JetBrains Mono");
   },
 });
 export const EscapedNameNarrow = EscapedName.extend({ ...narrow });
@@ -97,7 +114,10 @@ export const LongestName = meta.story({
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
     const chip = canvasElement.querySelector<HTMLElement>(`[data-gmail-label='${L.longest.id}']`)!;
     await expect(chip.textContent, "the whole name is drawn").toBe(L.longest.name);
-    await expect(chip.getBoundingClientRect().right, "the chip ends inside its list").toBeLessThanOrEqual(chip.parentElement!.getBoundingClientRect().right + 0.5);
+    await expect(
+      chip.getBoundingClientRect().right,
+      "the chip ends inside its list",
+    ).toBeLessThanOrEqual(chip.parentElement!.getBoundingClientRect().right + 0.5);
   },
 });
 export const LongestNameNarrow = LongestName.extend({ ...narrow });

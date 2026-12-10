@@ -43,13 +43,27 @@ describe("config/env resolveEnv", () => {
 
 describe("config/env BRAIN_GOOGLE_ROOT_UID", () => {
   test("google root uid: a uid as the kernel prints one, anything else declares nothing", () => {
-    const rootUid = (value: string | undefined) => resolveEnv(value === undefined ? {} : { BRAIN_GOOGLE_ROOT_UID: value }).google.rootUid;
+    const rootUid = (value: string | undefined) =>
+      resolveEnv(value === undefined ? {} : { BRAIN_GOOGLE_ROOT_UID: value }).google.rootUid;
     expect(rootUid(undefined)).toBeUndefined();
     expect(rootUid("65534")).toBe(65534);
     expect(rootUid(" 65534\n")).toBe(65534);
     expect(rootUid("0")).toBe(0);
     expect(rootUid("4294967294")).toBe(4294967294);
-    for (const value of ["", " ", "-1", "065534", "0x fffe", "0xfffe", "6.5e4", "1e3", "65534.0", "4294967295", "99999999999", "root"]) {
+    for (const value of [
+      "",
+      " ",
+      "-1",
+      "065534",
+      "0x fffe",
+      "0xfffe",
+      "6.5e4",
+      "1e3",
+      "65534.0",
+      "4294967295",
+      "99999999999",
+      "root",
+    ]) {
       expect(rootUid(value)).toBeUndefined();
     }
   });

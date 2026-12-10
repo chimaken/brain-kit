@@ -37,17 +37,20 @@ export function googleApprovalKeys(effect: GoogleEffect): { allow?: "a"; deny: "
 export const GOOGLE_SEND_RECIPIENT_REFUSAL = "Not sent: one recipient isn't on your send list.";
 
 /** The taint banner (M5), on every Google card in a tainted chat. */
-export const GOOGLE_TAINT_BANNER = "This chat has read mail or events written by other people. Check this is something you asked for.";
+export const GOOGLE_TAINT_BANNER =
+  "This chat has read mail or events written by other people. Check this is something you asked for.";
 
 /** The standing choice's note (M5): untainted, then tainted. */
 export const GOOGLE_ALWAYS_NOTE = "Saved to your Google approvals. Revoke in Settings.";
-export const GOOGLE_SESSION_NOTE = "This chat has read others' mail, so this lasts only here: up to 24 hours or 100 messages.";
+export const GOOGLE_SESSION_NOTE =
+  "This chat has read others' mail, so this lasts only here: up to 24 hours or 100 messages.";
 
 /** The reversible risk line (M5). */
 export const GOOGLE_REVERSIBLE_RISK = "Changes only your mailbox. Brain records how to reverse it.";
 
 /** "1 message", "12 messages". */
-export const messages = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"}`;
+export const messages = (n: number) =>
+  `${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"}`;
 
 /** The badge in the card's head: words, never colour alone. */
 export function googleBadge(effect: GoogleEffect, send: boolean): string {
@@ -78,7 +81,10 @@ const SYSTEM_ID = /^[A-Z][A-Z0-9_]*$/;
  * sets it), and a label whose name the host withheld, or a system label with
  * no word, by its id in mono.
  */
-type LabelWords = { kind: "word"; text: string } | { kind: "name"; text: string } | { kind: "id"; text: string };
+type LabelWords =
+  | { kind: "word"; text: string }
+  | { kind: "name"; text: string }
+  | { kind: "id"; text: string };
 
 function labelWords(label: GmailLabel): LabelWords {
   const system = SYSTEM_WORDS[label.id];
@@ -88,7 +94,12 @@ function labelWords(label: GmailLabel): LabelWords {
 }
 
 /** The label as plain text, for an accessible name or a summary under test. */
-const labelText = (words: LabelWords) => (words.kind === "name" ? `“${words.text}”` : words.kind === "id" ? `label ${words.text}` : words.text);
+const labelText = (words: LabelWords) =>
+  words.kind === "name"
+    ? `“${words.text}”`
+    : words.kind === "id"
+      ? `label ${words.text}`
+      : words.text;
 
 /** One line of a modify's summary: a sentence with an optional label in it. */
 export interface DeltaLine {
@@ -106,7 +117,10 @@ type ModifyAction =
   | { kind: "system"; label: GmailLabel; add: boolean };
 
 /** The actions a modify takes, in the order its summary says them: removals first, as archive reads. */
-export function modifyActions(add: readonly GmailLabel[], remove: readonly GmailLabel[]): ModifyAction[] {
+export function modifyActions(
+  add: readonly GmailLabel[],
+  remove: readonly GmailLabel[],
+): ModifyAction[] {
   const out: ModifyAction[] = [];
   const seen = new Set<string>();
   const push = (key: string, action: ModifyAction) => {
@@ -135,37 +149,59 @@ export function modifyActions(add: readonly GmailLabel[], remove: readonly Gmail
 export function deltaLine(action: ModifyAction, n: number): DeltaLine {
   const m = messages(n);
   switch (action.kind) {
-    case "archive": return { before: "Removes ", label: { kind: "word", text: "Inbox" }, after: ` from ${m}.` };
-    case "unarchive": return { before: "Adds ", label: { kind: "word", text: "Inbox" }, after: ` to ${m}.` };
-    case "mark_read": return { before: `Marks ${m} read.` };
-    case "mark_unread": return { before: `Marks ${m} unread.` };
-    case "star": return { before: `Stars ${m}.` };
-    case "unstar": return { before: `Removes the star from ${m}.` };
-    case "label": return { before: "Adds ", label: labelWords(action.label), after: ` to ${m}.` };
-    case "unlabel": return { before: "Removes ", label: labelWords(action.label), after: ` from ${m}.` };
-    case "system": return action.add
-      ? { before: "Adds ", label: labelWords(action.label), after: ` to ${m}.` }
-      : { before: "Removes ", label: labelWords(action.label), after: ` from ${m}.` };
+    case "archive":
+      return { before: "Removes ", label: { kind: "word", text: "Inbox" }, after: ` from ${m}.` };
+    case "unarchive":
+      return { before: "Adds ", label: { kind: "word", text: "Inbox" }, after: ` to ${m}.` };
+    case "mark_read":
+      return { before: `Marks ${m} read.` };
+    case "mark_unread":
+      return { before: `Marks ${m} unread.` };
+    case "star":
+      return { before: `Stars ${m}.` };
+    case "unstar":
+      return { before: `Removes the star from ${m}.` };
+    case "label":
+      return { before: "Adds ", label: labelWords(action.label), after: ` to ${m}.` };
+    case "unlabel":
+      return { before: "Removes ", label: labelWords(action.label), after: ` from ${m}.` };
+    case "system":
+      return action.add
+        ? { before: "Adds ", label: labelWords(action.label), after: ` to ${m}.` }
+        : { before: "Removes ", label: labelWords(action.label), after: ` from ${m}.` };
   }
 }
 
 /** The line as plain text. */
-export const deltaText = (line: DeltaLine) => `${line.before}${line.label ? labelText(line.label) : ""}${line.after ?? ""}`;
+export const deltaText = (line: DeltaLine) =>
+  `${line.before}${line.label ? labelText(line.label) : ""}${line.after ?? ""}`;
 
 /** The head, Allow and Deny words of a modify: one verb for one action, "Change labels" for several. */
-export function modifyWords(actions: readonly ModifyAction[], n: number): { tool: string; allow: string; deny: string } {
+export function modifyWords(
+  actions: readonly ModifyAction[],
+  n: number,
+): { tool: string; allow: string; deny: string } {
   const count = n.toLocaleString("en-US");
   const only = actions.length === 1 ? actions[0]! : null;
   switch (only?.kind) {
-    case "archive": return { tool: "Archive", allow: `Archive ${count}`, deny: "Don't archive" };
-    case "unarchive": return { tool: "Move to Inbox", allow: `Move ${count} to Inbox`, deny: "Don't move" };
-    case "mark_read": return { tool: "Mark read", allow: `Mark ${count} read`, deny: "Don't mark" };
-    case "mark_unread": return { tool: "Mark unread", allow: `Mark ${count} unread`, deny: "Don't mark" };
-    case "star": return { tool: "Star", allow: `Star ${count}`, deny: "Don't star" };
-    case "unstar": return { tool: "Remove star", allow: `Unstar ${count}`, deny: "Don't unstar" };
-    case "label": return { tool: "Add label", allow: `Label ${count}`, deny: "Don't label" };
-    case "unlabel": return { tool: "Remove label", allow: `Unlabel ${count}`, deny: "Don't unlabel" };
-    default: return { tool: "Change labels", allow: `Change ${count}`, deny: "Don't change" };
+    case "archive":
+      return { tool: "Archive", allow: `Archive ${count}`, deny: "Don't archive" };
+    case "unarchive":
+      return { tool: "Move to Inbox", allow: `Move ${count} to Inbox`, deny: "Don't move" };
+    case "mark_read":
+      return { tool: "Mark read", allow: `Mark ${count} read`, deny: "Don't mark" };
+    case "mark_unread":
+      return { tool: "Mark unread", allow: `Mark ${count} unread`, deny: "Don't mark" };
+    case "star":
+      return { tool: "Star", allow: `Star ${count}`, deny: "Don't star" };
+    case "unstar":
+      return { tool: "Remove star", allow: `Unstar ${count}`, deny: "Don't unstar" };
+    case "label":
+      return { tool: "Add label", allow: `Label ${count}`, deny: "Don't label" };
+    case "unlabel":
+      return { tool: "Remove label", allow: `Unlabel ${count}`, deny: "Don't unlabel" };
+    default:
+      return { tool: "Change labels", allow: `Change ${count}`, deny: "Don't change" };
   }
 }
 
@@ -174,17 +210,27 @@ export function modifyWords(actions: readonly ModifyAction[], n: number): { tool
 /** The gerund a standing choice names its entity with: `archive` → "archiving" (M5). */
 function gerund(action: ModifyAction | { kind: "drafts" }): string {
   switch (action.kind) {
-    case "archive": return "archiving";
-    case "unarchive": return "moving to Inbox";
-    case "mark_read": return "marking read";
-    case "mark_unread": return "marking unread";
-    case "star": return "starring";
-    case "unstar": return "removing stars";
-    case "drafts": return "saving drafts";
-    case "label": return `adding ${labelText(labelWords(action.label))}`;
-    case "unlabel": return `removing ${labelText(labelWords(action.label))}`;
+    case "archive":
+      return "archiving";
+    case "unarchive":
+      return "moving to Inbox";
+    case "mark_read":
+      return "marking read";
+    case "mark_unread":
+      return "marking unread";
+    case "star":
+      return "starring";
+    case "unstar":
+      return "removing stars";
+    case "drafts":
+      return "saving drafts";
+    case "label":
+      return `adding ${labelText(labelWords(action.label))}`;
+    case "unlabel":
+      return `removing ${labelText(labelWords(action.label))}`;
     // An irreversible action is never standing; the words exist only so the switch is total.
-    case "system": return `changing ${labelText(labelWords(action.label))}`;
+    case "system":
+      return `changing ${labelText(labelWords(action.label))}`;
   }
 }
 
@@ -193,7 +239,10 @@ function gerund(action: ModifyAction | { kind: "drafts" }): string {
  * chat, "Allow archiving for this chat" in a tainted one (M5). Several
  * actions are joined: "Always allow archiving and marking read".
  */
-export function standingLabel(actions: readonly (ModifyAction | { kind: "drafts" })[], tainted: boolean): string {
+export function standingLabel(
+  actions: readonly (ModifyAction | { kind: "drafts" })[],
+  tainted: boolean,
+): string {
   const what = joinAnd(actions.map(gerund));
   return tainted ? `Allow ${what} for this chat` : `Always allow ${what}`;
 }
@@ -206,10 +255,14 @@ interface Mailbox {
 }
 
 /** "To 1 · Cc 1 · Bcc 1 — 3 people get this". Bcc is counted before any address is shown (M2). A draft that is not sent says only the counts. */
-export function envelopeSummary(env: { to: readonly Mailbox[]; cc: readonly Mailbox[]; bcc: readonly Mailbox[] }, sends: boolean): string {
+export function envelopeSummary(
+  env: { to: readonly Mailbox[]; cc: readonly Mailbox[]; bcc: readonly Mailbox[] },
+  sends: boolean,
+): string {
   const counts = `To ${env.to.length} · Cc ${env.cc.length} · Bcc ${env.bcc.length}`;
   if (!sends) return counts;
-  const people = new Set([...env.to, ...env.cc, ...env.bcc].map((m) => m.address.toLowerCase())).size;
+  const people = new Set([...env.to, ...env.cc, ...env.bcc].map((m) => m.address.toLowerCase()))
+    .size;
   return `${counts} — ${people === 1 ? "1 person gets this" : `${people.toLocaleString("en-US")} people get this`}`;
 }
 
@@ -228,7 +281,8 @@ function hiddenIn(segments: readonly InvisibleSegment[]): number {
 const hiddenCount = (text: string) => hiddenIn(invisibleSegments(text));
 
 /** "1 hidden character", "3 hidden characters". */
-const hiddenWords = (n: number) => `${n.toLocaleString("en-US")} hidden ${n === 1 ? "character" : "characters"}`;
+const hiddenWords = (n: number) =>
+  `${n.toLocaleString("en-US")} hidden ${n === 1 ? "character" : "characters"}`;
 
 /**
  * The line under the envelope when any shown value held a hidden character
@@ -236,7 +290,9 @@ const hiddenWords = (n: number) => `${n.toLocaleString("en-US")} hidden ${n === 
  * `fields` lists each field with its text, in envelope order; `null` when
  * nothing was hidden.
  */
-export function hiddenSummary(fields: readonly [field: string, texts: readonly (string | null | undefined)[]][]): string | null {
+export function hiddenSummary(
+  fields: readonly [field: string, texts: readonly (string | null | undefined)[]][],
+): string | null {
   let total = 0;
   const named: string[] = [];
   for (const [field, texts] of fields) {
@@ -282,9 +338,22 @@ export function lineSegments(line: string): InvisibleSegment[] {
     if (part.charCodeAt(0) !== CR) {
       out.push(...invisibleSegments(part));
     } else if (part.length >= 3) {
-      out.push({ kind: "hidden", code: CR, count: part.length, marker: `‹${codeLabel(CR)} ×${part.length}›`, spoken: `${part.length} hidden characters: carriage return` });
+      out.push({
+        kind: "hidden",
+        code: CR,
+        count: part.length,
+        marker: `‹${codeLabel(CR)} ×${part.length}›`,
+        spoken: `${part.length} hidden characters: carriage return`,
+      });
     } else {
-      for (let i = 0; i < part.length; i++) out.push({ kind: "hidden", code: CR, count: 1, marker: `‹${codeLabel(CR)}›`, spoken: "hidden character: carriage return" });
+      for (let i = 0; i < part.length; i++)
+        out.push({
+          kind: "hidden",
+          code: CR,
+          count: 1,
+          marker: `‹${codeLabel(CR)}›`,
+          spoken: "hidden character: carriage return",
+        });
     }
   }
   return out;
@@ -302,7 +371,12 @@ export function bodyHeader(body: string, what = "Body"): string {
   const lines = lineCount(body);
   // The markers the body draws, line by line: a lone CR counts.
   const hidden = bodyLines(body).reduce((n, line) => n + hiddenIn(lineSegments(line)), 0);
-  return [`${what} · ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`, bodySize(body), "plain text", ...(hidden > 0 ? [hiddenWords(hidden)] : [])].join(" · ");
+  return [
+    `${what} · ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`,
+    bodySize(body),
+    "plain text",
+    ...(hidden > 0 ? [hiddenWords(hidden)] : []),
+  ].join(" · ");
 }
 
 /** The scroll region's name: "Message body, 41 lines", or "Quoted original, 5 lines". */
@@ -315,7 +389,8 @@ export const bodyRegionName = (body: string, what = "Message body") => {
 
 /** The label and note over the original a reply quotes: Google adds it below the draft, in a format Brain does not choose. */
 export const GOOGLE_QUOTED_LABEL = "Quoted by Google";
-export const GOOGLE_QUOTED_NOTE = "Google adds this below your draft, in its own format. Brain didn't write it.";
+export const GOOGLE_QUOTED_NOTE =
+  "Google adds this below your draft, in its own format. Brain didn't write it.";
 
 /** A draft field, as the undo notice names it: the envelope's own words, the subject and body in lower case. */
 const FIELD_WORDS = { to: "To", cc: "Cc", bcc: "Bcc", subject: "subject", body: "body" } as const;
@@ -360,14 +435,13 @@ export function linesBelow(count: number, bottomOf: (i: number) => number, fold:
 }
 
 /** "↓ 23 more lines". */
-export const moreLines = (n: number) => `↓ ${n.toLocaleString("en-US")} more ${n === 1 ? "line" : "lines"}`;
+export const moreLines = (n: number) =>
+  `↓ ${n.toLocaleString("en-US")} more ${n === 1 ? "line" : "lines"}`;
 
 /* ── A draft update's body change ─────────────────────────────────────── */
 
 /** One row of a body change: a removed, added or unchanged line, or a run of unchanged lines left out. */
-export type ChangeRow =
-  | { sign: "-" | "+" | " "; text: string }
-  | { sign: "…"; count: number };
+export type ChangeRow = { sign: "-" | "+" | " "; text: string } | { sign: "…"; count: number };
 
 /** The most cells the line comparison fills before it stops looking for a smaller change. */
 const MAX_CELLS = 1_000_000;
@@ -388,7 +462,12 @@ export function bodyChanges(before: string, after: string, context = 1): ChangeR
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
   const midA = a.slice(head, a.length - tail);
   const midB = b.slice(head, b.length - tail);
   if (midA.length === 0 && midB.length === 0) return [];
@@ -400,7 +479,10 @@ export function bodyChanges(before: string, after: string, context = 1): ChangeR
     const lcs = new Uint32Array((midA.length + 1) * w);
     for (let i = midA.length - 1; i >= 0; i--) {
       for (let j = midB.length - 1; j >= 0; j--) {
-        lcs[i * w + j] = midA[i] === midB[j] ? lcs[(i + 1) * w + j + 1]! + 1 : Math.max(lcs[(i + 1) * w + j]!, lcs[i * w + j + 1]!);
+        lcs[i * w + j] =
+          midA[i] === midB[j]
+            ? lcs[(i + 1) * w + j + 1]! + 1
+            : Math.max(lcs[(i + 1) * w + j]!, lcs[i * w + j + 1]!);
       }
     }
     let i = 0;
@@ -423,11 +505,16 @@ export function bodyChanges(before: string, after: string, context = 1): ChangeR
     for (const text of midB) middle.push({ sign: "+", text });
   }
 
-  const all = [...a.slice(0, head).map((text) => ({ sign: " " as const, text })), ...middle, ...a.slice(a.length - tail).map((text) => ({ sign: " " as const, text }))];
+  const all = [
+    ...a.slice(0, head).map((text) => ({ sign: " " as const, text })),
+    ...middle,
+    ...a.slice(a.length - tail).map((text) => ({ sign: " " as const, text })),
+  ];
   const near = all.map(() => false);
   all.forEach((row, k) => {
     if (row.sign === " ") return;
-    for (let d = -context; d <= context; d++) if (k + d >= 0 && k + d < all.length) near[k + d] = true;
+    for (let d = -context; d <= context; d++)
+      if (k + d >= 0 && k + d < all.length) near[k + d] = true;
   });
   const out: ChangeRow[] = [];
   let skipped = 0;
@@ -445,4 +532,5 @@ export function bodyChanges(before: string, after: string, context = 1): ChangeR
 }
 
 /** "3 unchanged lines". */
-export const unchangedLines = (n: number) => `${n.toLocaleString("en-US")} unchanged ${n === 1 ? "line" : "lines"}`;
+export const unchangedLines = (n: number) =>
+  `${n.toLocaleString("en-US")} unchanged ${n === 1 ? "line" : "lines"}`;

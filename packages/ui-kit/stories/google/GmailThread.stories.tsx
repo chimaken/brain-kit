@@ -1,7 +1,12 @@
 import preview from "#.storybook/preview";
 import { expect, waitFor } from "storybook/test";
 
-import { loomMessages, midQuoteMessage, spartaMessages, structuredMessages } from "../../fixtures/gmail.js";
+import {
+  loomMessages,
+  midQuoteMessage,
+  spartaMessages,
+  structuredMessages,
+} from "../../fixtures/gmail.js";
 import { GmailThread } from "../../src/google/GmailThread.js";
 import { STRUCTURED_LINE } from "../../src/google/shared.js";
 import { stage } from "../_stage.js";
@@ -20,7 +25,9 @@ const meta = preview.meta({
   args: { view: "content", messages: spartaMessages },
 });
 
-const toggles = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>("[data-gmail-thread-message] > button")];
+const toggles = (root: HTMLElement) => [
+  ...root.querySelectorAll<HTMLButtonElement>("[data-gmail-thread-message] > button"),
+];
 
 /** Two messages: the earlier one a row, the newest open. */
 export const TwoMessages = meta.story({
@@ -28,12 +35,18 @@ export const TwoMessages = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
-    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual([
+      "false",
+      "true",
+    ]);
     await expect(canvas.getByRole("heading", { name: "Leaving for Sparta" })).toBeVisible();
     await expect(canvas.getByRole("list", { name: "Messages, oldest first" })).toBeVisible();
     const strings = ["Leaving for Sparta", "Telemachus", "The island part is true"];
     const where = containment(canvasElement, strings);
-    await expect(where.unguarded, "nothing a stranger wrote sits outside an untrusted field").toEqual([]);
+    await expect(
+      where.unguarded,
+      "nothing a stranger wrote sits outside an untrusted field",
+    ).toEqual([]);
     await expect(where.guarded, "each one is on screen, inside one").toEqual(strings);
   },
 });
@@ -52,7 +65,9 @@ export const EarlierMessageOpens = meta.story({
     const panel = document.getElementById(row.getAttribute("aria-controls")!)!;
     await expect(panel.textContent).toContain("Menelaus has news of you");
     await expect(panel.textContent).toContain("telemachus@example.com");
-    await expect(panel.querySelector("[data-gmail-recipients]")!.textContent).toBe("to Odysseus · cc Penelope");
+    await expect(panel.querySelector("[data-gmail-recipients]")!.textContent).toBe(
+      "to Odysseus · cc Penelope",
+    );
     await holdsTogether(canvasElement, widthOf(parameters));
   },
 });
@@ -69,7 +84,11 @@ export const FiveMessagesFoldedAtRest = meta.story({
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
     await expect(canvas.getByRole("button", { name: "Show 2 earlier messages" })).toBeVisible();
-    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false", "true"]);
+    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual([
+      "false",
+      "false",
+      "true",
+    ]);
   },
 });
 export const FiveMessagesFoldedAtRestNarrow = FiveMessagesFoldedAtRest.extend({ ...narrow });
@@ -85,9 +104,17 @@ export const FiveMessagesFolded = meta.story({
     fold.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(document.activeElement).toBe(toggles(canvasElement)[0]));
-    await expect(document.activeElement).toHaveAccessibleName("Penelope, Tuesday 7 July 2026, 20:11");
+    await expect(document.activeElement).toHaveAccessibleName(
+      "Penelope, Tuesday 7 July 2026, 20:11",
+    );
     await expect(canvas.queryByRole("button", { name: /earlier message/ })).toBeNull();
-    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false", "false", "false", "true"]);
+    await expect(toggles(canvasElement).map((b) => b.getAttribute("aria-expanded"))).toEqual([
+      "false",
+      "false",
+      "false",
+      "false",
+      "true",
+    ]);
     await holdsTogether(canvasElement, widthOf(parameters));
   },
 });
@@ -100,10 +127,16 @@ export const QuotedHistoryCollapsed = meta.story({
   play: async ({ canvas, canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters));
     const open = canvasElement.querySelector<HTMLElement>("[data-gmail-thread-message='open']")!;
-    const toggle = canvas.getAllByRole("button", { name: "Show quoted text" }).find((b) => open.contains(b))!;
+    const toggle = canvas
+      .getAllByRole("button", { name: "Show quoted text" })
+      .find((b) => open.contains(b))!;
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(open.querySelector("[data-gmail-body]")!.textContent).not.toContain("Tell them it's for Laertes");
-    await expect(open.querySelector("[data-gmail-body]")!.textContent).toContain("Come home before the last of the wool.");
+    await expect(open.querySelector("[data-gmail-body]")!.textContent).not.toContain(
+      "Tell them it's for Laertes",
+    );
+    await expect(open.querySelector("[data-gmail-body]")!.textContent).toContain(
+      "Come home before the last of the wool.",
+    );
   },
 });
 export const QuotedHistoryCollapsedNarrow = QuotedHistoryCollapsed.extend({ ...narrow });
@@ -114,14 +147,18 @@ export const QuotedHistoryOpen = meta.story({
   ...desktop,
   play: async ({ canvas, canvasElement, userEvent, parameters }) => {
     const open = canvasElement.querySelector<HTMLElement>("[data-gmail-thread-message='open']")!;
-    const toggle = canvas.getAllByRole("button", { name: "Show quoted text" }).find((b) => open.contains(b))!;
+    const toggle = canvas
+      .getAllByRole("button", { name: "Show quoted text" })
+      .find((b) => open.contains(b))!;
     toggle.focus();
     await userEvent.keyboard("{Enter}");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(toggle).toHaveAccessibleName("Hide quoted text");
     await expect(document.activeElement, "focus stays on the control").toBe(toggle);
     const quoted = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-    await expect(quoted.textContent).toContain("On Fri, 10 Jul 2026 at 07:05, Odysseus <odysseus@example.com> wrote:");
+    await expect(quoted.textContent).toContain(
+      "On Fri, 10 Jul 2026 at 07:05, Odysseus <odysseus@example.com> wrote:",
+    );
     await expect(quoted.querySelectorAll("blockquote").length).toBeGreaterThan(0);
     await holdsTogether(canvasElement, widthOf(parameters));
   },
@@ -164,7 +201,8 @@ export const Structured = meta.story({
     await expect(canvas.getByRole("heading", { name: "Thread · 5 messages" })).toBeVisible();
     await expect(canvas.getByText(STRUCTURED_LINE)).toBeVisible();
     const text = canvasElement.textContent ?? "";
-    for (const word of ["Penelope", "Odysseus", "loom", "@", "Laertes"]) await expect(text).not.toContain(word);
+    for (const word of ["Penelope", "Odysseus", "loom", "@", "Laertes"])
+      await expect(text).not.toContain(word);
     await expect(canvasElement.querySelectorAll("[data-gmail-row='structured']")).toHaveLength(5);
   },
 });

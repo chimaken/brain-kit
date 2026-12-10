@@ -11,10 +11,28 @@
  * it never reaches the model. Nothing here asks Google, or anything else, to
  * name an item: it reads only what the call already received.
  */
-import type { McpDraft, McpMessage, McpSearchPage, McpThread } from "@schlessera/brain-common/internal/google-mcp";
-import { isRfc3339Timestamp, parseGoogleMailbox } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, type GmailReadPayload, type GmailSearchPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrants, type GoogleReadItemGapCause, type GoogleReadItemRecord, type GoogleReadNamedItem } from "./read-grants.js";
+import type {
+  McpDraft,
+  McpMessage,
+  McpSearchPage,
+  McpThread,
+} from "@schlessera/brain-common/internal/google-mcp";
+import {
+  isRfc3339Timestamp,
+  parseGoogleMailbox,
+} from "@schlessera/brain-common/internal/google-operations";
+import {
+  GOOGLE_READ_APPROVAL_LIMITS as LIMITS,
+  type GmailReadPayload,
+  type GmailSearchPayload,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_READ_ITEM_LIMITS,
+  type GoogleReadGrants,
+  type GoogleReadItemGapCause,
+  type GoogleReadItemRecord,
+  type GoogleReadNamedItem,
+} from "./read-grants.js";
 
 /** The mail one call's successful Google answers carried, by id. */
 export interface GoogleMailSeen {
@@ -30,8 +48,12 @@ export const mailSeen = (): GoogleMailSeen => ({ threads: new Map(), messages: n
  * a read's own fetch comes before any label check that reads its thread again.
  */
 export function seeMail(seen: GoogleMailSeen, operation: string, value: unknown): void {
-  const message = (record: McpMessage) => { if (!seen.messages.has(record.id)) seen.messages.set(record.id, record); };
-  const thread = (id: string, messages: readonly McpMessage[]) => { if (!seen.threads.has(id)) seen.threads.set(id, messages); };
+  const message = (record: McpMessage) => {
+    if (!seen.messages.has(record.id)) seen.messages.set(record.id, record);
+  };
+  const thread = (id: string, messages: readonly McpMessage[]) => {
+    if (!seen.threads.has(id)) seen.threads.set(id, messages);
+  };
   switch (operation) {
     case "gmail.search":
       for (const hit of (value as McpSearchPage).threads) thread(hit.id, hit.messages ?? []);
@@ -63,7 +85,10 @@ function cut(text: string, max: number): string {
 }
 
 /** A name as the card may show it: bounded, or null when there is none. */
-function bounded(value: string | null | undefined, max: number): { text: string | null; truncated: boolean } {
+function bounded(
+  value: string | null | undefined,
+  max: number,
+): { text: string | null; truncated: boolean } {
   if (typeof value !== "string" || value.trim() === "") return { text: null, truncated: false };
   const text = cut(value, max);
   return { text, truncated: text.length < value.length };
@@ -71,7 +96,10 @@ function bounded(value: string | null | undefined, max: number): { text: string 
 
 /** When a message was received: Gmail's internal date, else its RFC 3339 date; null when neither holds. */
 function instant(message: McpMessage): string | null {
-  const ms = typeof message.internalDate === "string" && /^\d{1,16}$/.test(message.internalDate) ? Number(message.internalDate) : Number.NaN;
+  const ms =
+    typeof message.internalDate === "string" && /^\d{1,16}$/.test(message.internalDate)
+      ? Number(message.internalDate)
+      : Number.NaN;
   if (Number.isSafeInteger(ms) && ms <= 8_640_000_000_000_000) {
     const iso = new Date(ms).toISOString();
     if (isRfc3339Timestamp(iso)) return iso;
@@ -90,7 +118,9 @@ function senderName(message: McpMessage): string | null {
   const parsed = parseGoogleMailbox(sender);
   if (parsed.ok && parsed.mailbox.display_name?.trim()) return parsed.mailbox.display_name;
   const address = (parsed.ok ? parsed.mailbox.address : sender).toLowerCase();
-  const entry = message.addressDisplayNames?.find(name => name.emailAddress.trim().toLowerCase() === address && name.displayName?.trim());
+  const entry = message.addressDisplayNames?.find(
+    (name) => name.emailAddress.trim().toLowerCase() === address && name.displayName?.trim(),
+  );
   return entry?.displayName ?? null;
 }
 
@@ -101,7 +131,10 @@ function newest(messages: readonly McpMessage[]): McpMessage | undefined {
   for (const message of messages) {
     const when = instant(message);
     const at = when === null ? Number.NaN : Date.parse(when);
-    if (Number.isFinite(at) && at >= latest) { found = message; latest = at; }
+    if (Number.isFinite(at) && at >= latest) {
+      found = message;
+      latest = at;
+    }
   }
   return found ?? messages.at(-1);
 }
@@ -112,8 +145,10 @@ function named(message: McpMessage | undefined): GoogleReadNamedItem {
   const sender = bounded(senderName(message), LIMITS.senderChars);
   return {
     known: true,
-    subject: subject.text, ...(subject.truncated ? { subjectTruncated: true } : {}),
-    sender: sender.text, ...(sender.truncated ? { senderTruncated: true } : {}),
+    subject: subject.text,
+    ...(subject.truncated ? { subjectTruncated: true } : {}),
+    sender: sender.text,
+    ...(sender.truncated ? { senderTruncated: true } : {}),
     date: instant(message),
   };
 }
@@ -126,16 +161,31 @@ function named(message: McpMessage | undefined): GoogleReadNamedItem {
  * bound keeps the thread and its first messages, and says how many it cut, so
  * storage marks the gap in the transaction that keeps the rest (round 3 F4).
  */
-export function itemsOf(result: GmailSearchPayload | GmailReadPayload, seen: GoogleMailSeen): { records: GoogleReadItemRecord[]; cut: number } {
+export function itemsOf(
+  result: GmailSearchPayload | GmailReadPayload,
+  seen: GoogleMailSeen,
+): { records: GoogleReadItemRecord[]; cut: number } {
   const records: GoogleReadItemRecord[] = [];
-  const thread = (id: string) => records.push({ kind: "thread", id, item: named(newest(seen.threads.get(id) ?? [])) });
-  const message = (id: string) => records.push({ kind: "message", id, item: named(seen.messages.get(id)) });
+  const thread = (id: string) =>
+    records.push({ kind: "thread", id, item: named(newest(seen.threads.get(id) ?? [])) });
+  const message = (id: string) =>
+    records.push({ kind: "message", id, item: named(seen.messages.get(id)) });
   switch (result.kind) {
-    case "search": for (const hit of result.threads) thread(hit.thread_id); break;
-    case "thread": thread(result.thread_id); for (const item of result.messages) message(item.message_id); break;
-    case "message": message(result.message.message_id); break;
-    case "draft": if (result.message) message(result.message.message_id); break;
-    case "labels": break;
+    case "search":
+      for (const hit of result.threads) thread(hit.thread_id);
+      break;
+    case "thread":
+      thread(result.thread_id);
+      for (const item of result.messages) message(item.message_id);
+      break;
+    case "message":
+      message(result.message.message_id);
+      break;
+    case "draft":
+      if (result.message) message(result.message.message_id);
+      break;
+    case "labels":
+      break;
   }
   const kept = records.slice(0, GOOGLE_READ_ITEM_LIMITS.perSession);
   return { records: kept, cut: records.length - kept.length };
@@ -156,8 +206,15 @@ export function errorClass(error: unknown): string {
  * writes it again on the chat's next call or card. Only those chats are held,
  * one entry each, until their write lands.
  */
-export function createItemGaps(store: Pick<GoogleReadGrants, "markItemGap">, report: (message: string) => void, now: () => number) {
-  const held = new Map<string, { since: number; cause: GoogleReadItemGapCause; detail: string | null }>();
+export function createItemGaps(
+  store: Pick<GoogleReadGrants, "markItemGap">,
+  report: (message: string) => void,
+  now: () => number,
+) {
+  const held = new Map<
+    string,
+    { since: number; cause: GoogleReadItemGapCause; detail: string | null }
+  >();
   async function write(sessionId: string): Promise<void> {
     const gap = held.get(sessionId);
     if (!gap) return;
@@ -165,14 +222,19 @@ export function createItemGaps(store: Pick<GoogleReadGrants, "markItemGap">, rep
       await store.markItemGap(sessionId, gap.since, gap.cause, gap.detail);
       if (held.get(sessionId) === gap) held.delete(sessionId);
     } catch (error) {
-      report(`Gmail read cards in chat ${sessionId}: the record's gap (${gap.cause}) could not be saved (${errorClass(error)}); it is held in memory and saved again on the chat's next Gmail call.`);
+      report(
+        `Gmail read cards in chat ${sessionId}: the record's gap (${gap.cause}) could not be saved (${errorClass(error)}); it is held in memory and saved again on the chat's next Gmail call.`,
+      );
     }
   }
   return {
     /** Marks the chat incomplete, reports why, and saves the mark. */
     async mark(sessionId: string, cause: GoogleReadItemGapCause, error: unknown): Promise<void> {
-      if (!held.has(sessionId)) held.set(sessionId, { since: now(), cause, detail: errorClass(error) });
-      report(`Gmail read cards in chat ${sessionId} can no longer say a mail is not from its results: a result's names were not recorded (${cause}, ${errorClass(error)}).`);
+      if (!held.has(sessionId))
+        held.set(sessionId, { since: now(), cause, detail: errorClass(error) });
+      report(
+        `Gmail read cards in chat ${sessionId} can no longer say a mail is not from its results: a result's names were not recorded (${cause}, ${errorClass(error)}).`,
+      );
       await write(sessionId);
     },
     /** Whether a gap is held in memory, unsaved, for this chat. */

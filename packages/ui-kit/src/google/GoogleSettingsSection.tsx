@@ -8,7 +8,13 @@ import { StatusDot } from "../primitives/StatusDot.js";
 import { Surface } from "../primitives/Surface.js";
 import { Placeholder } from "../states/Placeholder.js";
 import { accent, color, font } from "../tokens.js";
-import { scopeWords, serviceWords, type GoogleAccountView, type GoogleEndpointView, type GoogleScopeView } from "./google-settings.js";
+import {
+  scopeWords,
+  serviceWords,
+  type GoogleAccountView,
+  type GoogleEndpointView,
+  type GoogleScopeView,
+} from "./google-settings.js";
 import { CAPS, Command } from "./shared.js";
 
 /**
@@ -64,9 +70,23 @@ export interface GoogleSettingsSectionProps {
   disconnect?: ReactNode;
 }
 
-const text: CSSProperties = { margin: 0, font: `400 12.5px/1.55 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
-const note: CSSProperties = { margin: 0, font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute, overflowWrap: "anywhere" };
-const mono: CSSProperties = { font: `500 11px/1.45 ${font.mono}`, color: color.inkDim, overflowWrap: "anywhere" };
+const text: CSSProperties = {
+  margin: 0,
+  font: `400 12.5px/1.55 ${font.body}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
+const note: CSSProperties = {
+  margin: 0,
+  font: `400 11.5px/1.5 ${font.body}`,
+  color: color.inkMute,
+  overflowWrap: "anywhere",
+};
+const mono: CSSProperties = {
+  font: `500 11px/1.45 ${font.mono}`,
+  color: color.inkDim,
+  overflowWrap: "anywhere",
+};
 const sub: CSSProperties = { margin: 0, font: `600 12.5px/1.35 ${font.body}`, color: color.ink };
 
 type Status = { label: string; tone: "teal" | "red" | "gold" | "neutral" };
@@ -80,38 +100,86 @@ function statusOf(account: GoogleAccountView): Status {
 
 const CAUSE_WORDS: Record<NonNullable<GoogleAccountView["revocation"]>["cause"], string> = {
   refresh_refused: "Google refused to renew Brain's access: it was revoked at Google.",
-  record_unreadable: "Brain kept a record that Google revoked its access, and can't read that record now.",
+  record_unreadable:
+    "Brain kept a record that Google revoked its access, and can't read that record now.",
 };
 
 export function GoogleSettingsSection(p: GoogleSettingsSectionProps) {
   const id = useId();
   const Title = `h${p.headingLevel ?? 2}` as "h2";
-  const account = p.state === "ready" ? p.account ?? null : null;
+  const account = p.state === "ready" ? (p.account ?? null) : null;
   const status = account ? statusOf(account) : null;
   // Restricted offers only the purge: no endpoint check, no children.
   const restricted = Boolean(account?.revocation);
   return (
-    <section aria-labelledby={`${id}-title`} style={{ display: "flex", flexDirection: "column", gap: 18, boxSizing: "border-box", width: "100%", minWidth: 0 }} data-google-settings={p.state}>
+    <section
+      aria-labelledby={`${id}-title`}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 18,
+        boxSizing: "border-box",
+        width: "100%",
+        minWidth: 0,
+      }}
+      data-google-settings={p.state}
+    >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
         <Icon icon="mail" size={16} color={accent.amber.ink} />
-        <Title id={`${id}-title`} style={{ margin: 0, flex: 1, minWidth: 0, font: `600 16px/1.3 ${font.body}`, color: color.ink }}>Google</Title>
-        {status ? <Chip label={status.label} tone={status.tone} variant="soft" mono={false} /> : null}
+        <Title
+          id={`${id}-title`}
+          style={{
+            margin: 0,
+            flex: 1,
+            minWidth: 0,
+            font: `600 16px/1.3 ${font.body}`,
+            color: color.ink,
+          }}
+        >
+          Google
+        </Title>
+        {status ? (
+          <Chip label={status.label} tone={status.tone} variant="soft" mono={false} />
+        ) : null}
       </div>
 
       {p.state === "loading" ? <Placeholder variant="loading" lines={3} /> : null}
       {p.state === "failed" ? (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }} data-google-settings-failed="">
+        <div
+          style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}
+          data-google-settings-failed=""
+        >
           <div role="alert" style={{ alignSelf: "stretch" }}>
-            <Callout tone="red" variant="banner" icon="failed" text="Couldn't load Google settings. Nothing has changed." />
+            <Callout
+              tone="red"
+              variant="banner"
+              icon="failed"
+              text="Couldn't load Google settings. Nothing has changed."
+            />
           </div>
-          {p.onRetry ? <Button label="Try again" icon="retry" tone="ghost" size="sm" block={false} reach onClick={p.onRetry} /> : null}
+          {p.onRetry ? (
+            <Button
+              label="Try again"
+              icon="retry"
+              tone="ghost"
+              size="sm"
+              block={false}
+              reach
+              onClick={p.onRetry}
+            />
+          ) : null}
         </div>
       ) : null}
 
       {p.state === "ready" ? (
         <>
           <AccountCard account={account} onOpenDisconnect={p.onOpenDisconnect} />
-          <Endpoints level={((p.headingLevel ?? 2) + 1) as 3 | 4 | 5} endpoints={p.endpoints ?? []} checking={p.checking === true} onCheck={restricted ? undefined : p.onCheckEndpoints} />
+          <Endpoints
+            level={((p.headingLevel ?? 2) + 1) as 3 | 4 | 5}
+            endpoints={p.endpoints ?? []}
+            checking={p.checking === true}
+            onCheck={restricted ? undefined : p.onCheckEndpoints}
+          />
           {p.disconnect || (restricted ? null : p.children)}
         </>
       ) : null}
@@ -123,16 +191,30 @@ export function GoogleSettingsSection(p: GoogleSettingsSectionProps) {
 const notConnected = (account: GoogleAccountView): boolean =>
   !account.revocation && account.state === "unavailable" && account.reason === "token_missing";
 
-function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView | null; onOpenDisconnect?: () => void }) {
+function AccountCard({
+  account,
+  onOpenDisconnect,
+}: {
+  account: GoogleAccountView | null;
+  onOpenDisconnect?: () => void;
+}) {
   if (!account || notConnected(account)) {
     return (
       <Surface emphasis="hairline" pad={13}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }} data-google-account-card="none">
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: 6 }}
+          data-google-account-card="none"
+        >
           <p style={text}>No Google account is connected.</p>
           <p style={note}>
-            Connect one on the host with <Command>brain google connect</Command>, then name it in your policy.
+            Connect one on the host with <Command>brain google connect</Command>, then name it in
+            your policy.
           </p>
-          {account?.detail ? <p style={note} data-google-account-detail="">{account.detail}</p> : null}
+          {account?.detail ? (
+            <p style={note} data-google-account-detail="">
+              {account.detail}
+            </p>
+          ) : null}
         </div>
       </Surface>
     );
@@ -140,13 +222,27 @@ function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView
   const restricted = account.revocation;
   return (
     <Surface emphasis="hairline" pad={13}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }} data-google-account-card={restricted ? "restricted" : account.state}>
+      <div
+        style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}
+        data-google-account-card={restricted ? "restricted" : account.state}
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <span style={{ ...CAPS, display: "block" }}>Account</span>
           {account.email !== null ? (
-            <span style={{ font: `600 13.5px/1.4 ${font.mono}`, color: color.ink, overflowWrap: "anywhere" }} data-google-account-email="">{account.email}</span>
+            <span
+              style={{
+                font: `600 13.5px/1.4 ${font.mono}`,
+                color: color.ink,
+                overflowWrap: "anywhere",
+              }}
+              data-google-account-email=""
+            >
+              {account.email}
+            </span>
           ) : (
-            <span style={text} data-google-account-unknown="">Brain can't tell which account this is.</span>
+            <span style={text} data-google-account-unknown="">
+              Brain can't tell which account this is.
+            </span>
           )}
           {account.connectedAt ? (
             <span style={note} data-google-account-connected="">
@@ -156,35 +252,93 @@ function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView
         </div>
 
         {restricted ? (
-          <div role="note" aria-label="Access revoked" style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 10, border: `1px solid ${accent.red.ink}` }} data-google-restricted={restricted.cause}>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, font: `600 12.5px/1.4 ${font.body}`, color: accent.red.ink }}>
+          <div
+            role="note"
+            aria-label="Access revoked"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: 12,
+              borderRadius: 10,
+              border: `1px solid ${accent.red.ink}`,
+            }}
+            data-google-restricted={restricted.cause}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                font: `600 12.5px/1.4 ${font.body}`,
+                color: accent.red.ink,
+              }}
+            >
               <Icon icon="policy-restricted" size={14} color={accent.red.ink} />
-              <span>Google revoked Brain's access{restricted.at ? <> on <time title={restricted.at.full}>{restricted.at.short}</time></> : null}</span>
+              <span>
+                Google revoked Brain's access
+                {restricted.at ? (
+                  <>
+                    {" "}
+                    on <time title={restricted.at.full}>{restricted.at.short}</time>
+                  </>
+                ) : null}
+              </span>
             </div>
-            <p style={text} data-google-restricted-cause="">{CAUSE_WORDS[restricted.cause]}</p>
-            <p style={text}>No Google call runs for this account. Its data stays on this host until you confirm the purge. Reconnecting clears this.</p>
-            {!restricted.kept ? <p style={note} data-google-restricted-unkept="">Brain couldn't save this record, so after a restart it learns it from Google again.</p> : null}
+            <p style={text} data-google-restricted-cause="">
+              {CAUSE_WORDS[restricted.cause]}
+            </p>
+            <p style={text}>
+              No Google call runs for this account. Its data stays on this host until you confirm
+              the purge. Reconnecting clears this.
+            </p>
+            {!restricted.kept ? (
+              <p style={note} data-google-restricted-unkept="">
+                Brain couldn't save this record, so after a restart it learns it from Google again.
+              </p>
+            ) : null}
             {onOpenDisconnect ? (
               <div>
-                <Button label="Purge and disconnect…" tone="danger" size="sm" block={false} reach onClick={onOpenDisconnect} />
+                <Button
+                  label="Purge and disconnect…"
+                  tone="danger"
+                  size="sm"
+                  block={false}
+                  reach
+                  onClick={onOpenDisconnect}
+                />
               </div>
             ) : null}
           </div>
         ) : account.state === "unavailable" ? (
           <div data-google-unavailable={account.reason ?? ""}>
             <Callout tone="gold" variant="boxed" icon="unverified">
-              <span style={{ display: "block" }}>{account.detail ?? "Google can't be used on this host right now."}</span>
-              {account.reason ? <span style={{ ...mono, display: "block", marginTop: 2 }}>{account.reason}</span> : null}
+              <span style={{ display: "block" }}>
+                {account.detail ?? "Google can't be used on this host right now."}
+              </span>
+              {account.reason ? (
+                <span style={{ ...mono, display: "block", marginTop: 2 }}>{account.reason}</span>
+              ) : null}
             </Callout>
           </div>
         ) : null}
 
         {!restricted && account.scopes ? <Scopes scopes={account.scopes} /> : null}
-        {!restricted ? <WriteLine write={account.write} policyWrites={account.policyWrites} /> : null}
+        {!restricted ? (
+          <WriteLine write={account.write} policyWrites={account.policyWrites} />
+        ) : null}
 
         {onOpenDisconnect && !restricted ? (
           <div>
-            <Button label="Disconnect…" tone="quiet" size="sm" block={false} reach ariaLabel={`Disconnect ${account.email ?? "Google"}…`} onClick={onOpenDisconnect} />
+            <Button
+              label="Disconnect…"
+              tone="quiet"
+              size="sm"
+              block={false}
+              reach
+              ariaLabel={`Disconnect ${account.email ?? "Google"}…`}
+              onClick={onOpenDisconnect}
+            />
           </div>
         ) : null}
       </div>
@@ -193,26 +347,91 @@ function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView
 }
 
 function scopeStatus(scope: GoogleScopeView): { words: string; color: string; weight: number } {
-  if (!scope.granted) return scope.needed ? { words: "Not granted · your policy needs it", color: accent.red.ink, weight: 600 } : { words: "Not granted", color: color.inkMute, weight: 400 };
-  return scope.needed ? { words: "Granted", color: accent.teal.ink, weight: 600 } : { words: "Granted · your policy doesn't use it", color: color.inkMute, weight: 400 };
+  if (!scope.granted)
+    return scope.needed
+      ? { words: "Not granted · your policy needs it", color: accent.red.ink, weight: 600 }
+      : { words: "Not granted", color: color.inkMute, weight: 400 };
+  return scope.needed
+    ? { words: "Granted", color: accent.teal.ink, weight: 600 }
+    : { words: "Granted · your policy doesn't use it", color: color.inkMute, weight: 400 };
 }
 
 function Scopes({ scopes }: { scopes: readonly GoogleScopeView[] }) {
   const id = useId();
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-scopes="">
-      <span id={`${id}-title`} style={{ ...CAPS, display: "block" }}>Access</span>
-      <ul role="list" aria-labelledby={`${id}-title`} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+      data-google-scopes=""
+    >
+      <span id={`${id}-title`} style={{ ...CAPS, display: "block" }}>
+        Access
+      </span>
+      <ul
+        role="list"
+        aria-labelledby={`${id}-title`}
+        style={{
+          margin: 0,
+          padding: 0,
+          listStyle: "none",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
         {scopes.map((scope) => {
           const words = scopeWords(scope.scope);
           const status = scopeStatus(scope);
           return (
-            <li key={scope.scope} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 10, rowGap: 1, minWidth: 0 }} data-google-scope={scope.granted ? (scope.needed ? "granted" : "broader") : scope.needed ? "missing" : "absent"}>
-              <span style={{ flex: "999 1 160px", minWidth: 0, display: "flex", flexDirection: "column" }}>
-                <span style={{ font: `500 12.5px/1.4 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }} data-google-scope-name="">{words ?? scope.scope}</span>
+            <li
+              key={scope.scope}
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                columnGap: 10,
+                rowGap: 1,
+                minWidth: 0,
+              }}
+              data-google-scope={
+                scope.granted
+                  ? scope.needed
+                    ? "granted"
+                    : "broader"
+                  : scope.needed
+                    ? "missing"
+                    : "absent"
+              }
+            >
+              <span
+                style={{
+                  flex: "999 1 160px",
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <span
+                  style={{
+                    font: `500 12.5px/1.4 ${font.body}`,
+                    color: color.ink,
+                    overflowWrap: "anywhere",
+                  }}
+                  data-google-scope-name=""
+                >
+                  {words ?? scope.scope}
+                </span>
                 {words ? <span style={mono}>{scope.scope}</span> : null}
               </span>
-              <span style={{ flex: "1 1 auto", font: `${status.weight} 11.5px/1.4 ${font.body}`, color: status.color }} data-google-scope-status="">{status.words}</span>
+              <span
+                style={{
+                  flex: "1 1 auto",
+                  font: `${status.weight} 11.5px/1.4 ${font.body}`,
+                  color: status.color,
+                }}
+                data-google-scope-status=""
+              >
+                {status.words}
+              </span>
             </li>
           );
         })}
@@ -231,45 +450,75 @@ function WriteLine({ write, policyWrites }: { write: boolean | null; policyWrite
   let words: ReactNode;
   let tone: string = color.inkDim;
   if (write) {
-    words = policyWrites ? "Brain uses it only for the changes your policy allows." : "Your policy allows no changes, so Brain doesn't use it.";
+    words = policyWrites
+      ? "Brain uses it only for the changes your policy allows."
+      : "Your policy allows no changes, so Brain doesn't use it.";
   } else if (policyWrites) {
     tone = accent.gold.ink;
     words = (
       <>
-        Without write permission, every change your policy allows is refused. Reconnect with <Command>brain google connect --write</Command> to grant it.
+        Without write permission, every change your policy allows is refused. Reconnect with{" "}
+        <Command>brain google connect --write</Command> to grant it.
       </>
     );
   } else {
     words = "Your policy allows no changes, so nothing is missing.";
   }
   return (
-    <p style={{ ...text, display: "flex", gap: 7, alignItems: "flex-start", color: tone }} data-google-write={write ? "granted" : "read_only"}>
+    <p
+      style={{ ...text, display: "flex", gap: 7, alignItems: "flex-start", color: tone }}
+      data-google-write={write ? "granted" : "read_only"}
+    >
       <span aria-hidden="true" style={{ flex: "none", display: "inline-flex", paddingTop: 3 }}>
         <Icon icon={write ? "edit" : "secure"} size={12} color={tone} />
       </span>
       <span style={{ minWidth: 0 }}>
-        <span style={{ fontWeight: 600 }}>{write ? "Write permission granted. " : "Read only. "}</span>
+        <span style={{ fontWeight: 600 }}>
+          {write ? "Write permission granted. " : "Read only. "}
+        </span>
         {words}
       </span>
     </p>
   );
 }
 
-const ENDPOINT_WORDS: Record<GoogleEndpointView["state"], { words: string; tone: "teal" | "red" | "neutral" }> = {
+const ENDPOINT_WORDS: Record<
+  GoogleEndpointView["state"],
+  { words: string; tone: "teal" | "red" | "neutral" }
+> = {
   answering: { words: "Answering", tone: "teal" },
   not_answering: { words: "Not answering", tone: "red" },
   unchecked: { words: "Not checked yet", tone: "neutral" },
 };
 
-function Endpoints({ level, endpoints, checking, onCheck }: { level: 3 | 4 | 5; endpoints: readonly GoogleEndpointView[]; checking: boolean; onCheck?: () => void }) {
+function Endpoints({
+  level,
+  endpoints,
+  checking,
+  onCheck,
+}: {
+  level: 3 | 4 | 5;
+  endpoints: readonly GoogleEndpointView[];
+  checking: boolean;
+  onCheck?: () => void;
+}) {
   const id = useId();
   const Heading = `h${level}` as "h3";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-google-endpoints="">
-      <Heading id={`${id}-title`} style={sub}>Google's MCP endpoints</Heading>
-      <p style={note}>The Google services Brain calls from this host, and whether each answered its last check.</p>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+      data-google-endpoints=""
+    >
+      <Heading id={`${id}-title`} style={sub}>
+        Google's MCP endpoints
+      </Heading>
+      <p style={note}>
+        The Google services Brain calls from this host, and whether each answered its last check.
+      </p>
       {endpoints.length === 0 ? (
-        <p style={{ ...note, color: color.inkDim }}>No endpoint is in use: no Google service is turned on in your policy.</p>
+        <p style={{ ...note, color: color.inkDim }}>
+          No endpoint is in use: no Google service is turned on in your policy.
+        </p>
       ) : (
         <Surface pad={0}>
           <ul className="bk-google-list" role="list" aria-labelledby={`${id}-title`}>
@@ -278,14 +527,43 @@ function Endpoints({ level, endpoints, checking, onCheck }: { level: 3 | 4 | 5; 
               return (
                 <li
                   key={endpoint.url}
-                  style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, padding: "11px 13px", borderBottom: i === endpoints.length - 1 ? "none" : `1px solid ${color.line}`, minWidth: 0 }}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    columnGap: 12,
+                    rowGap: 4,
+                    padding: "11px 13px",
+                    borderBottom: i === endpoints.length - 1 ? "none" : `1px solid ${color.line}`,
+                    minWidth: 0,
+                  }}
                   data-google-endpoint={endpoint.state}
                 >
-                  <span style={{ flex: "999 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
-                    <span style={{ font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}>{serviceWords(endpoint.service)}</span>
+                  <span
+                    style={{
+                      flex: "999 1 200px",
+                      minWidth: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 1,
+                    }}
+                  >
+                    <span style={{ font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}>
+                      {serviceWords(endpoint.service)}
+                    </span>
                     <span style={mono}>{endpoint.url}</span>
                   </span>
-                  <span style={{ flex: "1 1 auto", display: "inline-flex", alignItems: "center", gap: 6, font: `500 11.5px/1.4 ${font.body}`, color: accent[state.tone].ink }} data-google-endpoint-state="">
+                  <span
+                    style={{
+                      flex: "1 1 auto",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      font: `500 11.5px/1.4 ${font.body}`,
+                      color: accent[state.tone].ink,
+                    }}
+                    data-google-endpoint-state=""
+                  >
                     <StatusDot tone={state.tone} />
                     <span>
                       {state.words}
@@ -305,9 +583,18 @@ function Endpoints({ level, endpoints, checking, onCheck }: { level: 3 | 4 | 5; 
       )}
       {onCheck && endpoints.length > 0 ? (
         <div>
-          <Button label={checking ? "Checking…" : "Check again"} icon="retry" tone="ghost" size="sm" block={false} reach ariaDisabled={checking} onClick={() => {
-            if (!checking) onCheck();
-          }} />
+          <Button
+            label={checking ? "Checking…" : "Check again"}
+            icon="retry"
+            tone="ghost"
+            size="sm"
+            block={false}
+            reach
+            ariaDisabled={checking}
+            onClick={() => {
+              if (!checking) onCheck();
+            }}
+          />
         </div>
       ) : null}
     </div>

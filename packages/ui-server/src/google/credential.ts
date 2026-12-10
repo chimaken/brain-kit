@@ -49,19 +49,41 @@
  */
 import { googleAccountsMatch } from "@schlessera/brain-common/internal/google-operations";
 import {
-  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, googleTokenKeyProblem,
-  type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReadFailure, type GoogleTokenRecord,
+  createGoogleTokenReader,
+  createGoogleTokenSession,
+  GOOGLE_GMAIL_WRITE_SCOPE,
+  googleTokenKeyProblem,
+  type GoogleTokenEvent,
+  type GoogleTokenFetch,
+  type GoogleTokenReadFailure,
+  type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleHostEnv } from "../config/env.js";
-import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeLayout, type GoogleHomeReason, type GoogleWorkerMasks } from "./home.js";
+import {
+  checkGoogleHome,
+  googleHomeAreas,
+  GOOGLE_HOME_REASONS,
+  type GoogleHomeLayout,
+  type GoogleHomeReason,
+  type GoogleWorkerMasks,
+} from "./home.js";
 
 /** Why Google is unavailable on this host. */
 export const GOOGLE_UNAVAILABLE_REASONS = [
   ...GOOGLE_HOME_REASONS,
-  "token_key_unset", "token_key_short", "token_missing", "token_unreadable", "token_malformed", "token_unsupported", "token_key_mismatch",
-  "token_changed", "account_mismatch", "revoked", "probe_failed",
+  "token_key_unset",
+  "token_key_short",
+  "token_missing",
+  "token_unreadable",
+  "token_malformed",
+  "token_unsupported",
+  "token_key_mismatch",
+  "token_changed",
+  "account_mismatch",
+  "revoked",
+  "probe_failed",
 ] as const;
-export type GoogleUnavailableReason = typeof GOOGLE_UNAVAILABLE_REASONS[number];
+export type GoogleUnavailableReason = (typeof GOOGLE_UNAVAILABLE_REASONS)[number];
 
 /**
  * What later surfaces read: the home and its check, whether the token file
@@ -135,8 +157,15 @@ export interface GoogleCredential {
    * `status()` reports it, synchronously immediately before it is returned
    * (#5563).
    */
-  accessToken(signal: AbortSignal, expectedAccount?: string,
-    issued?: (identity: Pick<GoogleAvailabilityStatus, "connectedAt"> & { account: NonNullable<GoogleAvailabilityStatus["account"]> }) => void): Promise<string>;
+  accessToken(
+    signal: AbortSignal,
+    expectedAccount?: string,
+    issued?: (
+      identity: Pick<GoogleAvailabilityStatus, "connectedAt"> & {
+        account: NonNullable<GoogleAvailabilityStatus["account"]>;
+      },
+    ) => void,
+  ): Promise<string>;
   /**
    * `McpConnection.onInvalidToken`: Google rejected a token. Forces a
    * refresh of the grant the file holds now, and answers true only when
@@ -154,27 +183,54 @@ export interface GoogleCredential {
    * scope refuses `unavailable/write_scope_missing` (#5518), so the write
    * engine stops before any pre-read, card or Google request.
    */
-  resolveAccount(expectedAccount: string): Promise<{ ok: true; value: string } | { ok: false; error: import("@schlessera/brain-common/internal/google-operations").GoogleError }>;
+  resolveAccount(expectedAccount: string): Promise<
+    | { ok: true; value: string }
+    | {
+        ok: false;
+        error: import("@schlessera/brain-common/internal/google-operations").GoogleError;
+      }
+  >;
 }
 
-const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason | "probe_failed">, string>> = {
-  token_key_unset: "BRAIN_UI_GOOGLE_TOKEN_KEY is not set. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account.",
-  token_key_short: "BRAIN_UI_GOOGLE_TOKEN_KEY is shorter than 32 characters. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account again.",
-  token_missing: "BRAIN_UI_GOOGLE_HOME holds no token file. Connect an account into it from the host's shell.",
-  token_unreadable: "The token file in BRAIN_UI_GOOGLE_HOME cannot be read by the user the server runs as.",
-  token_malformed: "The token file in BRAIN_UI_GOOGLE_HOME is not a sealed token record. Connect the account again.",
-  token_unsupported: "The token file in BRAIN_UI_GOOGLE_HOME was written in a format this host does not read. Connect the account again with this release.",
-  token_key_mismatch: "The token file in BRAIN_UI_GOOGLE_HOME does not open with BRAIN_UI_GOOGLE_TOKEN_KEY: the key differs from the one it was written with, or the file was changed. "
-    + "Restore the key, or connect the account again.",
-  account_mismatch: "The connected Google account differs from the policy account. Connect the policy account again.",
-  token_changed: "The token file changed while a token was being fetched; the next call uses the account it holds now.",
-  revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
+const DETAILS: Readonly<
+  Record<Exclude<GoogleUnavailableReason, GoogleHomeReason | "probe_failed">, string>
+> = {
+  token_key_unset:
+    "BRAIN_UI_GOOGLE_TOKEN_KEY is not set. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account.",
+  token_key_short:
+    "BRAIN_UI_GOOGLE_TOKEN_KEY is shorter than 32 characters. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account again.",
+  token_missing:
+    "BRAIN_UI_GOOGLE_HOME holds no token file. Connect an account into it from the host's shell.",
+  token_unreadable:
+    "The token file in BRAIN_UI_GOOGLE_HOME cannot be read by the user the server runs as.",
+  token_malformed:
+    "The token file in BRAIN_UI_GOOGLE_HOME is not a sealed token record. Connect the account again.",
+  token_unsupported:
+    "The token file in BRAIN_UI_GOOGLE_HOME was written in a format this host does not read. Connect the account again with this release.",
+  token_key_mismatch:
+    "The token file in BRAIN_UI_GOOGLE_HOME does not open with BRAIN_UI_GOOGLE_TOKEN_KEY: the key differs from the one it was written with, or the file was changed. " +
+    "Restore the key, or connect the account again.",
+  account_mismatch:
+    "The connected Google account differs from the policy account. Connect the policy account again.",
+  token_changed:
+    "The token file changed while a token was being fetched; the next call uses the account it holds now.",
+  revoked:
+    "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
 };
-const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
-const WRITE_SCOPE_MISSING = "This Google account was connected without Gmail write access; nothing was changed. "
-  + "Run brain google connect --write from the host's shell to grant it.";
+const PROBE_FAILED =
+  "The Google availability check failed unexpectedly; the next call checks again.";
+const WRITE_SCOPE_MISSING =
+  "This Google account was connected without Gmail write access; nothing was changed. " +
+  "Run brain google connect --write from the host's shell to grant it.";
 
-type Gate = { ok: true; home: string; key: string } | { ok: false; reason: GoogleUnavailableReason; detail: string; check: "ok" | GoogleHomeReason | null };
+type Gate =
+  | { ok: true; home: string; key: string }
+  | {
+      ok: false;
+      reason: GoogleUnavailableReason;
+      detail: string;
+      check: "ok" | GoogleHomeReason | null;
+    };
 
 export function createGoogleCredential(options: GoogleCredentialOptions): GoogleCredential {
   const { env, layout, masks } = options;
@@ -184,17 +240,39 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   let refreshNoted: string | undefined;
 
   function tell(message: string, report: GoogleCredentialReport) {
-    try { options.report?.(message, report); } catch { /* A failing log never changes the answer. */ }
+    try {
+      options.report?.(message, report);
+    } catch {
+      /* A failing log never changes the answer. */
+    }
   }
 
   /** Configuration, home and key, as they are now: synchronous, and on every use. */
   function gate(): Gate {
-    if (!env.home) return { ok: false, reason: "home_unset", detail: "BRAIN_UI_GOOGLE_HOME is not set.", check: null };
+    if (!env.home)
+      return {
+        ok: false,
+        reason: "home_unset",
+        detail: "BRAIN_UI_GOOGLE_HOME is not set.",
+        check: null,
+      };
     let areas;
-    try { areas = googleHomeAreas(layout); }
-    catch { return { ok: false, reason: "home_unresolvable", detail: "A directory BRAIN_UI_GOOGLE_HOME is checked against cannot be resolved.", check: "home_unresolvable" }; }
-    const home = checkGoogleHome(env.home, areas, { ...(options.hostUid !== undefined ? { hostUid: options.hostUid } : {}), mask: masks.home });
-    if (!home.ok) return { ok: false, reason: home.reason, detail: home.detail, check: home.reason };
+    try {
+      areas = googleHomeAreas(layout);
+    } catch {
+      return {
+        ok: false,
+        reason: "home_unresolvable",
+        detail: "A directory BRAIN_UI_GOOGLE_HOME is checked against cannot be resolved.",
+        check: "home_unresolvable",
+      };
+    }
+    const home = checkGoogleHome(env.home, areas, {
+      ...(options.hostUid !== undefined ? { hostUid: options.hostUid } : {}),
+      mask: masks.home,
+    });
+    if (!home.ok)
+      return { ok: false, reason: home.reason, detail: home.detail, check: home.reason };
     const problem = googleTokenKeyProblem(key);
     if (problem) return { ok: false, reason: problem, detail: DETAILS[problem], check: "ok" };
     return { ok: true, home: home.path, key: key! };
@@ -205,28 +283,87 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
    * the session decides what a revoked grant answers. Current when it
    * completes: nothing is awaited between its last check and its answer.
    */
-  async function inspect(expectedAccount?: string): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
+  async function inspect(
+    expectedAccount?: string,
+  ): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
     // Built where it is used, so nothing in it predates the awaited read below.
-    const blank = () => ({ home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, writeScope: null, connectedAt: null, revoked: session.revoked() });
+    const blank = () => ({
+      home: { path: env.home ?? null, check: null },
+      token: null,
+      account: null,
+      scopes: null,
+      writeScope: null,
+      connectedAt: null,
+      revoked: session.revoked(),
+    });
     const opened = gate();
-    if (!opened.ok) return { status: { ...blank(), state: "unavailable", reason: opened.reason, detail: opened.detail, home: { path: env.home ?? null, check: opened.check } } };
+    if (!opened.ok)
+      return {
+        status: {
+          ...blank(),
+          state: "unavailable",
+          reason: opened.reason,
+          detail: opened.detail,
+          home: { path: env.home ?? null, check: opened.check },
+        },
+      };
     const read = await reader.read(opened.home, opened.key);
     // The read awaited a decryption: the home is checked again, and a home
     // that failed meanwhile answers its failure and hands out no record.
     const still = gate();
-    if (!still.ok) return { status: { ...blank(), state: "unavailable", reason: still.reason, detail: still.detail, home: { path: env.home ?? null, check: still.check } } };
+    if (!still.ok)
+      return {
+        status: {
+          ...blank(),
+          state: "unavailable",
+          reason: still.reason,
+          detail: still.detail,
+          home: { path: env.home ?? null, check: still.check },
+        },
+      };
     const home = { path: env.home ?? null, check: "ok" as const };
     if (!read.ok) {
       const reason: GoogleTokenReadFailure = read.reason;
-      return { status: { ...blank(), home, state: "unavailable", reason, detail: DETAILS[reason], token: { present: reason !== "token_missing", opens: false } } };
+      return {
+        status: {
+          ...blank(),
+          home,
+          state: "unavailable",
+          reason,
+          detail: DETAILS[reason],
+          token: { present: reason !== "token_missing", opens: false },
+        },
+      };
     }
     const { record } = read;
-    const known = { ...blank(), home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
-      scopes: [...record.scopes], writeScope: record.scopes.includes(GOOGLE_GMAIL_WRITE_SCOPE), connectedAt: record.connectedAt, revoked: session.revoked(record) };
-    if (expectedAccount !== undefined && !googleAccountsMatch(expectedAccount, record.account.email)) {
-      return { status: { ...known, state: "unavailable", reason: "account_mismatch", detail: DETAILS.account_mismatch } };
+    const known = {
+      ...blank(),
+      home,
+      token: { present: true, opens: true },
+      account: { email: record.account.email, subject: record.account.subject ?? null },
+      scopes: [...record.scopes],
+      writeScope: record.scopes.includes(GOOGLE_GMAIL_WRITE_SCOPE),
+      connectedAt: record.connectedAt,
+      revoked: session.revoked(record),
+    };
+    if (
+      expectedAccount !== undefined &&
+      !googleAccountsMatch(expectedAccount, record.account.email)
+    ) {
+      return {
+        status: {
+          ...known,
+          state: "unavailable",
+          reason: "account_mismatch",
+          detail: DETAILS.account_mismatch,
+        },
+      };
     }
-    if (known.revoked) return { status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked }, record };
+    if (known.revoked)
+      return {
+        status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked },
+        record,
+      };
     return { status: { ...known, state: "available", reason: null, detail: null }, record };
   }
 
@@ -242,40 +379,67 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     const key = status.state === "available" ? "available" : status.reason!;
     if (reported !== key) {
       reported = key;
-      tell(status.state === "available" ? "Google is available on this host." : `Google is unavailable on this host (${status.reason}): ${status.detail}`,
-        { severity: status.state === "available" ? "INFO" : "WARN", state: status.state, reason: status.reason });
+      tell(
+        status.state === "available"
+          ? "Google is available on this host."
+          : `Google is unavailable on this host (${status.reason}): ${status.detail}`,
+        {
+          severity: status.state === "available" ? "INFO" : "WARN",
+          state: status.state,
+          reason: status.reason,
+        },
+      );
     }
   }
 
   function event(happened: GoogleTokenEvent) {
-    if (happened.kind === "refreshed") { refreshNoted = undefined; return; }
+    if (happened.kind === "refreshed") {
+      refreshNoted = undefined;
+      return;
+    }
     if (happened.kind === "revocation_cleared") {
-      tell("The token file holds a new grant; the earlier revocation no longer applies.", { severity: "INFO", state: "available", reason: "revocation_cleared" });
+      tell("The token file holds a new grant; the earlier revocation no longer applies.", {
+        severity: "INFO",
+        state: "available",
+        reason: "revocation_cleared",
+      });
       return;
     }
     if (happened.kind === "revoked") {
-      tell(`Google is unavailable on this host (revoked): ${DETAILS.revoked}`, { severity: "WARN", state: "unavailable", reason: "revoked" });
+      tell(`Google is unavailable on this host (revoked): ${DETAILS.revoked}`, {
+        severity: "WARN",
+        state: "unavailable",
+        reason: "revoked",
+      });
       reported = "revoked";
       return;
     }
     if (happened.kind === "refresh_token_rotated") {
-      tell("Google issued a new refresh token. It is held in memory only: after a restart the stored one is used, "
-        + "so if Google invalidated the stored one, connect the account again from the host's shell.",
-      { severity: "WARN", state: "available", reason: "refresh_token_rotated" });
+      tell(
+        "Google issued a new refresh token. It is held in memory only: after a restart the stored one is used, " +
+          "so if Google invalidated the stored one, connect the account again from the host's shell.",
+        { severity: "WARN", state: "available", reason: "refresh_token_rotated" },
+      );
       return;
     }
     if (refreshNoted === happened.reason) return;
     refreshNoted = happened.reason;
-    tell(`A Google token refresh failed (${happened.reason}); the next call tries again.`, { severity: "WARN", state: "unavailable", reason: happened.reason });
+    tell(`A Google token refresh failed (${happened.reason}); the next call tries again.`, {
+      severity: "WARN",
+      state: "unavailable",
+      reason: happened.reason,
+    });
   }
 
   const session = createGoogleTokenSession({
     // The access path reports what it finds as `status()` does, through the same once-per-change line.
     // The session gets exactly this inspection's answer, which is current when it completes.
-    load: async expectedAccount => {
+    load: async (expectedAccount) => {
       const found = await inspect(expectedAccount);
       note(found.status);
-      return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
+      return found.record
+        ? { ok: true, record: found.record }
+        : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.now ? { now: options.now } : {}),
@@ -287,20 +451,56 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     maskPaths: masks.paths,
     async resolveAccount(expectedAccount) {
       const status = await this.status(expectedAccount);
-      if (status.state !== "available" || !status.account) return { ok: false, error: { code: "unavailable", reason: status.reason, message: status.detail ?? PROBE_FAILED } };
-      if (status.writeScope !== true) return { ok: false, error: { code: "unavailable", reason: "write_scope_missing", message: WRITE_SCOPE_MISSING } };
+      if (status.state !== "available" || !status.account)
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            reason: status.reason,
+            message: status.detail ?? PROBE_FAILED,
+          },
+        };
+      if (status.writeScope !== true)
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            reason: "write_scope_missing",
+            message: WRITE_SCOPE_MISSING,
+          },
+        };
       return { ok: true, value: status.account.email.toLowerCase() };
     },
     // The session loads first on every call: the home, the key and the token file, as `inspect` reads them.
-    accessToken: (signal, expectedAccount, issued) => session.accessToken(signal, expectedAccount, issued && (record => issued({
-      account: { email: record.account.email, subject: record.account.subject ?? null }, connectedAt: record.connectedAt }))),
+    accessToken: (signal, expectedAccount, issued) =>
+      session.accessToken(
+        signal,
+        expectedAccount,
+        issued &&
+          ((record) =>
+            issued({
+              account: { email: record.account.email, subject: record.account.subject ?? null },
+              connectedAt: record.connectedAt,
+            })),
+      ),
     onInvalidToken: (signal, expectedAccount) => session.onInvalidToken(signal, expectedAccount),
     async status(expectedAccount) {
       let status: GoogleAvailabilityStatus;
-      try { status = (await inspect(expectedAccount)).status; }
-      catch {
-        status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
-          account: null, scopes: null, writeScope: null, connectedAt: null, revoked: session.revoked() };
+      try {
+        status = (await inspect(expectedAccount)).status;
+      } catch {
+        status = {
+          state: "unavailable",
+          reason: "probe_failed",
+          detail: PROBE_FAILED,
+          home: { path: env.home ?? null, check: null },
+          token: null,
+          account: null,
+          scopes: null,
+          writeScope: null,
+          connectedAt: null,
+          revoked: session.revoked(),
+        };
       }
       note(status);
       return status;

@@ -56,7 +56,12 @@ export function GmailLabels(p: GmailLabelsProps) {
       <span className="bk-gm-labels" data-gmail-labels="static">
         <span className="bk-sr-only">{`${labels.length === 1 ? "Label" : "Labels"}: `}</span>
         {shown.map((label) => (
-          <span key={label.id} className="bk-gm-label" data-gmail-label={label.id} data-id-only={label.idOnly ? "" : undefined}>
+          <span
+            key={label.id}
+            className="bk-gm-label"
+            data-gmail-label={label.id}
+            data-id-only={label.idOnly ? "" : undefined}
+          >
             <bdi>{label.text}</bdi>
           </span>
         ))}
@@ -71,7 +76,11 @@ export function GmailLabels(p: GmailLabelsProps) {
   }
 
   return (
-    <ul className="bk-gm-labels" aria-label={labels.length === 1 ? "Label" : "Labels"} data-gmail-labels="">
+    <ul
+      className="bk-gm-labels"
+      aria-label={labels.length === 1 ? "Label" : "Labels"}
+      data-gmail-labels=""
+    >
       {shown.map((label, i) => (
         <li
           key={label.id}

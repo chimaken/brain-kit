@@ -35,16 +35,29 @@ export interface GoogleMailbox {
 }
 
 export const GOOGLE_ADDRESS_REFUSALS = [
-  "empty", "too_long", "control_character", "group_syntax", "comment", "quoted_local_part", "domain_literal",
-  "invalid_local_part", "invalid_domain", "invalid_display_name", "malformed",
+  "empty",
+  "too_long",
+  "control_character",
+  "group_syntax",
+  "comment",
+  "quoted_local_part",
+  "domain_literal",
+  "invalid_local_part",
+  "invalid_domain",
+  "invalid_display_name",
+  "malformed",
 ] as const;
-export type GoogleAddressRefusal = typeof GOOGLE_ADDRESS_REFUSALS[number];
+export type GoogleAddressRefusal = (typeof GOOGLE_ADDRESS_REFUSALS)[number];
 
-export type GoogleMailboxResult = { ok: true; mailbox: GoogleMailbox } | { ok: false; reason: GoogleAddressRefusal };
+export type GoogleMailboxResult =
+  | { ok: true; mailbox: GoogleMailbox }
+  | { ok: false; reason: GoogleAddressRefusal };
 export type GoogleMailboxListResult =
   | { ok: true; mailboxes: GoogleMailbox[] }
   | { ok: false; reason: GoogleAddressRefusal; index: number };
-export type GoogleDomainResult = { ok: true; domain: string } | { ok: false; reason: "invalid_domain" };
+export type GoogleDomainResult =
+  | { ok: true; domain: string }
+  | { ok: false; reason: "invalid_domain" };
 
 /** The longest single mailbox, display name included, and the longest header value, in UTF-16 code units. */
 export const GOOGLE_MAILBOX_MAX_CHARS = 512;
@@ -81,22 +94,25 @@ export function normalizeGoogleDomain(raw: string): GoogleDomainResult {
   }
   const labels = host.split(".");
   if (host.length > 253 || labels.length !== raw.split(".").length) return refused;
-  if (!labels.every(label => ASCII_LABEL.test(label))) return refused;
+  if (!labels.every((label) => ASCII_LABEL.test(label))) return refused;
   if (!/[a-z]/.test(labels[labels.length - 1]!)) return refused;
   return { ok: true, domain: host };
 }
 
 /** A bare addr-spec, without display name or angle brackets. */
-function parseAddrSpec(spec: string): { ok: true; local: string; domain: string } | { ok: false; reason: GoogleAddressRefusal } {
+function parseAddrSpec(
+  spec: string,
+): { ok: true; local: string; domain: string } | { ok: false; reason: GoogleAddressRefusal } {
   if (spec.length === 0) return { ok: false, reason: "empty" };
-  if (spec.startsWith("\"")) return { ok: false, reason: "quoted_local_part" };
+  if (spec.startsWith('"')) return { ok: false, reason: "quoted_local_part" };
   if (/[\t ]/.test(spec)) return { ok: false, reason: "malformed" };
   const at = spec.lastIndexOf("@");
   if (at <= 0 || at === spec.length - 1) return { ok: false, reason: "malformed" };
   const local = spec.slice(0, at);
   const rawDomain = spec.slice(at + 1);
-  if (local.includes("\"")) return { ok: false, reason: "quoted_local_part" };
-  if (local.length > 64 || !LOCAL_PART.test(local)) return { ok: false, reason: "invalid_local_part" };
+  if (local.includes('"')) return { ok: false, reason: "quoted_local_part" };
+  if (local.length > 64 || !LOCAL_PART.test(local))
+    return { ok: false, reason: "invalid_local_part" };
   if (rawDomain.startsWith("[")) return { ok: false, reason: "domain_literal" };
   const domain = normalizeGoogleDomain(rawDomain);
   if (!domain.ok) return domain;
@@ -129,7 +145,7 @@ function parseDisplayName(phrase: string): string | null {
       at++;
       continue;
     }
-    if (char === "\"") {
+    if (char === '"') {
       if (!flush()) return null;
       let word = "";
       let closed = false;
@@ -138,7 +154,7 @@ function parseDisplayName(phrase: string): string | null {
         if (inner === "\\") {
           if (at + 1 >= phrase.length) return null;
           word += phrase[++at]!;
-        } else if (inner === "\"") {
+        } else if (inner === '"') {
           closed = true;
           at++;
           break;
@@ -149,7 +165,7 @@ function parseDisplayName(phrase: string): string | null {
       continue;
     }
     let atom = "";
-    while (at < phrase.length && phrase[at] !== " " && phrase[at] !== "\t" && phrase[at] !== "\"") {
+    while (at < phrase.length && phrase[at] !== " " && phrase[at] !== "\t" && phrase[at] !== '"') {
       if (PHRASE_SPECIALS.test(phrase[at]!)) return null;
       atom += phrase[at++];
     }
@@ -160,7 +176,12 @@ function parseDisplayName(phrase: string): string | null {
 }
 
 /** Where the structure of a list or mailbox is visible: characters outside quoted strings. */
-interface Scan { refusal: GoogleAddressRefusal | null; commas: number[]; angleOpen: number[]; angleClose: number[] }
+interface Scan {
+  refusal: GoogleAddressRefusal | null;
+  commas: number[];
+  angleOpen: number[];
+  angleClose: number[];
+}
 
 function scan(text: string): Scan {
   const result: Scan = { refusal: null, commas: [], angleOpen: [], angleClose: [] };
@@ -170,12 +191,13 @@ function scan(text: string): Scan {
     const char = text[at]!;
     if (quoted) {
       if (char === "\\") at++;
-      else if (char === "\"") quoted = false;
+      else if (char === '"') quoted = false;
       continue;
     }
-    if (char === "\"") quoted = true;
+    if (char === '"') quoted = true;
     else if (char === "(") return { ...result, refusal: "comment" };
-    else if ((char === ":" || char === ";") && depth === 0) return { ...result, refusal: "group_syntax" };
+    else if ((char === ":" || char === ";") && depth === 0)
+      return { ...result, refusal: "group_syntax" };
     else if (char === "<") {
       depth++;
       result.angleOpen.push(at);
@@ -198,7 +220,11 @@ function mailboxFrom(text: string): GoogleMailboxResult {
   let spec = trimmed;
   let display_name: string | null = null;
   if (structure.angleOpen.length > 0) {
-    if (structure.angleOpen.length !== 1 || structure.angleClose.length !== 1 || structure.angleClose[0] !== trimmed.length - 1) {
+    if (
+      structure.angleOpen.length !== 1 ||
+      structure.angleClose.length !== 1 ||
+      structure.angleClose[0] !== trimmed.length - 1
+    ) {
       return { ok: false, reason: "malformed" };
     }
     const open = structure.angleOpen[0]!;
@@ -211,7 +237,15 @@ function mailboxFrom(text: string): GoogleMailboxResult {
   } else if (structure.angleClose.length > 0) return { ok: false, reason: "malformed" };
   const parsed = parseAddrSpec(spec);
   if (!parsed.ok) return parsed;
-  return { ok: true, mailbox: { address: `${parsed.local}@${parsed.domain}`, local: parsed.local, domain: parsed.domain, display_name } };
+  return {
+    ok: true,
+    mailbox: {
+      address: `${parsed.local}@${parsed.domain}`,
+      local: parsed.local,
+      domain: parsed.domain,
+      display_name,
+    },
+  };
 }
 
 /** Parses exactly one mailbox (`addr-spec` or `display-name <addr-spec>`). */
@@ -230,8 +264,10 @@ export function parseGoogleMailbox(text: string): GoogleMailboxResult {
  */
 export function parseGoogleMailboxList(text: string): GoogleMailboxListResult {
   if (typeof text !== "string") return { ok: false, reason: "malformed", index: 0 };
-  if (text.length > GOOGLE_ADDRESS_LIST_MAX_CHARS) return { ok: false, reason: "too_long", index: 0 };
-  if (CONTROL.test(text.replace(/\t/g, " "))) return { ok: false, reason: "control_character", index: 0 };
+  if (text.length > GOOGLE_ADDRESS_LIST_MAX_CHARS)
+    return { ok: false, reason: "too_long", index: 0 };
+  if (CONTROL.test(text.replace(/\t/g, " ")))
+    return { ok: false, reason: "control_character", index: 0 };
   if (/^[\t ]*$/.test(text)) return { ok: true, mailboxes: [] };
   const structure = scan(text);
   if (structure.refusal) return { ok: false, reason: structure.refusal, index: 0 };
@@ -263,7 +299,9 @@ export type GoogleAllowListEntry =
   | { kind: "domain"; domain: string }
   | { kind: "address"; address: string };
 
-export type GoogleAllowListEntryResult = { ok: true; entry: GoogleAllowListEntry } | { ok: false; reason: GoogleAddressRefusal };
+export type GoogleAllowListEntryResult =
+  | { ok: true; entry: GoogleAllowListEntry }
+  | { ok: false; reason: GoogleAddressRefusal };
 
 export function parseGoogleAllowListEntry(entry: string): GoogleAllowListEntryResult {
   if (typeof entry !== "string" || entry.length === 0) return { ok: false, reason: "empty" };
@@ -278,7 +316,9 @@ export function parseGoogleAllowListEntry(entry: string): GoogleAllowListEntryRe
   if (entry.includes("(")) return { ok: false, reason: "comment" };
   if (/[<>]/.test(entry)) return { ok: false, reason: "malformed" };
   const parsed = parseAddrSpec(entry);
-  return parsed.ok ? { ok: true, entry: { kind: "address", address: `${parsed.local}@${parsed.domain}` } } : parsed;
+  return parsed.ok
+    ? { ok: true, entry: { kind: "address", address: `${parsed.local}@${parsed.domain}` } }
+    : parsed;
 }
 
 /** One address's verdict: the entry it matched as written in the policy, or null. */
@@ -296,23 +336,32 @@ export interface GoogleAllowListMatch {
  * ignored. A malformed entry matches nothing, and an empty list matches
  * nothing.
  */
-export function matchGoogleAllowList(addresses: readonly string[], entries: readonly string[], self: readonly string[]): GoogleAllowListMatch[] {
-  const parsedEntries = entries.flatMap(entry => {
+export function matchGoogleAllowList(
+  addresses: readonly string[],
+  entries: readonly string[],
+  self: readonly string[],
+): GoogleAllowListMatch[] {
+  const parsedEntries = entries.flatMap((entry) => {
     const parsed = parseGoogleAllowListEntry(entry);
     return parsed.ok ? [{ raw: entry, entry: parsed.entry }] : [];
   });
-  const selfAddresses = new Set(self.flatMap(address => {
-    const parsed = parseGoogleMailbox(address);
-    return parsed.ok ? [parsed.mailbox.address] : [];
-  }));
-  return addresses.map(input => {
+  const selfAddresses = new Set(
+    self.flatMap((address) => {
+      const parsed = parseGoogleMailbox(address);
+      return parsed.ok ? [parsed.mailbox.address] : [];
+    }),
+  );
+  return addresses.map((input) => {
     const parsed = parseGoogleMailbox(input);
     if (!parsed.ok) return { input, mailbox: null, entry: null };
     const mailbox = parsed.mailbox;
     const hit = parsedEntries.find(({ entry }) =>
-      entry.kind === "self" ? selfAddresses.has(mailbox.address)
-        : entry.kind === "domain" ? mailbox.domain === entry.domain
-          : mailbox.address === entry.address);
+      entry.kind === "self"
+        ? selfAddresses.has(mailbox.address)
+        : entry.kind === "domain"
+          ? mailbox.domain === entry.domain
+          : mailbox.address === entry.address,
+    );
     return { input, mailbox, entry: hit?.raw ?? null };
   });
 }
@@ -321,14 +370,22 @@ export function matchGoogleAllowList(addresses: readonly string[], entries: read
  * Whether every address matches an entry. An empty address list matches
  * nothing too: no recipient is never a reason to admit a send.
  */
-export function matchesAllowList(addresses: readonly string[], entries: readonly string[], self: readonly string[]): boolean {
+export function matchesAllowList(
+  addresses: readonly string[],
+  entries: readonly string[],
+  self: readonly string[],
+): boolean {
   if (addresses.length === 0) return false;
-  return matchGoogleAllowList(addresses, entries, self).every(match => match.entry !== null);
+  return matchGoogleAllowList(addresses, entries, self).every((match) => match.entry !== null);
 }
 
 /** Identity checks share the mailbox parser's exact local-part and normalized-domain comparison. */
-export function googleAccountsMatch(expected: string | null | undefined, actual: string | null | undefined): boolean {
+export function googleAccountsMatch(
+  expected: string | null | undefined,
+  actual: string | null | undefined,
+): boolean {
   if (!expected || !actual) return false;
-  const a = parseGoogleMailbox(expected), b = parseGoogleMailbox(actual);
+  const a = parseGoogleMailbox(expected),
+    b = parseGoogleMailbox(actual);
   return a.ok && b.ok && a.mailbox.address === b.mailbox.address;
 }

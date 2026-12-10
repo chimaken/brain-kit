@@ -23,12 +23,19 @@ export function failNextRead(path: string): FailingRead {
   let reads = 0;
   const spy = spyOn(fs, "readSync").mockImplementation(((fd: number, ...rest: unknown[]) => {
     let named: string | null = null;
-    try { named = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { /* not a descriptor this process can name */ }
+    try {
+      named = fs.readlinkSync(`/proc/self/fd/${fd}`);
+    } catch {
+      /* not a descriptor this process can name */
+    }
     if (named === target) {
       reads++;
       if (armed) {
         armed = false;
-        throw Object.assign(new Error(`EIO: i/o error, read '${target}'`), { code: "EIO", path: target });
+        throw Object.assign(new Error(`EIO: i/o error, read '${target}'`), {
+          code: "EIO",
+          path: target,
+        });
       }
     }
     return Reflect.apply(real, fs, [fd, ...rest]);

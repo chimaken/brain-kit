@@ -162,7 +162,15 @@ export function splitQuotedTail(text: string): QuotedTail | null {
   if (last !== undefined && !fenced[cut - 1] && ATTRIBUTION_ONE.test(last)) {
     attribution = trimMail(last);
     cut -= 1;
-  } else if (last !== undefined && before !== undefined && !fenced[cut - 1] && !fenced[cut - 2] && ATTRIBUTION_END.test(last) && ATTRIBUTION_START.test(before) && !ATTRIBUTION_END.test(before)) {
+  } else if (
+    last !== undefined &&
+    before !== undefined &&
+    !fenced[cut - 1] &&
+    !fenced[cut - 2] &&
+    ATTRIBUTION_END.test(last) &&
+    ATTRIBUTION_START.test(before) &&
+    !ATTRIBUTION_END.test(before)
+  ) {
     attribution = `${trimMail(before)}\n${trimMail(last)}`;
     cut -= 2;
   }

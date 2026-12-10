@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { Button } from "../primitives/Button.js";
 import { guardApprovalActivation } from "../internal/approval-activation.js";
@@ -38,7 +45,12 @@ import { accessibleName, CAPS, Field, META, When, type GmailDate } from "./share
  */
 
 /** The read operations the host relays (`GOOGLE_READ_OPERATIONS`). */
-export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
+export type GoogleReadOperation =
+  | "gmail.search"
+  | "gmail.thread.get"
+  | "gmail.message.get"
+  | "gmail.draft.get"
+  | "gmail.labels.list";
 
 /** One read request, as the host's payload carries it. Every string but `operation`, `tool` and `choices` is untrusted. */
 export interface GoogleReadRequest {
@@ -89,7 +101,14 @@ export interface GoogleReadAnswer {
  * computes a time.
  */
 export type GoogleReadItem =
-  | { known: true; subject: string | null; subjectTruncated?: boolean; sender: string | null; senderTruncated?: boolean; date: GmailDate | null }
+  | {
+      known: true;
+      subject: string | null;
+      subjectTruncated?: boolean;
+      sender: string | null;
+      senderTruncated?: boolean;
+      date: GmailDate | null;
+    }
   | { known: false; reason: "not_returned" | "unavailable" };
 
 export interface GoogleReadApprovalCardProps {
@@ -114,12 +133,40 @@ export interface GoogleReadApprovalCardProps {
   onAnswer?: (answer: GoogleReadAnswer) => void;
 }
 
-export const OPERATION: Record<GoogleReadOperation, { question: string; short: string; any: string; one: string }> = {
-  "gmail.search": { question: "Search your mail?", short: "Mail search", any: "Always allow searching your mail", one: "Always allow this search" },
-  "gmail.thread.get": { question: "Read this email thread?", short: "Read thread", any: "Always allow reading any thread", one: "Always allow this thread" },
-  "gmail.message.get": { question: "Read this email?", short: "Read email", any: "Always allow reading any email", one: "Always allow this email" },
-  "gmail.draft.get": { question: "Read this draft?", short: "Read draft", any: "Always allow reading any draft", one: "Always allow this draft" },
-  "gmail.labels.list": { question: "List your mail labels?", short: "List labels", any: "Always allow listing your labels", one: "Always allow this label list" },
+export const OPERATION: Record<
+  GoogleReadOperation,
+  { question: string; short: string; any: string; one: string }
+> = {
+  "gmail.search": {
+    question: "Search your mail?",
+    short: "Mail search",
+    any: "Always allow searching your mail",
+    one: "Always allow this search",
+  },
+  "gmail.thread.get": {
+    question: "Read this email thread?",
+    short: "Read thread",
+    any: "Always allow reading any thread",
+    one: "Always allow this thread",
+  },
+  "gmail.message.get": {
+    question: "Read this email?",
+    short: "Read email",
+    any: "Always allow reading any email",
+    one: "Always allow this email",
+  },
+  "gmail.draft.get": {
+    question: "Read this draft?",
+    short: "Read draft",
+    any: "Always allow reading any draft",
+    one: "Always allow this draft",
+  },
+  "gmail.labels.list": {
+    question: "List your mail labels?",
+    short: "List labels",
+    any: "Always allow listing your labels",
+    one: "Always allow this label list",
+  },
 };
 
 /**
@@ -132,24 +179,39 @@ export function googleReadCardName(operation: GoogleReadOperation): string {
 }
 
 /** The six values Google's elicitation guide documents. */
-const ALWAYS = new Set(["ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "ALLOW_AUDIENCE_ALWAYS"]);
+const ALWAYS = new Set([
+  "ALLOW_TOOL_ALWAYS",
+  "ALLOW_RESOURCE_ALWAYS",
+  "ALLOW_OWNER_ALWAYS",
+  "ALLOW_AUDIENCE_ALWAYS",
+]);
 
 /** Brain's label for a value it knows, in words that state its scope (D5); `null` for any other. */
 function knownChoiceLabel(operation: GoogleReadOperation, choice: string): string | null {
   const words = OPERATION[operation];
   switch (choice) {
-    case "ALLOW_ONCE": return "Allow once";
-    case "DENY_ONCE": return "Don't allow";
-    case "ALLOW_TOOL_ALWAYS": return words.any;
-    case "ALLOW_RESOURCE_ALWAYS": return words.one;
-    case "ALLOW_OWNER_ALWAYS": return "Always allow this owner's items";
-    case "ALLOW_AUDIENCE_ALWAYS": return "Always allow for this audience";
-    default: return null;
+    case "ALLOW_ONCE":
+      return "Allow once";
+    case "DENY_ONCE":
+      return "Don't allow";
+    case "ALLOW_TOOL_ALWAYS":
+      return words.any;
+    case "ALLOW_RESOURCE_ALWAYS":
+      return words.one;
+    case "ALLOW_OWNER_ALWAYS":
+      return "Always allow this owner's items";
+    case "ALLOW_AUDIENCE_ALWAYS":
+      return "Always allow for this audience";
+    default:
+      return null;
   }
 }
 
 /** A choice as drawn: Brain's label, Google's label, or the raw value. */
-export function choiceLabel(request: GoogleReadRequest, index: number): { text: string; known: boolean } {
+export function choiceLabel(
+  request: GoogleReadRequest,
+  index: number,
+): { text: string; known: boolean } {
   const value = request.choices[index]!;
   const known = knownChoiceLabel(request.operation, value);
   if (known) return { text: known, known: true };
@@ -170,27 +232,42 @@ const CLOSED_WORDS: Record<GoogleReadClosure, string> = {
  * scope ("Always allowed this thread"), or `null` for a value Brain does not
  * know, whose line quotes Google's own label instead.
  */
-function answeredWords(request: GoogleReadRequest, answer: GoogleReadAnswer | GoogleReadClosure): string | null {
+function answeredWords(
+  request: GoogleReadRequest,
+  answer: GoogleReadAnswer | GoogleReadClosure,
+): string | null {
   if (typeof answer === "string") return CLOSED_WORDS[answer];
   if (answer.forSession) return "Allowed for this session";
   if (answer.choice === "ALLOW_ONCE") return "Allowed once";
   if (answer.choice === "DENY_ONCE") return "Not allowed";
   const known = knownChoiceLabel(request.operation, answer.choice);
-  return known?.startsWith("Always allow ") ? `Always allowed ${known.slice("Always allow ".length)}` : null;
+  return known?.startsWith("Always allow ")
+    ? `Always allowed ${known.slice("Always allow ".length)}`
+    : null;
 }
 
 /** The first line of Google's message, with its bold markers dropped: the answered line's summary. */
 export function firstLine(message: string | undefined): string | null {
-  const line = message?.split(/\r?\n/).find((l) => l.trim() !== "")?.replace(/\*\*/g, "").trim();
+  const line = message
+    ?.split(/\r?\n/)
+    .find((l) => l.trim() !== "")
+    ?.replace(/\*\*/g, "")
+    .trim();
   return line ? line : null;
 }
 
 /** What a read's item is called, for the operations that name one (#5268). */
-const ITEM_NOUN: Partial<Record<GoogleReadOperation, string>> = { "gmail.thread.get": "thread", "gmail.message.get": "email" };
+const ITEM_NOUN: Partial<Record<GoogleReadOperation, string>> = {
+  "gmail.thread.get": "thread",
+  "gmail.message.get": "email",
+};
 
-const TAINT_LINE = "This chat may have read text you didn't write, and that text can steer this read. Allow it only if you asked for it.";
-const SESSION_NOTE = "Kept by Brain for this chat, up to 24 hours. Google gets Allow once each time.";
-const ALWAYS_NOTE = "Always choices are saved on your Google account, and Google stops asking for that tool, item or owner.";
+const TAINT_LINE =
+  "This chat may have read text you didn't write, and that text can steer this read. Allow it only if you asked for it.";
+const SESSION_NOTE =
+  "Kept by Brain for this chat, up to 24 hours. Google gets Allow once each time.";
+const ALWAYS_NOTE =
+  "Always choices are saved on your Google account, and Google stops asking for that tool, item or owner.";
 
 export const box: CSSProperties = {
   border: `2px solid ${token("surface-border-amber")}`,
@@ -204,9 +281,24 @@ export const box: CSSProperties = {
   gap: 10,
   minWidth: 0,
 };
-export const head: CSSProperties = { display: "flex", alignItems: "center", gap: 7, font: `600 11.5px/1.3 ${font.mono}`, color: color.ink };
-const title: CSSProperties = { margin: 0, font: `600 15px/1.35 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
-export const note: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
+export const head: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 7,
+  font: `600 11.5px/1.3 ${font.mono}`,
+  color: color.ink,
+};
+const title: CSSProperties = {
+  margin: 0,
+  font: `600 15px/1.35 ${font.body}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
+export const note: CSSProperties = {
+  margin: 0,
+  font: `400 11px/1.5 ${font.body}`,
+  color: color.inkMute,
+};
 
 /**
  * Google's message, inert (D2): `**bold**` and line breaks are the only
@@ -221,7 +313,9 @@ function InertMessage({ text }: { text: string }) {
         <span key={i} style={{ display: "block", minHeight: "1.7em" }}>
           {line.split(/(\*\*[^*\n]+?\*\*)/g).map((part, j) =>
             part.length > 4 && part.startsWith("**") && part.endsWith("**") ? (
-              <strong key={j} style={{ fontWeight: 650 }}><Field text={part.slice(2, -2)} /></strong>
+              <strong key={j} style={{ fontWeight: 650 }}>
+                <Field text={part.slice(2, -2)} />
+              </strong>
             ) : part === "" ? null : (
               <Field key={j} text={part} />
             ),
@@ -249,7 +343,15 @@ export function GoogleMessage({ text, truncated }: { text: string; truncated?: b
   }, [open, text]);
   return (
     <figure
-      style={{ margin: 0, borderInlineStart: `3px solid ${accent.purple.mark}`, paddingInlineStart: 10, display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}
+      style={{
+        margin: 0,
+        borderInlineStart: `3px solid ${accent.purple.mark}`,
+        paddingInlineStart: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
       data-google-message=""
     >
       <figcaption style={CAPS}>Google's description</figcaption>
@@ -279,7 +381,12 @@ export function GoogleMessage({ text, truncated }: { text: string; truncated?: b
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          style={{ alignSelf: "flex-start", font: `500 12px/20px ${font.body}`, color: color.inkDim, textDecoration: "none" }}
+          style={{
+            alignSelf: "flex-start",
+            font: `500 12px/20px ${font.body}`,
+            color: color.inkDim,
+            textDecoration: "none",
+          }}
           data-google-message-toggle=""
         >
           {open ? "Show less" : "Show all"}
@@ -304,8 +411,13 @@ function Item({ operation, item }: { operation: GoogleReadOperation; item?: Goog
   if (!item.known) {
     const sure = item.reason === "not_returned";
     return (
-      <p style={{ margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.inkDim }} data-google-item={sure ? "unknown" : "unavailable"}>
-        {sure ? `Not from this chat's results. Brain can't say which ${noun} this is.` : `Brain can't name this ${noun}: its record of this chat's results is incomplete.`}
+      <p
+        style={{ margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.inkDim }}
+        data-google-item={sure ? "unknown" : "unavailable"}
+      >
+        {sure
+          ? `Not from this chat's results. Brain can't say which ${noun} this is.`
+          : `Brain can't name this ${noun}: its record of this chat's results is incomplete.`}
       </p>
     );
   }
@@ -313,17 +425,48 @@ function Item({ operation, item }: { operation: GoogleReadOperation; item?: Goog
   const absent: CSSProperties = { fontStyle: "italic", fontWeight: 400, color: color.inkMute };
   return (
     <figure
-      style={{ margin: 0, borderInlineStart: `3px solid ${accent.purple.mark}`, paddingInlineStart: 10, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
+      style={{
+        margin: 0,
+        borderInlineStart: `3px solid ${accent.purple.mark}`,
+        paddingInlineStart: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+        minWidth: 0,
+      }}
       data-google-item="named"
     >
       <figcaption style={{ ...CAPS, marginBottom: 2 }}>From this chat's results</figcaption>
-      <span style={{ font: `600 13px/1.45 ${font.body}`, color: color.ink, overflowWrap: "anywhere", minWidth: 0 }} data-google-item-subject="">
+      <span
+        style={{
+          font: `600 13px/1.45 ${font.body}`,
+          color: color.ink,
+          overflowWrap: "anywhere",
+          minWidth: 0,
+        }}
+        data-google-item-subject=""
+      >
         {item.subject ? <Field text={item.subject} /> : <span style={absent}>— no subject</span>}
         {item.subjectTruncated ? <span style={META}> (cut)</span> : null}
       </span>
-      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, font: `400 12px/1.5 ${font.body}`, color: color.inkDim, minWidth: 0 }} data-google-item-meta="">
+      <span
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          columnGap: 6,
+          font: `400 12px/1.5 ${font.body}`,
+          color: color.inkDim,
+          minWidth: 0,
+        }}
+        data-google-item-meta=""
+      >
         <span style={{ minWidth: 0, overflowWrap: "anywhere" }} data-google-item-sender="">
-          {item.sender ? <Field text={item.sender} /> : <span style={absent}>— sender not given</span>}
+          {item.sender ? (
+            <Field text={item.sender} />
+          ) : (
+            <span style={absent}>— sender not given</span>
+          )}
           {item.senderTruncated ? <span style={META}> (cut)</span> : null}
         </span>
         {item.date ? (
@@ -342,17 +485,33 @@ function Arguments({ request }: { request: GoogleReadRequest }) {
   const { query, pageSize } = request.arguments;
   if (query === undefined && pageSize === undefined) return null;
   return (
-    <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 10, rowGap: 4, alignItems: "baseline" }} data-google-arguments="">
+    <dl
+      style={{
+        margin: 0,
+        display: "grid",
+        gridTemplateColumns: "auto minmax(0, 1fr)",
+        columnGap: 10,
+        rowGap: 4,
+        alignItems: "baseline",
+      }}
+      data-google-arguments=""
+    >
       {query !== undefined ? (
         <>
           <dt style={CAPS}>Query</dt>
-          <dd style={{ margin: 0, font: `400 12px/1.5 ${font.mono}`, color: color.ink, minWidth: 0 }}><Field text={query} /></dd>
+          <dd
+            style={{ margin: 0, font: `400 12px/1.5 ${font.mono}`, color: color.ink, minWidth: 0 }}
+          >
+            <Field text={query} />
+          </dd>
         </>
       ) : null}
       {pageSize !== undefined ? (
         <>
           <dt style={CAPS}>Results</dt>
-          <dd style={{ margin: 0, ...META, color: color.inkDim }}>Up to {pageSize} {pageSize === 1 ? "thread" : "threads"}</dd>
+          <dd style={{ margin: 0, ...META, color: color.inkDim }}>
+            Up to {pageSize} {pageSize === 1 ? "thread" : "threads"}
+          </dd>
         </>
       ) : null}
     </dl>
@@ -369,9 +528,17 @@ function GoogleRequest({ request }: { request: GoogleReadRequest }) {
     ["Draft id", request.arguments.draftId],
     ["Format", request.arguments.messageFormat],
   ];
-  const row: CSSProperties = { margin: 0, minWidth: 0, font: `400 11px/1.5 ${font.mono}`, color: color.inkDim };
+  const row: CSSProperties = {
+    margin: 0,
+    minWidth: 0,
+    font: `400 11px/1.5 ${font.mono}`,
+    color: color.inkDim,
+  };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-request="">
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+      data-google-request=""
+    >
       <button
         type="button"
         className="bk-text-btn"
@@ -379,37 +546,75 @@ function GoogleRequest({ request }: { request: GoogleReadRequest }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        style={{ alignSelf: "flex-start", font: `500 12px/20px ${font.body}`, color: color.inkDim, textDecoration: "none" }}
+        style={{
+          alignSelf: "flex-start",
+          font: `500 12px/20px ${font.body}`,
+          color: color.inkDim,
+          textDecoration: "none",
+        }}
         data-google-request-toggle=""
       >
-        <span aria-hidden="true" style={{ display: "inline-flex", marginInlineEnd: 6, transform: open ? "rotate(90deg)" : undefined }}>
+        <span
+          aria-hidden="true"
+          style={{
+            display: "inline-flex",
+            marginInlineEnd: 6,
+            transform: open ? "rotate(90deg)" : undefined,
+          }}
+        >
           <Icon icon="next" size={11} color={color.inkMute} />
         </span>
         Google's request
       </button>
       <div id={id} hidden={!open} data-google-request-details="">
         {open ? (
-          <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 10, rowGap: 6, alignItems: "baseline" }}>
+          <dl
+            style={{
+              margin: 0,
+              display: "grid",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
+              columnGap: 10,
+              rowGap: 6,
+              alignItems: "baseline",
+            }}
+          >
             {request.question !== undefined ? (
               <>
                 <dt style={CAPS}>Question</dt>
                 <dd style={{ ...row, font: `400 12px/1.5 ${font.body}`, color: color.ink }}>
                   <Field text={request.question} />
-                  {request.questionTruncated ? <span style={{ ...META, display: "block" }}>Cut to fit</span> : null}
+                  {request.questionTruncated ? (
+                    <span style={{ ...META, display: "block" }}>Cut to fit</span>
+                  ) : null}
                 </dd>
               </>
             ) : null}
             <dt style={CAPS}>Choices</dt>
             <dd style={row}>
-              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 2 }} data-google-raw-choices="">
+              <ul
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  listStyle: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 2,
+                }}
+                data-google-raw-choices=""
+              >
                 {request.choices.map((value, i) => {
                   const label = request.labels?.[i];
                   return (
                     <li key={`${i}-${value}`} style={{ overflowWrap: "anywhere" }}>
-                      <span style={{ color: color.ink }}><Field text={value} /></span>
+                      <span style={{ color: color.ink }}>
+                        <Field text={value} />
+                      </span>
                       {" · "}
                       {label !== undefined && label !== "" ? (
-                        <span style={{ fontFamily: font.body }}><Field text={label} />{request.labelsTruncated?.[i] ? " (cut)" : ""}</span>
+                        <span style={{ fontFamily: font.body }}>
+                          <Field text={label} />
+                          {request.labelsTruncated?.[i] ? " (cut)" : ""}
+                        </span>
                       ) : (
                         <span style={{ fontStyle: "italic" }}>no label</span>
                       )}
@@ -424,7 +629,9 @@ function GoogleRequest({ request }: { request: GoogleReadRequest }) {
               value !== undefined ? (
                 <div key={name} style={{ display: "contents" }}>
                   <dt style={CAPS}>{name}</dt>
-                  <dd style={row}><Field text={value} /></dd>
+                  <dd style={row}>
+                    <Field text={value} />
+                  </dd>
                 </div>
               ) : null,
             )}
@@ -444,20 +651,44 @@ function GoogleRequest({ request }: { request: GoogleReadRequest }) {
 /** The amber line a card carries in a chat that has read untrusted input. */
 function TaintBanner() {
   return (
-    <div role="note" style={{ display: "flex", gap: 7, alignItems: "flex-start", font: `500 11.5px/1.5 ${font.body}`, color: accent.gold.ink }} data-google-taint="">
-      <span style={{ flex: "none", display: "inline-flex", paddingTop: 2 }}><Icon icon="attention" size={13} color={accent.gold.ink} /></span>
+    <div
+      role="note"
+      style={{
+        display: "flex",
+        gap: 7,
+        alignItems: "flex-start",
+        font: `500 11.5px/1.5 ${font.body}`,
+        color: accent.gold.ink,
+      }}
+      data-google-taint=""
+    >
+      <span style={{ flex: "none", display: "inline-flex", paddingTop: 2 }}>
+        <Icon icon="attention" size={13} color={accent.gold.ink} />
+      </span>
       <span>{TAINT_LINE}</span>
     </div>
   );
 }
 
 /** What follows Brain's question: the item, Google's description and the inert arguments, shared by the pending card and the answered card's details. */
-function Request({ request, item, tainted, children }: { request: GoogleReadRequest; item?: GoogleReadItem; tainted?: boolean; children?: ReactNode }) {
+function Request({
+  request,
+  item,
+  tainted,
+  children,
+}: {
+  request: GoogleReadRequest;
+  item?: GoogleReadItem;
+  tainted?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <>
       <Item operation={request.operation} item={item} />
       {tainted ? <TaintBanner /> : null}
-      {request.message !== undefined && request.message !== "" ? <GoogleMessage text={request.message} truncated={request.messageTruncated} /> : null}
+      {request.message !== undefined && request.message !== "" ? (
+        <GoogleMessage text={request.message} truncated={request.messageTruncated} />
+      ) : null}
       <Arguments request={request} />
       {children}
       <GoogleRequest request={request} />
@@ -466,11 +697,18 @@ function Request({ request, item, tainted, children }: { request: GoogleReadRequ
 }
 
 /** Every choice, in Google's order, with Brain's session choice right after Allow once (D6). */
-function Choices({ request, onAnswer }: { request: GoogleReadRequest; onAnswer?: (answer: GoogleReadAnswer) => void }) {
+function Choices({
+  request,
+  onAnswer,
+}: {
+  request: GoogleReadRequest;
+  onAnswer?: (answer: GoogleReadAnswer) => void;
+}) {
   const session = request.sessionGrant && request.choices.includes("ALLOW_ONCE");
   // The Always note follows the last Always choice, wherever Google put it, as in D1's sketch.
   const lastAlways = request.choices.findLastIndex((value) => ALWAYS.has(value));
-  const sessionNote = useId(), alwaysNote = useId();
+  const sessionNote = useId(),
+    alwaysNote = useId();
   const pick = (answer: GoogleReadAnswer) => (onAnswer ? () => onAnswer(answer) : undefined);
   // A decision takes a 44px box, as ApprovalCard's do; no `reach`, which is for smaller paint.
   // Google's own label can be long and unbroken: it wraps inside the button.
@@ -493,10 +731,24 @@ function Choices({ request, onAnswer }: { request: GoogleReadRequest; onAnswer?:
         onClick={pick({ choice: value })}
       />,
     );
-    if (i === lastAlways) buttons.push(<p key="always-note" id={alwaysNote} style={{ ...note, paddingInline: 4, marginTop: -5 }} data-google-always-note="">{ALWAYS_NOTE}</p>);
+    if (i === lastAlways)
+      buttons.push(
+        <p
+          key="always-note"
+          id={alwaysNote}
+          style={{ ...note, paddingInline: 4, marginTop: -5 }}
+          data-google-always-note=""
+        >
+          {ALWAYS_NOTE}
+        </p>,
+      );
     if (value === "ALLOW_ONCE" && session) {
       buttons.push(
-        <div key="session" style={{ display: "flex", flexDirection: "column", gap: 4 }} data-google-session-choice="">
+        <div
+          key="session"
+          style={{ display: "flex", flexDirection: "column", gap: 4 }}
+          data-google-session-choice=""
+        >
           <Button
             label="Allow for this session"
             ariaLabel="Allow for this session, Brain"
@@ -507,7 +759,9 @@ function Choices({ request, onAnswer }: { request: GoogleReadRequest; onAnswer?:
             style={decision}
             onClick={pick({ choice: "ALLOW_ONCE", forSession: true })}
           />
-          <p id={sessionNote} style={{ ...note, paddingInline: 4 }}>{SESSION_NOTE}</p>
+          <p id={sessionNote} style={{ ...note, paddingInline: 4 }}>
+            {SESSION_NOTE}
+          </p>
         </div>,
       );
     }
@@ -527,39 +781,103 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
   if (settled) {
     const summary = firstLine(p.request.message);
     const chosen = p.answer ? p.request.choices.indexOf(p.answer.choice) : -1;
-    const chosenLabel = !p.answer ? null : p.answer.forSession ? { text: "Allow for this session", known: true }
-      : chosen === -1 ? { text: p.answer.choice, known: false } : choiceLabel(p.request, chosen);
+    const chosenLabel = !p.answer
+      ? null
+      : p.answer.forSession
+        ? { text: "Allow for this session", known: true }
+        : chosen === -1
+          ? { text: p.answer.choice, known: false }
+          : choiceLabel(p.request, chosen);
     const declined = p.answer ? p.answer.choice === "DENY_ONCE" : p.closed !== "answered";
     return (
-      <div style={{ ...box, gap: 8, padding: open ? 12 : "0 12px", borderWidth: 1 }} data-google-read-approval="" data-answered="">
+      <div
+        style={{ ...box, gap: 8, padding: open ? 12 : "0 12px", borderWidth: 1 }}
+        data-google-read-approval=""
+        data-answered=""
+      >
         <button
           type="button"
           className="bk-row"
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={() => setOpen(!open)}
-          style={{ display: "flex", alignItems: "center", gap: 7, minHeight: 44, width: "100%", textAlign: "start", font: `500 12px/1.4 ${font.body}`, color: color.ink, background: "transparent", border: 0, padding: 0, cursor: "pointer", minWidth: 0 }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+            minHeight: 44,
+            width: "100%",
+            textAlign: "start",
+            font: `500 12px/1.4 ${font.body}`,
+            color: color.ink,
+            background: "transparent",
+            border: 0,
+            padding: 0,
+            cursor: "pointer",
+            minWidth: 0,
+          }}
           data-google-answered-line=""
         >
-          <Icon icon={declined ? (p.answer ? "deny" : "withdrawn") : "confirm"} size={13} color={declined ? (p.answer ? accent.red.ink : color.inkMute) : accent.teal.ink} />
-          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-google-answered-text="">
-            <span style={{ fontWeight: 600 }}>{answeredWords(p.request, settled) ?? <>Chose <Field text={chosenLabel!.text} /></>}</span>
+          <Icon
+            icon={declined ? (p.answer ? "deny" : "withdrawn") : "confirm"}
+            size={13}
+            color={declined ? (p.answer ? accent.red.ink : color.inkMute) : accent.teal.ink}
+          />
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            data-google-answered-text=""
+          >
+            <span style={{ fontWeight: 600 }}>
+              {answeredWords(p.request, settled) ?? (
+                <>
+                  Chose <Field text={chosenLabel!.text} />
+                </>
+              )}
+            </span>
             {" · "}
             {words.short}
-            {summary ? <>{" · "}<Field text={summary} /></> : null}
+            {summary ? (
+              <>
+                {" · "}
+                <Field text={summary} />
+              </>
+            ) : null}
           </span>
-          <span aria-hidden="true" style={{ flex: "none", display: "inline-flex", transform: open ? "rotate(90deg)" : undefined }}>
+          <span
+            aria-hidden="true"
+            style={{
+              flex: "none",
+              display: "inline-flex",
+              transform: open ? "rotate(90deg)" : undefined,
+            }}
+          >
             <Icon icon="next" size={11} color={color.inkMute} />
           </span>
         </button>
-        <div id={detailsId} hidden={!open} style={{ display: open ? "flex" : undefined, flexDirection: "column", gap: 10, minWidth: 0 }}>
+        <div
+          id={detailsId}
+          hidden={!open}
+          style={{
+            display: open ? "flex" : undefined,
+            flexDirection: "column",
+            gap: 10,
+            minWidth: 0,
+          }}
+        >
           {open ? (
             <>
               <h3 style={title}>{words.question}</h3>
               <Request request={p.request} item={p.item} tainted={p.tainted}>
                 {chosenLabel ? (
                   <p style={{ ...note, color: color.inkDim }} data-google-answer="">
-                    You chose: {chosenLabel.known ? chosenLabel.text : <Field text={chosenLabel.text} />}
+                    You chose:{" "}
+                    {chosenLabel.known ? chosenLabel.text : <Field text={chosenLabel.text} />}
                   </p>
                 ) : null}
               </Request>
@@ -571,7 +889,13 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
   }
 
   return (
-    <div role="group" aria-label={googleReadCardName(p.request.operation)} style={box} data-google-read-approval="" onKeyDownCapture={guardApprovalActivation}>
+    <div
+      role="group"
+      aria-label={googleReadCardName(p.request.operation)}
+      style={box}
+      data-google-read-approval=""
+      onKeyDownCapture={guardApprovalActivation}
+    >
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Gmail</span>

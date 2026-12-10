@@ -41,14 +41,19 @@
 import { z } from "zod";
 import { parseGoogleAllowListEntry, type GoogleAddressRefusal } from "./address.js";
 import {
-  GMAIL_LIMITS, GOOGLE_OPERATION_SPECS, GOOGLE_OPERATIONS, GOOGLE_SERVICES,
-  type GoogleEffectClass, type GoogleOperation, type GoogleService,
+  GMAIL_LIMITS,
+  GOOGLE_OPERATION_SPECS,
+  GOOGLE_OPERATIONS,
+  GOOGLE_SERVICES,
+  type GoogleEffectClass,
+  type GoogleOperation,
+  type GoogleService,
 } from "./catalog.js";
 import { isGmailLabelId } from "./ids.js";
 
 /** What a policy may say about a class or an operation. */
 export const GOOGLE_POLICY_MODES = ["deny", "ask", "allow"] as const;
-export type GooglePolicyMode = typeof GOOGLE_POLICY_MODES[number];
+export type GooglePolicyMode = (typeof GOOGLE_POLICY_MODES)[number];
 
 /**
  * The modes each effect class may take, least first. A read never asks, and an
@@ -62,7 +67,11 @@ export const GOOGLE_CLASS_MODES = Object.freeze({
   read: ["deny", "allow"],
   reversible: ["deny", "ask", "allow"],
   irreversible: ["deny", "ask"],
-} as const satisfies { read: readonly GoogleReadMode[]; reversible: readonly GoogleReversibleMode[]; irreversible: readonly GoogleIrreversibleMode[] });
+} as const satisfies {
+  read: readonly GoogleReadMode[];
+  reversible: readonly GoogleReversibleMode[];
+  irreversible: readonly GoogleIrreversibleMode[];
+});
 
 /** The bounds of every list and number in the block. */
 export const GOOGLE_POLICY_BOUNDS = Object.freeze({
@@ -84,7 +93,9 @@ export const GOOGLE_POLICY_BOUNDS = Object.freeze({
  * form passes: `self`, `*@domain`, a display name, a list and anything
  * unparseable are refused, and so is `auto` in any case.
  */
-function googleAccountRefusal(value: unknown): GoogleAddressRefusal | "auto" | "not_an_address" | null {
+function googleAccountRefusal(
+  value: unknown,
+): GoogleAddressRefusal | "auto" | "not_an_address" | null {
   if (typeof value !== "string") return "not_an_address";
   if (value.toLowerCase() === "auto") return "auto";
   const parsed = parseGoogleAllowListEntry(value);
@@ -93,22 +104,34 @@ function googleAccountRefusal(value: unknown): GoogleAddressRefusal | "auto" | "
 }
 
 /** Whether `value` is an `account` the schema accepts: one plain address. */
-export const isGoogleAccountAddress = (value: unknown): value is string => googleAccountRefusal(value) === null;
+export const isGoogleAccountAddress = (value: unknown): value is string =>
+  googleAccountRefusal(value) === null;
 
 const accountAddress = z.string().superRefine((account, context) => {
   const refusal = googleAccountRefusal(account);
   if (refusal === null) return;
-  context.addIssue({ code: "custom", message: refusal === "auto"
-    ? "auto is refused: name the one connected account by its address"
-    : `Use the connected account's address, such as odysseus@example.com: one plain address, with no display name, alias or list (refused: ${refusal})` });
+  context.addIssue({
+    code: "custom",
+    message:
+      refusal === "auto"
+        ? "auto is refused: name the one connected account by its address"
+        : `Use the connected account's address, such as odysseus@example.com: one plain address, with no display name, alias or list (refused: ${refusal})`,
+  });
 });
 
 const sendToEntry = z.string().superRefine((entry, context) => {
   const parsed = parseGoogleAllowListEntry(entry);
-  if (!parsed.ok) context.addIssue({ code: "custom", message: `Use self, *@domain for exactly one domain, or one plain address (refused: ${parsed.reason})` });
+  if (!parsed.ok)
+    context.addIssue({
+      code: "custom",
+      message: `Use self, *@domain for exactly one domain, or one plain address (refused: ${parsed.reason})`,
+    });
 });
 
-const hiddenLabel = z.string().max(80).refine(isGmailLabelId, "Use a Gmail label id (INBOX, Label_123, …), never a label name");
+const hiddenLabel = z
+  .string()
+  .max(80)
+  .refine(isGmailLabelId, "Use a Gmail label id (INBOX, Label_123, …), never a label name");
 
 const count = (max: number) => z.number().int().min(0).max(max);
 
@@ -117,37 +140,72 @@ const count = (max: number) => z.number().int().min(0).max(max);
  * operation's base class here rather than per key, so the error names the
  * operation and the rule.
  */
-const operations = z.partialRecord(z.enum(GOOGLE_OPERATIONS, { error: "Use an operation id from the Google catalog, such as gmail.modify" }), z.enum(GOOGLE_POLICY_MODES))
+const operations = z
+  .partialRecord(
+    z.enum(GOOGLE_OPERATIONS, {
+      error: "Use an operation id from the Google catalog, such as gmail.modify",
+    }),
+    z.enum(GOOGLE_POLICY_MODES),
+  )
   .superRefine((overrides, context) => {
-    for (const [operation, mode] of Object.entries(overrides) as [GoogleOperation, GooglePolicyMode][]) {
+    for (const [operation, mode] of Object.entries(overrides) as [
+      GoogleOperation,
+      GooglePolicyMode,
+    ][]) {
       const base = GOOGLE_OPERATION_SPECS[operation].base;
       if ((GOOGLE_CLASS_MODES[base] as readonly string[]).includes(mode)) continue;
-      context.addIssue({ code: "custom", path: [operation], message: base === "irreversible"
-        ? `${operation} is irreversible: use deny or ask (an irreversible call always asks)`
-        : `${operation} is a read: use deny or allow (a read has no card to ask with)` });
+      context.addIssue({
+        code: "custom",
+        path: [operation],
+        message:
+          base === "irreversible"
+            ? `${operation} is irreversible: use deny or ask (an irreversible call always asks)`
+            : `${operation} is a read: use deny or allow (a read has no card to ask with)`,
+      });
     }
   });
 
 export const GooglePolicySchema = z.strictObject({
   enabled: z.boolean().optional(),
   account: accountAddress.optional(),
-  services: z.array(z.enum(GOOGLE_SERVICES, { error: `Use a service with Google operations: ${GOOGLE_SERVICES.join(", ")}` })).max(GOOGLE_SERVICES.length * 4).optional(),
-  modes: z.strictObject({
-    read: z.enum(GOOGLE_CLASS_MODES.read, { error: "Use deny or allow: a read has no card to ask with" }).optional(),
-    reversible: z.enum(GOOGLE_CLASS_MODES.reversible).optional(),
-    irreversible: z.enum(GOOGLE_CLASS_MODES.irreversible, { error: "Use deny or ask: an irreversible call always asks, so allow is not accepted" }).optional(),
-  }).optional(),
+  services: z
+    .array(
+      z.enum(GOOGLE_SERVICES, {
+        error: `Use a service with Google operations: ${GOOGLE_SERVICES.join(", ")}`,
+      }),
+    )
+    .max(GOOGLE_SERVICES.length * 4)
+    .optional(),
+  modes: z
+    .strictObject({
+      read: z
+        .enum(GOOGLE_CLASS_MODES.read, {
+          error: "Use deny or allow: a read has no card to ask with",
+        })
+        .optional(),
+      reversible: z.enum(GOOGLE_CLASS_MODES.reversible).optional(),
+      irreversible: z
+        .enum(GOOGLE_CLASS_MODES.irreversible, {
+          error: "Use deny or ask: an irreversible call always asks, so allow is not accepted",
+        })
+        .optional(),
+    })
+    .optional(),
   operations: operations.optional(),
-  gmail: z.strictObject({
-    send_to: z.array(sendToEntry).max(GOOGLE_POLICY_BOUNDS.sendTo).optional(),
-    max_recipients: count(GOOGLE_POLICY_BOUNDS.maxRecipients).optional(),
-    hidden_labels: z.array(hiddenLabel).max(GOOGLE_POLICY_BOUNDS.hiddenLabels).optional(),
-  }).optional(),
+  gmail: z
+    .strictObject({
+      send_to: z.array(sendToEntry).max(GOOGLE_POLICY_BOUNDS.sendTo).optional(),
+      max_recipients: count(GOOGLE_POLICY_BOUNDS.maxRecipients).optional(),
+      hidden_labels: z.array(hiddenLabel).max(GOOGLE_POLICY_BOUNDS.hiddenLabels).optional(),
+    })
+    .optional(),
   standalone: z.strictObject({ reversible: z.enum(["deny", "allow"]).optional() }).optional(),
-  limits: z.strictObject({
-    items_per_call: count(GOOGLE_POLICY_BOUNDS.itemsPerCall).optional(),
-    reversible_per_turn: count(GOOGLE_POLICY_BOUNDS.reversiblePerTurn).optional(),
-  }).optional(),
+  limits: z
+    .strictObject({
+      items_per_call: count(GOOGLE_POLICY_BOUNDS.itemsPerCall).optional(),
+      reversible_per_turn: count(GOOGLE_POLICY_BOUNDS.reversiblePerTurn).optional(),
+    })
+    .optional(),
 });
 export type GooglePolicyInput = z.output<typeof GooglePolicySchema>;
 
@@ -157,7 +215,11 @@ export interface GooglePolicy {
   /** The connected account's address, or null when the block names none (Google is then unavailable). */
   account: string | null;
   services: GoogleService[];
-  modes: { read: GoogleReadMode; reversible: GoogleReversibleMode; irreversible: GoogleIrreversibleMode };
+  modes: {
+    read: GoogleReadMode;
+    reversible: GoogleReversibleMode;
+    irreversible: GoogleIrreversibleMode;
+  };
   operations: Partial<Record<GoogleOperation, GooglePolicyMode>>;
   gmail: { send_to: string[]; max_recipients: number; hidden_labels: string[] };
   standalone: { reversible: "deny" | "allow" };
@@ -201,7 +263,8 @@ export function resolveGooglePolicy(block?: GooglePolicyInput): GooglePolicy {
 }
 
 const MODE_ORDER: readonly GooglePolicyMode[] = GOOGLE_POLICY_MODES;
-const stricter = (a: GooglePolicyMode, b: GooglePolicyMode): GooglePolicyMode => MODE_ORDER.indexOf(a) <= MODE_ORDER.indexOf(b) ? a : b;
+const stricter = (a: GooglePolicyMode, b: GooglePolicyMode): GooglePolicyMode =>
+  MODE_ORDER.indexOf(a) <= MODE_ORDER.indexOf(b) ? a : b;
 
 /** A mode capped by what a class may take: an irreversible `allow` becomes `ask`, a read `ask` becomes `deny`, anything unknown `deny`. */
 function capped(mode: unknown, effect: GoogleEffectClass): GooglePolicyMode {
@@ -228,11 +291,16 @@ export type GoogleModeSource = "class" | "operation";
  * - The result is always one the computed class may take, so an irreversible
  *   call is never `allow`.
  */
-export function effectiveGoogleMode(policy: Pick<GooglePolicy, "modes" | "operations">, operation: GoogleOperation, effect: GoogleEffectClass): { mode: GooglePolicyMode; source: GoogleModeSource } {
+export function effectiveGoogleMode(
+  policy: Pick<GooglePolicy, "modes" | "operations">,
+  operation: GoogleOperation,
+  effect: GoogleEffectClass,
+): { mode: GooglePolicyMode; source: GoogleModeSource } {
   const classMode = capped(policy.modes[effect], effect);
   const override = policy.operations[operation];
   if (override === undefined) return { mode: classMode, source: "class" };
-  if (effect === GOOGLE_OPERATION_SPECS[operation].base) return { mode: capped(override, effect), source: "operation" };
+  if (effect === GOOGLE_OPERATION_SPECS[operation].base)
+    return { mode: capped(override, effect), source: "operation" };
   const mode = stricter(capped(override, effect), classMode);
   return { mode, source: mode === classMode && override !== "deny" ? "class" : "operation" };
 }

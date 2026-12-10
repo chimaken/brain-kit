@@ -84,8 +84,13 @@ export const GENERIC_RENDERER: ToolRenderer = {
 function ShownText({ tool, renderer }: { tool: ToolCallView; renderer: ToolRenderer }) {
   if (!tool.output) return null;
   let text: string | null;
-  try { text = renderer.copyText!(tool); } catch { text = null; }
-  if (text === null) return <p className="text-xs text-muted-foreground">This output can't be shown.</p>;
+  try {
+    text = renderer.copyText!(tool);
+  } catch {
+    text = null;
+  }
+  if (text === null)
+    return <p className="text-xs text-muted-foreground">This output can't be shown.</p>;
   return <ClampedPre text={text} isError={tool.isError} linkify={false} />;
 }
 

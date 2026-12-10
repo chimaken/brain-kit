@@ -1,7 +1,15 @@
 import { useRef, type KeyboardEvent } from "react";
-import { GoogleReadApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import {
+  GoogleReadApprovalCard,
+  GoogleUnreadableApprovalCard,
+  googleApprovalKeys,
+  type GoogleReadItem,
+} from "@schlessera/brain-ui-kit";
 import { googleReadCardName } from "@schlessera/brain-ui-kit/internal";
-import { GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_READ_APPROVAL_SCHEMA,
+  type GoogleReadApproval as GoogleReadApprovalPayload,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
@@ -17,7 +25,9 @@ import { getToolLabel, PlainInputView } from "./tool-views.js";
  * terms: its strings passed on as written, for the kit to show inert, and its
  * instant formatted for the reader, with the time, as a message header is.
  */
-export function googleReadItem(item: GoogleReadApprovalPayload["item"]): GoogleReadItem | undefined {
+export function googleReadItem(
+  item: GoogleReadApprovalPayload["item"],
+): GoogleReadItem | undefined {
   if (!item) return undefined;
   if (!item.known) return { known: false, reason: item.reason };
   return { ...item, date: gmailDate(item.date, { time: true }) };
@@ -30,15 +40,24 @@ export function googleReadItem(item: GoogleReadApprovalPayload["item"]): GoogleR
  * fallback (#5366). A mail card's strict schema never carries `request`.
  */
 export function isGoogleReadRequest(input: unknown): boolean {
-  return GOOGLE_READ_APPROVAL_SCHEMA.safeParse(input).success
-    || (typeof input === "object" && input !== null && (input as { request?: unknown }).request === "read");
+  return (
+    GOOGLE_READ_APPROVAL_SCHEMA.safeParse(input).success ||
+    (typeof input === "object" &&
+      input !== null &&
+      (input as { request?: unknown }).request === "read")
+  );
 }
 
 /**
  * A card's answer callback: the request the card drew, the ordinary answer, and a Google read card's
  * choice. `false` means nothing was sent. The reply path answers only that request (#5560).
  */
-export type ApprovalHandler = (drawn: ToolCall, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => unknown;
+export type ApprovalHandler = (
+  drawn: ToolCall,
+  approved: boolean,
+  always?: boolean,
+  google?: GoogleReadChoice | boolean,
+) => unknown;
 
 /**
  * Google's approval of a read, in the transcript (#5208, #4207): the kit
@@ -46,14 +65,23 @@ export type ApprovalHandler = (drawn: ToolCall, approved: boolean, always?: bool
  * one line. The host raises it under its own id, so it never shares a row
  * with the tool call that caused it, and no result ever follows it.
  */
-export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCall; onApproval?: ApprovalHandler }) {
+export function GoogleReadApproval({
+  toolCall,
+  onApproval,
+}: {
+  toolCall: ToolCall;
+  onApproval?: ApprovalHandler;
+}) {
   const tainted = useActiveChatTainted();
-  const keys = useUIStore(s => s.singleKeyShortcuts);
+  const keys = useUIStore((s) => s.singleKeyShortcuts);
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
   const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
-  if (decision.current.id !== toolCall.id || decision.current.revision !== toolCall.approvalRevision) {
+  if (
+    decision.current.id !== toolCall.id ||
+    decision.current.revision !== toolCall.approvalRevision
+  ) {
     decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
   }
   const pending = awaitsDecision(toolCall);
@@ -63,7 +91,8 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     if (!onApproval || decision.current.sent) return;
     decision.current.sent = true;
     const focused = document.activeElement;
-    if (card.current) focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
+    if (card.current)
+      focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
     if (onApproval(toolCall, approved, undefined, google) === false) {
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
@@ -83,13 +112,26 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     const deny = googleApprovalKeys("irreversible").deny;
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (!keys || singleKey(event) !== deny) return;
-      event.preventDefault(); send(false);
+      event.preventDefault();
+      send(false);
     };
     return (
-      <div ref={card} data-approval-card data-tool-use-id={toolCall.id} role="group" aria-label={`Approval: ${getToolLabel(toolCall.name)}`} tabIndex={0} onKeyDown={onKeyDown}
-        className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50" style={{ overflowWrap: "anywhere" }}>
-        <GoogleUnreadableApprovalCard restored={toolCall.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
-          onDeny={onApproval ? () => send(false) : undefined}>
+      <div
+        ref={card}
+        data-approval-card
+        data-tool-use-id={toolCall.id}
+        role="group"
+        aria-label={`Approval: ${getToolLabel(toolCall.name)}`}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        style={{ overflowWrap: "anywhere" }}
+      >
+        <GoogleUnreadableApprovalCard
+          restored={toolCall.restored}
+          {...(printKeys ? { shortcuts: { deny } } : {})}
+          onDeny={onApproval ? () => send(false) : undefined}
+        >
           <PlainInputView input={toolCall.input} />
         </GoogleUnreadableApprovalCard>
       </div>
@@ -99,13 +141,25 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   // How a card closed without an answer from here: a restored card's host fact
   // (D52 §4 R3) when it says more than "unlisted", else the host's resolution,
   // else nothing claimed (a voice-held card, or no record of why).
-  const recovered = toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
-  const closed = toolCall.googleAnswer || pending ? undefined : recovered ?? toolCall.googleClosed ?? "unlisted";
+  const recovered =
+    toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
+  const closed =
+    toolCall.googleAnswer || pending
+      ? undefined
+      : (recovered ?? toolCall.googleClosed ?? "unlisted");
   // Focus can come back here after a refused press (`useRefusedPressFocus`), so it is a group named
   // as the read card is (#5579).
   return (
-    <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none"
-      role="group" aria-label={googleReadCardName(request.data.operation)}>
+    <div
+      ref={card}
+      data-approval-card={pending ? "" : undefined}
+      data-google-read-row=""
+      data-tool-use-id={toolCall.id}
+      tabIndex={-1}
+      className="rounded-[14px] outline-none"
+      role="group"
+      aria-label={googleReadCardName(request.data.operation)}
+    >
       <GoogleReadApprovalCard
         request={request.data}
         item={googleReadItem(request.data.item)}

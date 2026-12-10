@@ -1,6 +1,11 @@
 import { googleApprovals } from "../../lib/google/approvals.js";
 import { GOOGLE_VIEWS, type GoogleView } from "@schlessera/brain-common/internal/google-operations";
-import { createStandaloneGoogle, type GoogleEnvelope, type GoogleReadCommand, type StandaloneGoogle } from "../../lib/google/standalone.js";
+import {
+  createStandaloneGoogle,
+  type GoogleEnvelope,
+  type GoogleReadCommand,
+  type StandaloneGoogle,
+} from "../../lib/google/standalone.js";
 import { inert } from "../../lib/google/approval.js";
 import { parseArgs, UsageError } from "../io.js";
 import type { CoreCommand } from "../types.js";
@@ -51,14 +56,24 @@ exit 0 or 1.`;
 
 /** A test's standalone service factory. */
 export const googleCommandDeps: { create: (root: string) => StandaloneGoogle } = {
-  create: root => createStandaloneGoogle({ root }),
+  create: (root) => createStandaloneGoogle({ root }),
 };
 
 const COMMON = ["json", "human"];
-const READ_TARGETS = { thread: "gmail.thread.get", message: "gmail.message.get", draft: "gmail.draft.get" } as const;
+const READ_TARGETS = {
+  thread: "gmail.thread.get",
+  message: "gmail.message.get",
+  draft: "gmail.draft.get",
+} as const;
 
-function only(flags: Record<string, string | boolean>, allowed: readonly string[], command: string): void {
-  for (const key of Object.keys(flags)) if (![...COMMON, ...allowed].includes(key)) throw new UsageError(`Unsupported brain google ${command} flag: --${key}`);
+function only(
+  flags: Record<string, string | boolean>,
+  allowed: readonly string[],
+  command: string,
+): void {
+  for (const key of Object.keys(flags))
+    if (![...COMMON, ...allowed].includes(key))
+      throw new UsageError(`Unsupported brain google ${command} flag: --${key}`);
 }
 
 function text(flags: Record<string, string | boolean>, name: string): string | undefined {
@@ -71,7 +86,8 @@ function text(flags: Record<string, string | boolean>, name: string): string | u
 function viewOf(flags: Record<string, string | boolean>): GoogleView | undefined {
   const value = text(flags, "view");
   if (value === undefined) return undefined;
-  if (!(GOOGLE_VIEWS as readonly string[]).includes(value)) throw new UsageError(`--view is ${GOOGLE_VIEWS.join(" or ")}.`);
+  if (!(GOOGLE_VIEWS as readonly string[]).includes(value))
+    throw new UsageError(`--view is ${GOOGLE_VIEWS.join(" or ")}.`);
   return value as GoogleView;
 }
 
@@ -84,22 +100,48 @@ function limitOf(flags: Record<string, string | boolean>): number | undefined {
 
 // JSON already escapes C0 controls. Escape the remaining terminal controls as
 // JSON escapes too, preserving the original values when a consumer parses them.
-const safeJson = (value: unknown) => JSON.stringify(value, null, 2).replace(/[\u0080-\u009f\p{Cf}\u2028\u2029]/gu, inert);
+const safeJson = (value: unknown) =>
+  JSON.stringify(value, null, 2).replace(/[\u0080-\u009f\p{Cf}\u2028\u2029]/gu, inert);
 
 function human(envelope: GoogleEnvelope): void {
   if (!envelope.ok) {
-    console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`);
-    if (envelope.partial) console.error(`Changed: ${envelope.partial.changed_message_ids.join(", ") || "none"}. Unchanged: ${envelope.partial.unchanged_message_ids.join(", ") || "none"}. Unknown: ${envelope.partial.unknown_message_ids.join(", ") || "none"}.`);
+    console.error(
+      `Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`,
+    );
+    if (envelope.partial)
+      console.error(
+        `Changed: ${envelope.partial.changed_message_ids.join(", ") || "none"}. Unchanged: ${envelope.partial.unchanged_message_ids.join(", ") || "none"}. Unknown: ${envelope.partial.unknown_message_ids.join(", ") || "none"}.`,
+      );
     // A draft Google confirmed whose undo record was lost was verified; any other one was not (#5577).
-    if (envelope.draft_id) console.error(`Draft: ${envelope.draft_id}${envelope.error.reason === "recording_unavailable" ? "" : " (not verified)"}.`);
+    if (envelope.draft_id)
+      console.error(
+        `Draft: ${envelope.draft_id}${envelope.error.reason === "recording_unavailable" ? "" : " (not verified)"}.`,
+      );
     return;
   }
   console.log(safeJson(envelope.data));
 }
 
 export const googleCommand: CoreCommand = {
-  flags: { boolean: ["remote", "write"], value: ["add", "auth-url", "bcc", "body", "cc", "credentials", "cursor", "limit", "remove", "subject", "to", "view"] },
-  summary: "Google Workspace: status, connect, Gmail reads and reversible writes under the governance policy",
+  flags: {
+    boolean: ["remote", "write"],
+    value: [
+      "add",
+      "auth-url",
+      "bcc",
+      "body",
+      "cc",
+      "credentials",
+      "cursor",
+      "limit",
+      "remove",
+      "subject",
+      "to",
+      "view",
+    ],
+  },
+  summary:
+    "Google Workspace: status, connect, Gmail reads and reversible writes under the governance policy",
   helpBlock: USAGE,
   async run(args, cli) {
     const { args: positional, flags } = parseArgs(args);
@@ -111,7 +153,10 @@ export const googleCommand: CoreCommand = {
       case "approvals":
       case "revoke":
         only(flags, [], word);
-        if ((word === "approvals" && rest.length) || (word === "revoke" && (rest.length !== 1 || !/^[a-zA-Z0-9-]{1,128}$/.test(rest[0]!))))
+        if (
+          (word === "approvals" && rest.length) ||
+          (word === "revoke" && (rest.length !== 1 || !/^[a-zA-Z0-9-]{1,128}$/.test(rest[0]!)))
+        )
           throw new UsageError("Usage: brain google approvals | revoke <approval-id> [--json]");
         envelope = googleApprovals(cli.brain.root, word, rest[0]);
         break;
@@ -122,13 +167,20 @@ export const googleCommand: CoreCommand = {
         break;
       case "connect": {
         only(flags, ["write", "remote", "auth-url", "credentials"], "connect");
-        if (rest.length > 1) throw new UsageError("Usage: brain google connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]");
+        if (rest.length > 1)
+          throw new UsageError(
+            "Usage: brain google connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]",
+          );
         const authUrl = text(flags, "auth-url");
-        if (authUrl !== undefined && flags.remote !== true) throw new UsageError("--auth-url finishes a brain google connect --remote.");
+        if (authUrl !== undefined && flags.remote !== true)
+          throw new UsageError("--auth-url finishes a brain google connect --remote.");
         const credentials = text(flags, "credentials");
         envelope = await service().connect({
-          ...(rest[0] ? { address: rest[0] } : {}), write: flags.write === true, remote: flags.remote === true,
-          ...(authUrl !== undefined ? { authUrl } : {}), ...(credentials ? { credentials } : {}),
+          ...(rest[0] ? { address: rest[0] } : {}),
+          write: flags.write === true,
+          remote: flags.remote === true,
+          ...(authUrl !== undefined ? { authUrl } : {}),
+          ...(credentials ? { credentials } : {}),
         });
         break;
       }
@@ -136,27 +188,45 @@ export const googleCommand: CoreCommand = {
         const [verb, ...words] = rest;
         if (verb === "send" || verb === "trash") {
           only(flags, [], "gmail irreversible write");
-          if (!words.length || (verb === "send" && words.length !== 1)) throw new UsageError("The command needs its target id(s).");
-          envelope = await service().write(verb === "send" ? "gmail.draft.send" : "gmail.trash", verb === "trash" ? { message_ids: words } : { draft_id: words[0] });
+          if (!words.length || (verb === "send" && words.length !== 1))
+            throw new UsageError("The command needs its target id(s).");
+          envelope = await service().write(
+            verb === "send" ? "gmail.draft.send" : "gmail.trash",
+            verb === "trash" ? { message_ids: words } : { draft_id: words[0] },
+          );
           break;
         }
         if (verb === "modify") {
           only(flags, ["add", "remove"], "gmail modify");
           if (!words.length) throw new UsageError("gmail modify needs message ids.");
-          const add = text(flags, "add"), remove = text(flags, "remove");
-          envelope = await service().write("gmail.modify", { message_ids: words,
-            ...(add !== undefined ? { add_label_ids: add.split(",") } : {}), ...(remove !== undefined ? { remove_label_ids: remove.split(",") } : {}) });
+          const add = text(flags, "add"),
+            remove = text(flags, "remove");
+          envelope = await service().write("gmail.modify", {
+            message_ids: words,
+            ...(add !== undefined ? { add_label_ids: add.split(",") } : {}),
+            ...(remove !== undefined ? { remove_label_ids: remove.split(",") } : {}),
+          });
           break;
         }
         if (verb === "draft") {
           only(flags, ["to", "cc", "bcc", "subject", "body"], "gmail draft");
           const [action, id, ...extra] = words;
-          if ((action !== "create" && action !== "update" && action !== "reply") || extra.length || (action === "create" ? id !== undefined : id === undefined))
-            throw new UsageError("Usage: brain google gmail draft create|update|reply [id] --to ADDRESS --subject TEXT --body TEXT");
-          const input: Record<string, unknown> = { action, ...(id ? action === "reply" ? { message_id: id } : { draft_id: id } : {}) };
+          if (
+            (action !== "create" && action !== "update" && action !== "reply") ||
+            extra.length ||
+            (action === "create" ? id !== undefined : id === undefined)
+          )
+            throw new UsageError(
+              "Usage: brain google gmail draft create|update|reply [id] --to ADDRESS --subject TEXT --body TEXT",
+            );
+          const input: Record<string, unknown> = {
+            action,
+            ...(id ? (action === "reply" ? { message_id: id } : { draft_id: id }) : {}),
+          };
           for (const key of ["to", "cc", "bcc", "subject", "body"]) {
             const value = text(flags, key);
-            if (value !== undefined) input[key] = ["to", "cc", "bcc"].includes(key) ? value.split(",") : value;
+            if (value !== undefined)
+              input[key] = ["to", "cc", "bcc"].includes(key) ? value.split(",") : value;
           }
           envelope = await service().write("gmail.draft.save", input);
           break;
@@ -165,16 +235,27 @@ export const googleCommand: CoreCommand = {
         let input: Record<string, unknown>;
         if (verb === "search") {
           only(flags, ["view", "limit", "cursor"], "gmail search");
-          if (!words.length) throw new UsageError("brain google gmail search needs a query (Gmail search syntax; put -- before words that start with --).");
+          if (!words.length)
+            throw new UsageError(
+              "brain google gmail search needs a query (Gmail search syntax; put -- before words that start with --).",
+            );
           const view = viewOf(flags);
           const limit = limitOf(flags);
           const cursor = text(flags, "cursor");
           operation = "gmail.search";
-          input = { query: words.join(" "), ...(view ? { view } : {}), ...(limit !== undefined ? { limit } : {}), ...(cursor !== undefined ? { cursor } : {}) };
+          input = {
+            query: words.join(" "),
+            ...(view ? { view } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== undefined ? { cursor } : {}),
+          };
         } else if (verb === "read") {
           only(flags, ["view"], "gmail read");
           const [target, id, ...extra] = words;
-          if (!target || !(target in READ_TARGETS) || id === undefined || extra.length) throw new UsageError("Usage: brain google gmail read thread|message|draft <id> [--view structured|content]");
+          if (!target || !(target in READ_TARGETS) || id === undefined || extra.length)
+            throw new UsageError(
+              "Usage: brain google gmail read thread|message|draft <id> [--view structured|content]",
+            );
           const view = viewOf(flags);
           operation = READ_TARGETS[target as keyof typeof READ_TARGETS];
           input = { target, id, ...(view ? { view } : {}) };

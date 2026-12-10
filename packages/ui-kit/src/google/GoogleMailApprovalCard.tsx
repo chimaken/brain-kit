@@ -4,11 +4,50 @@ import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
 import {
-  GOOGLE_ALWAYS_NOTE, GOOGLE_QUOTED_LABEL, GOOGLE_QUOTED_NOTE, GOOGLE_REVERSIBLE_RISK, GOOGLE_SESSION_NOTE, GOOGLE_TAINT_BANNER, bodyChanges, bodyHeader, bodyLines,
-  bodyRegionName, deltaLine, envelopeSummary, googleApprovalKeys, googleBadge, hiddenSummary, lineSegments, linesBelow, messages, modifyActions, modifyWords,
-  moreLines, repliesElsewhere, standingLabel, unchangedLines, undoUnavailableLine, type ChangeRow, type DeltaLine, type GoogleEffect, type GoogleUndoUnavailable,
+  GOOGLE_ALWAYS_NOTE,
+  GOOGLE_QUOTED_LABEL,
+  GOOGLE_QUOTED_NOTE,
+  GOOGLE_REVERSIBLE_RISK,
+  GOOGLE_SESSION_NOTE,
+  GOOGLE_TAINT_BANNER,
+  bodyChanges,
+  bodyHeader,
+  bodyLines,
+  bodyRegionName,
+  deltaLine,
+  envelopeSummary,
+  googleApprovalKeys,
+  googleBadge,
+  hiddenSummary,
+  lineSegments,
+  linesBelow,
+  messages,
+  modifyActions,
+  modifyWords,
+  moreLines,
+  repliesElsewhere,
+  standingLabel,
+  unchangedLines,
+  undoUnavailableLine,
+  type ChangeRow,
+  type DeltaLine,
+  type GoogleEffect,
+  type GoogleUndoUnavailable,
 } from "./mail-approval.js";
-import { CAPS, Field, META, PROVENANCE, Segments, When, plural, shownLabels, spoken, type GmailDate, type GmailLabel, type GoogleHostTime } from "./shared.js";
+import {
+  CAPS,
+  Field,
+  META,
+  PROVENANCE,
+  Segments,
+  When,
+  plural,
+  shownLabels,
+  spoken,
+  type GmailDate,
+  type GmailLabel,
+  type GoogleHostTime,
+} from "./shared.js";
 
 /**
  * `GoogleMailApprovalCard` — the approval card for one Gmail write (#4215,
@@ -196,8 +235,21 @@ const FIRST = 5;
 const MUTED_ITALIC: CSSProperties = { fontStyle: "italic", color: color.inkMute };
 const MONO: CSSProperties = { font: `500 11.5px/1.45 ${font.mono}` };
 const LINE: CSSProperties = { margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.ink };
-const RISK: CSSProperties = { display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 9, font: `400 10.5px/1.5 ${font.mono}`, color: accent.gold.ink };
-const GOLD_LINE: CSSProperties = { display: "flex", alignItems: "flex-start", gap: 6, font: `400 10.5px/1.5 ${font.mono}`, color: accent.gold.ink };
+const RISK: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: 6,
+  marginBottom: 9,
+  font: `400 10.5px/1.5 ${font.mono}`,
+  color: accent.gold.ink,
+};
+const GOLD_LINE: CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: 6,
+  font: `400 10.5px/1.5 ${font.mono}`,
+  color: accent.gold.ink,
+};
 
 /* ── The taint banner ─────────────────────────────────────────────────── */
 
@@ -224,7 +276,11 @@ function Match({ match }: { match: GoogleRecipientMatch | undefined | null }) {
     );
   }
   return (
-    <span className="bk-gma-match" style={{ color: accent.teal.ink }} data-google-match={match.entry}>
+    <span
+      className="bk-gma-match"
+      style={{ color: accent.teal.ink }}
+      data-google-match={match.entry}
+    >
       <Icon icon="confirm" size={11} />
       <bdi>{match.entry}</bdi>
     </span>
@@ -232,7 +288,15 @@ function Match({ match }: { match: GoogleRecipientMatch | undefined | null }) {
 }
 
 /** One address: the address first, in mono, then the display name, dim and quoted, so a name can never stand in for an address. */
-function Address({ mailbox, match, field }: { mailbox: GoogleMailbox; match?: GoogleRecipientMatch | null; field: string }) {
+function Address({
+  mailbox,
+  match,
+  field,
+}: {
+  mailbox: GoogleMailbox;
+  match?: GoogleRecipientMatch | null;
+  field: string;
+}) {
   return (
     <div className="bk-gma-addr" data-google-recipient={field}>
       <span className="bk-gma-who">
@@ -250,7 +314,11 @@ function Address({ mailbox, match, field }: { mailbox: GoogleMailbox; match?: Go
   );
 }
 
-function matchFor(matches: readonly GoogleRecipientMatch[] | undefined, field: "to" | "cc" | "bcc", address: string): GoogleRecipientMatch | null | undefined {
+function matchFor(
+  matches: readonly GoogleRecipientMatch[] | undefined,
+  field: "to" | "cc" | "bcc",
+  address: string,
+): GoogleRecipientMatch | null | undefined {
   if (!matches) return undefined;
   const lower = address.toLowerCase();
   return matches.find((m) => m.field === field && m.address.toLowerCase() === lower) ?? null;
@@ -265,11 +333,25 @@ function ThreadId({ threadId }: { threadId: string }) {
   );
 }
 
-function InReplyTo({ thread, inReplyTo, threadId, showId = false }: { thread?: GoogleMailThread | null; inReplyTo: readonly string[]; threadId: string | null; showId?: boolean }) {
+function InReplyTo({
+  thread,
+  inReplyTo,
+  threadId,
+  showId = false,
+}: {
+  thread?: GoogleMailThread | null;
+  inReplyTo: readonly string[];
+  threadId: string | null;
+  showId?: boolean;
+}) {
   if (thread) {
     const line = (
       <div style={LINE}>
-        {thread.subject ? <Field text={thread.subject} /> : <span style={MUTED_ITALIC}>— no subject</span>}
+        {thread.subject ? (
+          <Field text={thread.subject} />
+        ) : (
+          <span style={MUTED_ITALIC}>— no subject</span>
+        )}
         {thread.date ? (
           <span style={META}>
             {" · "}
@@ -304,7 +386,11 @@ function InReplyTo({ thread, inReplyTo, threadId, showId = false }: { thread?: G
       </div>
     );
   }
-  return <div style={{ ...LINE, color: color.inkMute }}>{threadId ? "an existing conversation" : "new conversation"}</div>;
+  return (
+    <div style={{ ...LINE, color: color.inkMute }}>
+      {threadId ? "an existing conversation" : "new conversation"}
+    </div>
+  );
 }
 
 function Envelope(p: {
@@ -332,10 +418,23 @@ function Envelope(p: {
     ["In reply to", [p.thread?.subject, ...(p.thread ? [] : m.inReplyTo)]],
   ]);
   const rows = (field: "to" | "cc" | "bcc", list: readonly GoogleMailbox[]) =>
-    list.map((mailbox, i) => <Address key={i} mailbox={mailbox} field={field} match={p.sends ? matchFor(p.matches, field, mailbox.address) : undefined} />);
+    list.map((mailbox, i) => (
+      <Address
+        key={i}
+        mailbox={mailbox}
+        field={field}
+        match={p.sends ? matchFor(p.matches, field, mailbox.address) : undefined}
+      />
+    ));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-google-envelope="">
-      <div style={{ font: `600 12px/1.45 ${font.body}`, color: color.ink }} data-google-envelope-summary="">
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+      data-google-envelope=""
+    >
+      <div
+        style={{ font: `600 12px/1.45 ${font.body}`, color: color.ink }}
+        data-google-envelope-summary=""
+      >
         {envelopeSummary(m, p.sends)}
       </div>
       <dl className="bk-gma-env">
@@ -349,7 +448,13 @@ function Envelope(p: {
           ) : null}
         </dd>
         <dt style={CAPS}>To</dt>
-        <dd>{m.to.length > 0 ? rows("to", m.to) : <span style={{ ...LINE, ...MUTED_ITALIC }}>— nobody</span>}</dd>
+        <dd>
+          {m.to.length > 0 ? (
+            rows("to", m.to)
+          ) : (
+            <span style={{ ...LINE, ...MUTED_ITALIC }}>— nobody</span>
+          )}
+        </dd>
         {m.cc.length > 0 ? (
           <>
             <dt style={CAPS}>Cc</dt>
@@ -383,13 +488,22 @@ function Envelope(p: {
         ) : null}
         <dt style={CAPS}>Subject</dt>
         <dd style={{ ...LINE, fontWeight: 600 }} data-google-subject="">
-          {m.subject ? <Field text={m.subject} /> : <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— no subject</span>}
+          {m.subject ? (
+            <Field text={m.subject} />
+          ) : (
+            <span style={{ ...MUTED_ITALIC, fontWeight: 400 }}>— no subject</span>
+          )}
         </dd>
         {p.replyRow || p.thread || m.inReplyTo.length > 0 ? (
           <>
             <dt style={CAPS}>In reply to</dt>
             <dd>
-              <InReplyTo thread={p.thread} inReplyTo={m.inReplyTo} threadId={p.threadId} showId={p.sends} />
+              <InReplyTo
+                thread={p.thread}
+                inReplyTo={m.inReplyTo}
+                threadId={p.threadId}
+                showId={p.sends}
+              />
             </dd>
           </>
         ) : null}
@@ -422,9 +536,21 @@ const DRAFT_BOX: CSSProperties = {
  * character, a lone CR included, as its marker. Never Markdown, never a link.
  * The full body and an update's change rows both draw their lines with it.
  */
-function LiteralText({ text, className, style }: { text: string; className?: string; style?: CSSProperties }) {
+function LiteralText({
+  text,
+  className,
+  style,
+}: {
+  text: string;
+  className?: string;
+  style?: CSSProperties;
+}) {
   return (
-    <bdi className={className} style={{ whiteSpace: "break-spaces", overflowWrap: "anywhere", ...style }} data-untrusted-field="">
+    <bdi
+      className={className}
+      style={{ whiteSpace: "break-spaces", overflowWrap: "anywhere", ...style }}
+      data-untrusted-field=""
+    >
       <Segments segments={lineSegments(text)} />
     </bdi>
   );
@@ -440,7 +566,11 @@ function LiteralText({ text, className, style }: { text: string; className?: str
 function LiteralBody({ body }: { body: string }) {
   const lines = bodyLines(body);
   return (
-    <div className="bk-gma-lines" style={{ "--bk-gma-digits": String(lines.length).length } as CSSProperties} data-google-body-text="">
+    <div
+      className="bk-gma-lines"
+      style={{ "--bk-gma-digits": String(lines.length).length } as CSSProperties}
+      data-google-body-text=""
+    >
       {lines.map((line, i) => (
         <div key={i} className="bk-gma-line" data-google-body-line={i + 1}>
           <span className="bk-gma-ln" aria-hidden="true" data-line-number="">
@@ -458,7 +588,15 @@ function LiteralBody({ body }: { body: string }) {
  * gated on it (M3): the cue under the visible part only says how many lines
  * are not yet wholly in view, and goes once the end is.
  */
-function ScrollBody({ body, caption, quoted = false }: { body: string; caption: string; quoted?: boolean }) {
+function ScrollBody({
+  body,
+  caption,
+  quoted = false,
+}: {
+  body: string;
+  caption: string;
+  quoted?: boolean;
+}) {
   const region = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ scrolls: false, more: 0 });
   useLayoutEffect(() => {
@@ -474,7 +612,8 @@ function ScrollBody({ body, caption, quoted = false }: { body: string; caption: 
     };
     measure();
     el.addEventListener("scroll", measure, { passive: true });
-    if (typeof ResizeObserver === "undefined") return () => el.removeEventListener("scroll", measure);
+    if (typeof ResizeObserver === "undefined")
+      return () => el.removeEventListener("scroll", measure);
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     if (el.firstElementChild) watch.observe(el.firstElementChild);
@@ -484,12 +623,17 @@ function ScrollBody({ body, caption, quoted = false }: { body: string; caption: 
     };
   }, [body]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-body={quoted ? undefined : ""}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+      data-google-body={quoted ? undefined : ""}
+    >
       <div style={META} data-google-body-header="">
         {quoted ? bodyHeader(body, "Original") : bodyHeader(body)}
       </div>
       {body === "" ? (
-        <p style={{ ...LINE, ...MUTED_ITALIC }}>{quoted ? "— The original has no text body." : "— This draft has no text body."}</p>
+        <p style={{ ...LINE, ...MUTED_ITALIC }}>
+          {quoted ? "— The original has no text body." : "— This draft has no text body."}
+        </p>
       ) : (
         <div style={DRAFT_BOX}>
           <div style={{ ...PROVENANCE, padding: "0 12px 4px" }}>{caption}</div>
@@ -525,7 +669,10 @@ function ScrollBody({ body, caption, quoted = false }: { body: string; caption: 
  */
 function QuotedOriginal({ original }: { original: GoogleQuotedOriginal }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-quoted-original={original.messageId}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+      data-google-quoted-original={original.messageId}
+    >
       <div style={CAPS} data-google-quoted-label="">
         {GOOGLE_QUOTED_LABEL}
       </div>
@@ -537,7 +684,10 @@ function QuotedOriginal({ original }: { original: GoogleQuotedOriginal }) {
   );
 }
 
-const SIGN_TINT: Record<"-" | "+", string> = { "-": token("diff-tint-red"), "+": token("diff-tint-teal") };
+const SIGN_TINT: Record<"-" | "+", string> = {
+  "-": token("diff-tint-red"),
+  "+": token("diff-tint-teal"),
+};
 const SIGN_INK: Record<"-" | "+", string> = { "-": accent.red.ink, "+": accent.teal.ink };
 
 /**
@@ -547,24 +697,61 @@ const SIGN_INK: Record<"-" | "+", string> = { "-": accent.red.ink, "+": accent.t
  */
 function BodyChanges({ rows }: { rows: readonly ChangeRow[] }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }} data-google-body-changes="">
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}
+      data-google-body-changes=""
+    >
       <div style={CAPS}>Changes to the body</div>
       {rows.length === 0 ? (
         <p style={{ ...LINE, color: color.inkMute }}>The body is unchanged.</p>
       ) : (
-        <div style={{ borderRadius: 8, background: token("inset-well-bg"), padding: "8px 0", font: `400 10.5px/1.65 ${font.mono}`, minWidth: 0 }}>
+        <div
+          style={{
+            borderRadius: 8,
+            background: token("inset-well-bg"),
+            padding: "8px 0",
+            font: `400 10.5px/1.65 ${font.mono}`,
+            minWidth: 0,
+          }}
+        >
           {rows.map((row, i) =>
             row.sign === "…" ? (
               <div key={i} style={{ padding: "1px 10px", color: color.inkMute }} data-sign="…">
                 {`… ${unchangedLines(row.count)}`}
               </div>
             ) : (
-              <div key={i} style={{ display: "flex", gap: 8, padding: "1px 10px", background: row.sign === " " ? "transparent" : SIGN_TINT[row.sign] }} data-sign={row.sign}>
-                <span aria-hidden={row.sign === " " ? true : undefined} style={{ flex: "none", width: 8, fontWeight: 600, color: row.sign === " " ? color.inkMute : SIGN_INK[row.sign] }}>
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  padding: "1px 10px",
+                  background: row.sign === " " ? "transparent" : SIGN_TINT[row.sign],
+                }}
+                data-sign={row.sign}
+              >
+                <span
+                  aria-hidden={row.sign === " " ? true : undefined}
+                  style={{
+                    flex: "none",
+                    width: 8,
+                    fontWeight: 600,
+                    color: row.sign === " " ? color.inkMute : SIGN_INK[row.sign],
+                  }}
+                >
                   {row.sign === " " ? "\u00a0" : row.sign}
                 </span>
-                {row.sign !== " " ? <span className="bk-sr-only">{row.sign === "-" ? "removed: " : "added: "}</span> : null}
-                <LiteralText text={row.text} style={{ flex: 1, minWidth: 0, color: row.sign === " " ? color.inkMute : color.inkDim }} />
+                {row.sign !== " " ? (
+                  <span className="bk-sr-only">{row.sign === "-" ? "removed: " : "added: "}</span>
+                ) : null}
+                <LiteralText
+                  text={row.text}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: row.sign === " " ? color.inkMute : color.inkDim,
+                  }}
+                />
               </div>
             ),
           )}
@@ -584,10 +771,17 @@ function BodyChanges({ rows }: { rows: readonly ChangeRow[] }) {
 function TargetRow({ target }: { target: GoogleMailTarget }) {
   const labels = target.labels ? shownLabels(target.labels).map((l) => l.text) : [];
   const meta: ReactNode[] = [];
-  if (target.date) meta.push(<When key="date" date={target.date} style={{ font: `400 10.5px/1.5 ${font.mono}` }} />);
+  if (target.date)
+    meta.push(
+      <When key="date" date={target.date} style={{ font: `400 10.5px/1.5 ${font.mono}` }} />,
+    );
   if (labels.length > 0) meta.push(<bdi key="labels">{labels.join(", ")}</bdi>);
   if (!target.subject && !target.from && meta.length === 0) {
-    return <span style={{ ...MONO, color: color.inkDim }} data-google-message-id="">{target.messageId}</span>;
+    return (
+      <span style={{ ...MONO, color: color.inkDim }} data-google-message-id="">
+        {target.messageId}
+      </span>
+    );
   }
   return (
     <>
@@ -602,7 +796,10 @@ function TargetRow({ target }: { target: GoogleMailTarget }) {
         </div>
       ) : null}
       {meta.length > 0 ? (
-        <div style={{ color: color.inkMute, font: `400 11.5px/1.5 ${font.body}` }} data-google-target-meta="">
+        <div
+          style={{ color: color.inkMute, font: `400 11.5px/1.5 ${font.body}` }}
+          data-google-target-meta=""
+        >
           {meta.map((part, i) => (
             <span key={i}>
               {i > 0 ? <span aria-hidden="true">{"\u{a0}·\u{a0}"}</span> : null}
@@ -633,9 +830,19 @@ function Targets({ items }: { items: readonly GoogleMailTarget[] }) {
   });
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-      <ul ref={list} className="bk-gma-targets" aria-label={`${messages(items.length)} affected`} data-google-targets="">
+      <ul
+        ref={list}
+        className="bk-gma-targets"
+        aria-label={`${messages(items.length)} affected`}
+        data-google-targets=""
+      >
         {shown.map((target, i) => (
-          <li key={`${target.messageId}-${i}`} className="bk-gma-target" tabIndex={-1} data-google-target={target.messageId}>
+          <li
+            key={`${target.messageId}-${i}`}
+            className="bk-gma-target"
+            tabIndex={-1}
+            data-google-target={target.messageId}
+          >
             <TargetRow target={target} />
           </li>
         ))}
@@ -650,7 +857,12 @@ function Targets({ items }: { items: readonly GoogleMailTarget[] }) {
             focusNext.current = true;
             setAll(true);
           }}
-          style={{ alignSelf: "flex-start", font: `500 12px/20px ${font.body}`, color: color.inkDim, textDecoration: "none" }}
+          style={{
+            alignSelf: "flex-start",
+            font: `500 12px/20px ${font.body}`,
+            color: color.inkDim,
+            textDecoration: "none",
+          }}
           data-google-targets-more=""
         >
           +{rest} more
@@ -698,7 +910,8 @@ interface Drawn {
   standing: string | null;
 }
 
-const countTarget = (n: number, threads?: number | null) => `${messages(n)}${threads ? ` in ${plural(threads, "thread")}` : ""}`;
+const countTarget = (n: number, threads?: number | null) =>
+  `${messages(n)}${threads ? ` in ${plural(threads, "thread")}` : ""}`;
 
 function draw(p: GoogleMailApprovalCardProps): Drawn {
   switch (p.operation) {
@@ -715,32 +928,56 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
         body: (
           <>
             {/* A send has no Reply-To and no threading header: none is drawn, whatever the props carry. */}
-            <Envelope message={{ ...p.message, replyTo: [], inReplyTo: [] }} sends matches={p.recipientMatches} thread={p.thread} threadId={p.threadId} replyRow />
+            <Envelope
+              message={{ ...p.message, replyTo: [], inReplyTo: [] }}
+              sends
+              matches={p.recipientMatches}
+              thread={p.thread}
+              threadId={p.threadId}
+              replyRow
+            />
             <ScrollBody body={p.message.body} caption="Brain's draft · not sent" />
           </>
         ),
         standing: null,
       };
     case "gmail.draft.save": {
-      const words = p.action === "update"
-        ? { tool: "Update draft", allow: "Update draft", deny: "Don't update" }
-        : p.action === "reply"
-          ? { tool: "Save draft reply", allow: "Save draft reply", deny: "Don't save" }
-          : { tool: "Save draft", allow: "Save draft", deny: "Don't save" };
+      const words =
+        p.action === "update"
+          ? { tool: "Update draft", allow: "Update draft", deny: "Don't update" }
+          : p.action === "reply"
+            ? { tool: "Save draft reply", allow: "Save draft reply", deny: "Don't save" }
+            : { tool: "Save draft", allow: "Save draft", deny: "Don't save" };
       return {
         ...words,
         icon: "edit",
         target: p.action === "update" && p.draftId ? `draft ${p.draftId}` : "in your drafts",
         effect: p.effect,
         send: false,
-        risk: p.effect === "reversible" ? GOOGLE_REVERSIBLE_RISK : "Replaces the draft as it is now. Brain can't bring it back.",
+        risk:
+          p.effect === "reversible"
+            ? GOOGLE_REVERSIBLE_RISK
+            : "Replaces the draft as it is now. Brain can't bring it back.",
         body: (
           <>
-            <Envelope message={p.message} sends={false} thread={p.thread} threadId={p.threadId} replyRow={p.action === "reply"} />
+            <Envelope
+              message={p.message}
+              sends={false}
+              thread={p.thread}
+              threadId={p.threadId}
+              replyRow={p.action === "reply"}
+            />
             {p.action === "update" ? (
               <>
                 <p style={{ ...LINE, color: color.inkDim }} data-google-replaces="">
-                  {p.replacedAt ? <>Replaces the draft saved at <time title={p.replacedAt.full}>{p.replacedAt.short}</time>.</> : "Replaces the saved draft."}
+                  {p.replacedAt ? (
+                    <>
+                      Replaces the draft saved at{" "}
+                      <time title={p.replacedAt.full}>{p.replacedAt.short}</time>.
+                    </>
+                  ) : (
+                    "Replaces the saved draft."
+                  )}
                 </p>
                 {p.undoUnavailable ? (
                   <div style={GOLD_LINE} data-google-undo-unavailable="">
@@ -750,11 +987,15 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
                     <span>{undoUnavailableLine(p.undoUnavailable)}</span>
                   </div>
                 ) : null}
-                {p.previousBody !== undefined && p.previousBody !== null ? <BodyChanges rows={bodyChanges(p.previousBody, p.message.body)} /> : null}
+                {p.previousBody !== undefined && p.previousBody !== null ? (
+                  <BodyChanges rows={bodyChanges(p.previousBody, p.message.body)} />
+                ) : null}
               </>
             ) : null}
             <ScrollBody body={p.message.body} caption="Brain's draft · not sent" />
-            {p.action === "reply" && p.quotedOriginal ? <QuotedOriginal original={p.quotedOriginal} /> : null}
+            {p.action === "reply" && p.quotedOriginal ? (
+              <QuotedOriginal original={p.quotedOriginal} />
+            ) : null}
           </>
         ),
         standing: standingLabel([{ kind: "drafts" }], p.tainted),
@@ -784,7 +1025,10 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
         target: countTarget(n, p.threads),
         effect: p.effect,
         send: false,
-        risk: p.effect === "reversible" ? GOOGLE_REVERSIBLE_RISK : "Changes system labels. Brain can't undo this.",
+        risk:
+          p.effect === "reversible"
+            ? GOOGLE_REVERSIBLE_RISK
+            : "Changes system labels. Brain can't undo this.",
         body: (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }} data-google-deltas="">
@@ -802,10 +1046,15 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
 }
 
 /** The standing choice the card may draw: the one its taint allows, only on a reversible card, only when offered. */
-function standingOffer(p: GoogleMailApprovalCardProps, effect: GoogleEffect): (() => void) | undefined {
+function standingOffer(
+  p: GoogleMailApprovalCardProps,
+  effect: GoogleEffect,
+): (() => void) | undefined {
   if (effect !== "reversible") return undefined;
   const standing = p as Standing & Shared;
-  const offered = standing.tainted ? standing.offers?.allowForSession : standing.offers?.allowAlways;
+  const offered = standing.tainted
+    ? standing.offers?.allowForSession
+    : standing.offers?.allowAlways;
   return offered ? standing.onStanding : undefined;
 }
 
@@ -814,7 +1063,12 @@ export function GoogleMailApprovalCard(p: GoogleMailApprovalCardProps) {
   const onStanding = d.standing ? standingOffer(p, d.effect) : undefined;
   const glyph = d.effect === "reversible" ? "undo" : "failed";
   return (
-    <div className="bk-gma" style={{ width: "100%", minWidth: 0, overflowWrap: "anywhere" }} data-google-mail-approval={p.operation} data-effect={d.effect}>
+    <div
+      className="bk-gma"
+      style={{ width: "100%", minWidth: 0, overflowWrap: "anywhere" }}
+      data-google-mail-approval={p.operation}
+      data-effect={d.effect}
+    >
       <ApprovalCard
         tool={d.tool}
         target={d.target}

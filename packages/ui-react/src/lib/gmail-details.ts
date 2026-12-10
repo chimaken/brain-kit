@@ -1,6 +1,8 @@
 import {
-  GMAIL_MESSAGE_BODY_SCHEMA, GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA,
-  type GmailMessageBody, type GoogleToolError,
+  GMAIL_MESSAGE_BODY_SCHEMA,
+  GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA,
+  type GmailMessageBody,
+  type GoogleToolError,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiServices } from "../root.js";
 
@@ -14,9 +16,15 @@ interface GmailBodyRequest {
   signal?: AbortSignal;
 }
 
-export type GmailBodyResult = { ok: true; body: GmailMessageBody } | { ok: false; error: GoogleToolError };
+export type GmailBodyResult =
+  | { ok: true; body: GmailMessageBody }
+  | { ok: false; error: GoogleToolError };
 
-const failed = (code: GoogleToolError["code"], reason: string | null, message: string): GmailBodyResult => ({ ok: false, error: { code, reason, message } });
+const failed = (
+  code: GoogleToolError["code"],
+  reason: string | null,
+  message: string,
+): GmailBodyResult => ({ ok: false, error: { code, reason, message } });
 
 /**
  * What a failed load reports through the connection store (#5444), one code
@@ -31,11 +39,26 @@ const failed = (code: GoogleToolError["code"], reason: string | null, message: s
  */
 export function bodyFailureReport(error: GoogleToolError): { code: string; message: string } {
   if (error.code === "upstream_error" && error.reason !== null) {
-    if (error.reason === "host_no_answer") return { code: "GMAIL_DETAIL_UNREACHABLE", message: "The request for the rest of a Gmail message got no answer." };
-    if (error.reason === "host_malformed") return { code: "GMAIL_DETAIL_UNREADABLE", message: "The answer to the request for the rest of a Gmail message could not be read." };
-    if (/^host_http_\d+$/.test(error.reason)) return { code: "GMAIL_DETAIL_REFUSED", message: "The request for the rest of a Gmail message was answered with an error." };
+    if (error.reason === "host_no_answer")
+      return {
+        code: "GMAIL_DETAIL_UNREACHABLE",
+        message: "The request for the rest of a Gmail message got no answer.",
+      };
+    if (error.reason === "host_malformed")
+      return {
+        code: "GMAIL_DETAIL_UNREADABLE",
+        message: "The answer to the request for the rest of a Gmail message could not be read.",
+      };
+    if (/^host_http_\d+$/.test(error.reason))
+      return {
+        code: "GMAIL_DETAIL_REFUSED",
+        message: "The request for the rest of a Gmail message was answered with an error.",
+      };
   }
-  return { code: `GMAIL_DETAIL_${error.code.toUpperCase()}`, message: `The rest of a Gmail message could not be loaded: ${error.message}` };
+  return {
+    code: `GMAIL_DETAIL_${error.code.toUpperCase()}`,
+    message: `The rest of a Gmail message could not be loaded: ${error.message}`,
+  };
 }
 
 /**
@@ -46,24 +69,45 @@ export function bodyFailureReport(error: GoogleToolError): { code: string; messa
  * resolves to the host's typed error, or `upstream_error` with a `host_`
  * reason when the host did not answer with one.
  */
-export async function fetchGmailMessageBody(root: Pick<BrainUiServices, "apiBase" | "request">, input: GmailBodyRequest): Promise<GmailBodyResult> {
-  if (!GMAIL_MESSAGE_BODY_SCHEMA.shape.message_id.safeParse(input.messageId).success) return failed("invalid_input", "message", "That is not a Gmail message id.");
-  const path = [input.sessionId, "google", "gmail", "messages", input.messageId, "body"].map(encodeURIComponent).join("/");
+export async function fetchGmailMessageBody(
+  root: Pick<BrainUiServices, "apiBase" | "request">,
+  input: GmailBodyRequest,
+): Promise<GmailBodyResult> {
+  if (!GMAIL_MESSAGE_BODY_SCHEMA.shape.message_id.safeParse(input.messageId).success)
+    return failed("invalid_input", "message", "That is not a Gmail message id.");
+  const path = [input.sessionId, "google", "gmail", "messages", input.messageId, "body"]
+    .map(encodeURIComponent)
+    .join("/");
   const timeout = AbortSignal.timeout(DETAIL_CALL_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await root.request(`${root.apiBase()}/sessions/${path}`, { cache: "no-store",
-      signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout });
+    response = await root.request(`${root.apiBase()}/sessions/${path}`, {
+      cache: "no-store",
+      signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
+    });
   } catch {
-    return failed("upstream_error", input.signal?.aborted ? "cancelled" : "host_no_answer", "The host did not answer.");
+    return failed(
+      "upstream_error",
+      input.signal?.aborted ? "cancelled" : "host_no_answer",
+      "The host did not answer.",
+    );
   }
   const json: unknown = await response.json().catch(() => undefined);
   if (response.ok) {
     const body = GMAIL_MESSAGE_BODY_SCHEMA.safeParse(json);
-    if (body.success && body.data.message_id === input.messageId) return { ok: true, body: body.data };
-    return failed("upstream_error", "host_malformed", "The host answered with something that is not this message's body.");
+    if (body.success && body.data.message_id === input.messageId)
+      return { ok: true, body: body.data };
+    return failed(
+      "upstream_error",
+      "host_malformed",
+      "The host answered with something that is not this message's body.",
+    );
   }
   const error = GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA.safeParse(json);
   if (error.success) return { ok: false, error: error.data.error };
-  return failed("upstream_error", `host_http_${response.status}`, `The host could not load this (HTTP ${response.status}).`);
+  return failed(
+    "upstream_error",
+    `host_http_${response.status}`,
+    `The host could not load this (HTTP ${response.status}).`,
+  );
 }

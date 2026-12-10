@@ -23,7 +23,13 @@ import { afterEach, describe, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles.css";
-import { contentThreads, hiddenCharsMessage, linkMessage, loomMessages, noBodyMessage } from "../../fixtures/gmail.js";
+import {
+  contentThreads,
+  hiddenCharsMessage,
+  linkMessage,
+  loomMessages,
+  noBodyMessage,
+} from "../../fixtures/gmail.js";
 import { GmailMessage, type GmailContentMessage } from "../../src/google/GmailMessage.js";
 import { GmailResultList, type GmailContentThread } from "../../src/google/GmailResultList.js";
 import { GmailThread } from "../../src/google/GmailThread.js";
@@ -70,7 +76,6 @@ async function recordedNow(): Promise<string[]> {
   return (await commands.requestLog()).filter((raw) => !raw.startsWith("data:"));
 }
 
-
 /** Where the hostile mail points: a foreign host, this page's origin, and a URL that starts with this origin's text but is another origin. */
 const HOSTILE = "https://cdn.ithaca-steward.example";
 const hostileUrls = () => [
@@ -104,7 +109,11 @@ function hostileMail(): { message: GmailContentMessage; thread: GmailContentThre
       snippet: `<img src="${sameUrl}">`,
       body,
       attachments: [
-        { filename: `${HOSTILE}/attachments/invoice.pdf`, mimeType: "application/pdf", size: 48_213 },
+        {
+          filename: `${HOSTILE}/attachments/invoice.pdf`,
+          mimeType: "application/pdf",
+          size: 48_213,
+        },
         { filename: null, mimeType: `image/png; url=${foreignUrl}`, size: 2_048 },
       ],
     },
@@ -112,14 +121,24 @@ function hostileMail(): { message: GmailContentMessage; thread: GmailContentThre
   const thread: GmailContentThread = {
     ...contentThreads[0]!,
     threadId: "19a1c0de0f2b4a99",
-    untrusted: { from: message.untrusted.from, to: `<img src="${prefixUrl}">`, cc: `url(${foreignUrl})`, subject: message.untrusted.subject, snippet: body.slice(0, 300) },
+    untrusted: {
+      from: message.untrusted.from,
+      to: `<img src="${prefixUrl}">`,
+      cc: `url(${foreignUrl})`,
+      subject: message.untrusted.subject,
+      snippet: body.slice(0, 300),
+    },
   };
   return { message, thread };
 }
 
 /** Elements that load something, and any computed background image, in `el`. */
 function loaders(el: ParentNode): string[] {
-  const found = [...el.querySelectorAll("img, picture, source, video, audio, iframe, object, embed, link, script, style, [srcset], [style*='url(']")].map((node) => node.outerHTML.slice(0, 80));
+  const found = [
+    ...el.querySelectorAll(
+      "img, picture, source, video, audio, iframe, object, embed, link, script, style, [srcset], [style*='url(']",
+    ),
+  ].map((node) => node.outerHTML.slice(0, 80));
   for (const node of el.querySelectorAll<HTMLElement>("*")) {
     const bg = getComputedStyle(node).backgroundImage;
     if (bg.includes("url(")) found.push(`background ${bg.slice(0, 80)}`);
@@ -146,8 +165,12 @@ describe("reduced motion", () => {
     // What holds still must be there: the ghost lines, drawn.
     const ghosts = [...section.querySelectorAll<HTMLElement>(".bk-ghost")];
     expect(ghosts.length, "the loading state draws its ghost lines").toBeGreaterThanOrEqual(3);
-    for (const ghost of ghosts) expect(ghost.getBoundingClientRect().height, "a ghost line has height").toBeGreaterThan(0);
-    expect(section.getAnimations({ subtree: true }).filter((a) => a.playState === "running"), "the ghost holds still").toEqual([]);
+    for (const ghost of ghosts)
+      expect(ghost.getBoundingClientRect().height, "a ghost line has height").toBeGreaterThan(0);
+    expect(
+      section.getAnimations({ subtree: true }).filter((a) => a.playState === "running"),
+      "the ghost holds still",
+    ).toEqual([]);
   });
 });
 
@@ -161,8 +184,12 @@ describe("nothing loads", () => {
       // Polled without waiting for idle, like every read in this file: the control's own request need not
       // finish, only be issued. A wait for network idle hung past 30 s under CPU load (#4616 browser_determinism).
       // The poll's timeout is a watchdog, sized well above the request's start.
-      await expect.poll(recordedNow, { timeout: 15_000, message: "the log records a same-origin image" }).toContain(control.src);
-      expect(new URL(control.src).origin, "the control is this page's origin").toBe(location.origin);
+      await expect
+        .poll(recordedNow, { timeout: 15_000, message: "the log records a same-origin image" })
+        .toContain(control.src);
+      expect(new URL(control.src).origin, "the control is this page's origin").toBe(
+        location.origin,
+      );
     } finally {
       control.remove();
     }
@@ -171,9 +198,19 @@ describe("nothing loads", () => {
   test("hostile mail in a thread, a message with attachments and a content list requests nothing", async () => {
     const { message, thread } = hostileMail();
     const elements = [
-      createElement(GmailThread, { view: "content", messages: [...loomMessages, { ...message, messageId: "19a1a01f10000099" }] }),
+      createElement(GmailThread, {
+        view: "content",
+        messages: [...loomMessages, { ...message, messageId: "19a1a01f10000099" }],
+      }),
       createElement(GmailMessage, { view: "content", message }),
-      createElement(GmailMessage, { view: "content", message: { ...message, untrusted: { ...message.untrusted, bodyTruncated: true, bodyLength: null }, detail: { state: "loaded", rest: message.untrusted.body } } }),
+      createElement(GmailMessage, {
+        view: "content",
+        message: {
+          ...message,
+          untrusted: { ...message.untrusted, bodyTruncated: true, bodyLength: null },
+          detail: { state: "loaded", rest: message.untrusted.body },
+        },
+      }),
       createElement(GmailMessage, { view: "content", message: noBodyMessage }),
       createElement(GmailResultList, { view: "content", threads: [thread, ...contentThreads] }),
     ];
@@ -184,7 +221,8 @@ describe("nothing loads", () => {
     try {
       for (const element of elements) {
         const el = document.createElement("div");
-        el.style.cssText = "width:320px;padding:16px;background:var(--bk-color-canvas);color:var(--bk-color-ink)";
+        el.style.cssText =
+          "width:320px;padding:16px;background:var(--bk-color-canvas);color:var(--bk-color-ink)";
         document.body.append(el);
         const r = createRoot(el);
         flushSync(() => r.render(element));
@@ -192,20 +230,32 @@ describe("nothing loads", () => {
         hosts.push(el);
       }
       // Open every fold, row and quote, so the hostile text is all on screen.
-      for (const button of hosts.flatMap((h) => [...h.querySelectorAll<HTMLButtonElement>("[data-gmail-fold], [data-gmail-quoted-toggle], [data-gmail-row='content'] > button")])) {
+      for (const button of hosts.flatMap((h) => [
+        ...h.querySelectorAll<HTMLButtonElement>(
+          "[data-gmail-fold], [data-gmail-quoted-toggle], [data-gmail-row='content'] > button",
+        ),
+      ])) {
         if (button.getAttribute("aria-expanded") !== "true") flushSync(() => button.click());
       }
       for (const h of hosts) expect(loaders(h), "no element or style that loads").toEqual([]);
       const shown = hosts.map((h) => h.textContent ?? "").join("\n");
       expect(shown, "the hostile image tag is on screen, as text").toContain("<img src=");
       expect(shown, "the CSS url() is on screen, as text").toContain("background-image:url(");
-      expect(shown, "the attachment-like URL is on screen, as text").toContain(`${HOSTILE}/attachments/invoice.pdf`);
+      expect(shown, "the attachment-like URL is on screen, as text").toContain(
+        `${HOSTILE}/attachments/invoice.pdf`,
+      );
       // Read twice without waiting for idle: rendering mail may make no request at all, on any origin,
       // including this page's own host endpoints, whether or not the request ever completes.
       await settle(500);
-      expect(await recordedNow(), "rendering hostile mail made no request, 500 ms after mounting").toEqual([]);
+      expect(
+        await recordedNow(),
+        "rendering hostile mail made no request, 500 ms after mounting",
+      ).toEqual([]);
       await settle(1000);
-      expect(await recordedNow(), "rendering hostile mail made no request, 1.5 s after mounting").toEqual([]);
+      expect(
+        await recordedNow(),
+        "rendering hostile mail made no request, 1.5 s after mounting",
+      ).toEqual([]);
       expect(document.body.dataset.pwned, "no handler in the mail ran").toBeUndefined();
     } finally {
       for (const r of roots) flushSync(() => r.unmount());
@@ -218,7 +268,9 @@ describe("links in a body ask first", () => {
   test("activating the link opens the interstitial and navigates nowhere", async () => {
     const seen: string[] = [];
     const stop = (event: MouseEvent) => {
-      const anchor = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      const anchor = (event.target as Element | null)?.closest?.(
+        "a[href]",
+      ) as HTMLAnchorElement | null;
       if (!anchor) return;
       seen.push(anchor.href);
       event.preventDefault();
@@ -226,7 +278,11 @@ describe("links in a body ask first", () => {
     // A popup: `window.open`, recorded and refused. The descriptor is restored whole.
     const openDescriptor = Object.getOwnPropertyDescriptor(window, "open");
     const opened: string[] = [];
-    Object.defineProperty(window, "open", { configurable: true, writable: true, value: (url?: string | URL) => (opened.push(String(url)), null) });
+    Object.defineProperty(window, "open", {
+      configurable: true,
+      writable: true,
+      value: (url?: string | URL) => (opened.push(String(url)), null),
+    });
     // A navigation of this document, by any means the Navigation API sees.
     const navigations: string[] = [];
     const navigation = (window as unknown as { navigation?: EventTarget }).navigation;
@@ -253,14 +309,22 @@ describe("links in a body ask first", () => {
       expect(navigation, "the browser has the Navigation API this test listens on").toBeDefined();
       expect(dialog.textContent).toContain("This link was written in this email.");
       expect(dialog.textContent).not.toContain("wrote this link");
-      expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("Open a link from Gmail?");
+      expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe(
+        "Open a link from Gmail?",
+      );
       await userEvent.keyboard("{Escape}");
       await expect.poll(() => document.activeElement).toBe(link);
-      expect([seen, opened, navigations], "nothing navigated or opened after closing either").toEqual([[], [], []]);
+      expect(
+        [seen, opened, navigations],
+        "nothing navigated or opened after closing either",
+      ).toEqual([[], [], []]);
       // Read without waiting for idle (RF1): a request the link started must fail the assertion, not stall it.
       await settle(500);
       const log = await recordedNow();
-      expect(log.filter((raw) => new URL(raw).origin === linkOrigin), "no request, in this page or a new one, for the link's origin").toEqual([]);
+      expect(
+        log.filter((raw) => new URL(raw).origin === linkOrigin),
+        "no request, in this page or a new one, for the link's origin",
+      ).toEqual([]);
       expect(log, "opening and closing the interstitial made no request at all").toEqual([]);
     } finally {
       document.removeEventListener("click", stop, true);

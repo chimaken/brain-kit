@@ -69,15 +69,31 @@ export function googleTokenKeyProblem(key: string | undefined): GoogleTokenKeyPr
 
 /** Why an envelope does not open. */
 export type GoogleTokenOpenFailure = "token_malformed" | "token_unsupported" | "token_key_mismatch";
-export type GoogleTokenOpened = { ok: true; record: GoogleTokenRecord } | { ok: false; reason: GoogleTokenOpenFailure };
+export type GoogleTokenOpened =
+  | { ok: true; record: GoogleTokenRecord }
+  | { ok: false; reason: GoogleTokenOpenFailure };
 
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-const base64 = (bytes: number | "any") => z.string().refine(value => BASE64.test(value)
-  && (bytes === "any" ? Buffer.from(value, "base64").length > TAG_BYTES : Buffer.from(value, "base64").length === bytes));
+const base64 = (bytes: number | "any") =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        BASE64.test(value) &&
+        (bytes === "any"
+          ? Buffer.from(value, "base64").length > TAG_BYTES
+          : Buffer.from(value, "base64").length === bytes),
+    );
 
 const envelope = z.strictObject({
   v: z.literal(1),
-  kdf: z.strictObject({ alg: z.literal(GOOGLE_TOKEN_KDF.alg), N: z.literal(GOOGLE_TOKEN_KDF.N), r: z.literal(GOOGLE_TOKEN_KDF.r), p: z.literal(GOOGLE_TOKEN_KDF.p), salt: base64(SALT_BYTES) }),
+  kdf: z.strictObject({
+    alg: z.literal(GOOGLE_TOKEN_KDF.alg),
+    N: z.literal(GOOGLE_TOKEN_KDF.N),
+    r: z.literal(GOOGLE_TOKEN_KDF.r),
+    p: z.literal(GOOGLE_TOKEN_KDF.p),
+    salt: base64(SALT_BYTES),
+  }),
   alg: z.literal("A256GCM"),
   iv: base64(IV_BYTES),
   ct: base64("any"),
@@ -88,18 +104,33 @@ type Envelope = z.infer<typeof envelope>;
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
-    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`;
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`;
   }
   return JSON.stringify(value);
 }
 
 /** The additional authenticated data: the envelope without `ct`. */
-const additionalData = (sealed: Omit<Envelope, "ct">) => Buffer.from(canonical({ v: sealed.v, kdf: sealed.kdf, alg: sealed.alg, iv: sealed.iv }), "utf8");
+const additionalData = (sealed: Omit<Envelope, "ct">) =>
+  Buffer.from(canonical({ v: sealed.v, kdf: sealed.kdf, alg: sealed.alg, iv: sealed.iv }), "utf8");
 
 function deriveKey(key: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => scrypt(Buffer.from(key, "utf8"), salt, KEY_BYTES,
-    { N: GOOGLE_TOKEN_KDF.N, r: GOOGLE_TOKEN_KDF.r, p: GOOGLE_TOKEN_KDF.p, maxmem: SCRYPT_MAXMEM },
-    (error, derived) => error ? reject(error) : resolve(derived)));
+  return new Promise((resolve, reject) =>
+    scrypt(
+      Buffer.from(key, "utf8"),
+      salt,
+      KEY_BYTES,
+      {
+        N: GOOGLE_TOKEN_KDF.N,
+        r: GOOGLE_TOKEN_KDF.r,
+        p: GOOGLE_TOKEN_KDF.p,
+        maxmem: SCRYPT_MAXMEM,
+      },
+      (error, derived) => (error ? reject(error) : resolve(derived)),
+    ),
+  );
 }
 
 /**
@@ -116,8 +147,14 @@ export async function sealGoogleEnvelope(value: unknown, key: string): Promise<s
   const problem = googleTokenKeyProblem(key);
   if (problem) throw new Error(`The Google token key cannot be used (${problem}).`);
   const plaintext = Buffer.from(JSON.stringify(value), "utf8");
-  const salt = randomBytes(SALT_BYTES), iv = randomBytes(IV_BYTES);
-  const head = { v: 1 as const, kdf: { ...GOOGLE_TOKEN_KDF, salt: salt.toString("base64") }, alg: "A256GCM" as const, iv: iv.toString("base64") };
+  const salt = randomBytes(SALT_BYTES),
+    iv = randomBytes(IV_BYTES);
+  const head = {
+    v: 1 as const,
+    kdf: { ...GOOGLE_TOKEN_KDF, salt: salt.toString("base64") },
+    alg: "A256GCM" as const,
+    iv: iv.toString("base64"),
+  };
   const derived = await deriveKey(key, salt);
   try {
     const cipher = createCipheriv("aes-256-gcm", derived, iv, { authTagLength: TAG_BYTES });
@@ -140,27 +177,46 @@ export async function openGoogleToken(text: string, key: string): Promise<Google
   const opened = await openGoogleEnvelope(text, key);
   if (!opened.ok) return opened;
   const record = opened.value;
-  if (record === null || typeof record !== "object" || Array.isArray(record)) return { ok: false, reason: "token_malformed" };
-  if ((record as { version?: unknown }).version !== 1) return { ok: false, reason: "token_unsupported" };
+  if (record === null || typeof record !== "object" || Array.isArray(record))
+    return { ok: false, reason: "token_malformed" };
+  if ((record as { version?: unknown }).version !== 1)
+    return { ok: false, reason: "token_unsupported" };
   const valid = googleTokenRecordSchema.safeParse(record);
-  return valid.success ? { ok: true, record: valid.data } : { ok: false, reason: "token_malformed" };
+  return valid.success
+    ? { ok: true, record: valid.data }
+    : { ok: false, reason: "token_malformed" };
 }
 
 /** Opens encrypted JSON; its caller validates its own record schema before use. */
-export async function openGoogleEnvelope(text: string, key: string): Promise<{ ok: true; value: unknown } | { ok: false; reason: GoogleTokenOpenFailure }> {
+export async function openGoogleEnvelope(
+  text: string,
+  key: string,
+): Promise<{ ok: true; value: unknown } | { ok: false; reason: GoogleTokenOpenFailure }> {
   try {
     if (googleTokenKeyProblem(key)) return { ok: false, reason: "token_key_mismatch" };
     let parsed: unknown;
-    try { parsed = JSON.parse(text); } catch { return { ok: false, reason: "token_malformed" }; }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "token_malformed" };
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return { ok: false, reason: "token_malformed" };
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+      return { ok: false, reason: "token_malformed" };
     const shape = parsed as Record<string, unknown>;
-    if (shape.v !== 1) return { ok: false, reason: shape.v === undefined ? "token_malformed" : "token_unsupported" };
+    if (shape.v !== 1)
+      return { ok: false, reason: shape.v === undefined ? "token_malformed" : "token_unsupported" };
     const checked = envelope.safeParse(parsed);
     if (!checked.success) {
       // Another cipher or other key derivation parameters are another format, not damage.
-      const kdf = shape.kdf !== null && typeof shape.kdf === "object" ? shape.kdf as Record<string, unknown> : {};
-      const other = (shape.alg !== undefined && shape.alg !== "A256GCM")
-        || (Object.keys(GOOGLE_TOKEN_KDF) as (keyof typeof GOOGLE_TOKEN_KDF)[]).some(name => kdf[name] !== undefined && kdf[name] !== GOOGLE_TOKEN_KDF[name]);
+      const kdf =
+        shape.kdf !== null && typeof shape.kdf === "object"
+          ? (shape.kdf as Record<string, unknown>)
+          : {};
+      const other =
+        (shape.alg !== undefined && shape.alg !== "A256GCM") ||
+        (Object.keys(GOOGLE_TOKEN_KDF) as (keyof typeof GOOGLE_TOKEN_KDF)[]).some(
+          (name) => kdf[name] !== undefined && kdf[name] !== GOOGLE_TOKEN_KDF[name],
+        );
       return { ok: false, reason: other ? "token_unsupported" : "token_malformed" };
     }
     const sealed = checked.data;
@@ -168,18 +224,28 @@ export async function openGoogleEnvelope(text: string, key: string): Promise<{ o
     const derived = await deriveKey(key, Buffer.from(sealed.kdf.salt, "base64"));
     let plaintext: Buffer;
     try {
-      const decipher = createDecipheriv("aes-256-gcm", derived, Buffer.from(sealed.iv, "base64"), { authTagLength: TAG_BYTES });
+      const decipher = createDecipheriv("aes-256-gcm", derived, Buffer.from(sealed.iv, "base64"), {
+        authTagLength: TAG_BYTES,
+      });
       decipher.setAAD(additionalData(sealed));
       decipher.setAuthTag(ct.subarray(ct.length - TAG_BYTES));
-      plaintext = Buffer.concat([decipher.update(ct.subarray(0, ct.length - TAG_BYTES)), decipher.final()]);
+      plaintext = Buffer.concat([
+        decipher.update(ct.subarray(0, ct.length - TAG_BYTES)),
+        decipher.final(),
+      ]);
     } catch {
       return { ok: false, reason: "token_key_mismatch" };
     } finally {
       derived.fill(0);
     }
     let record: unknown;
-    try { record = JSON.parse(plaintext.toString("utf8")); } catch { return { ok: false, reason: "token_malformed" }; }
-    finally { plaintext.fill(0); }
+    try {
+      record = JSON.parse(plaintext.toString("utf8"));
+    } catch {
+      return { ok: false, reason: "token_malformed" };
+    } finally {
+      plaintext.fill(0);
+    }
     return { ok: true, value: record };
   } catch {
     return { ok: false, reason: "token_malformed" };

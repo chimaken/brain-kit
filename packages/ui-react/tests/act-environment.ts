@@ -24,7 +24,12 @@ let saved: { descriptor: PropertyDescriptor | undefined } | undefined;
 /** Turn React's act environment on, remembering the descriptor it replaces. */
 export function enterActEnvironment(): void {
   saved ??= { descriptor: Object.getOwnPropertyDescriptor(globalThis, KEY) };
-  Object.defineProperty(globalThis, KEY, { configurable: true, enumerable: true, writable: true, value: true });
+  Object.defineProperty(globalThis, KEY, {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: true,
+  });
 }
 
 /** Put back the exact descriptor `enterActEnvironment` replaced, or delete one that was absent. */

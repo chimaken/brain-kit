@@ -23,7 +23,9 @@ import * as settings from "../../stories/google/GoogleSettingsSection.stories.js
 import * as training from "../../stories/google/GoogleTrainingConfirmations.stories.js";
 
 declare module "vitest" {
-  interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
+  interface ProvidedContext {
+    railPointer: "fine" | "coarse" | "mixed";
+  }
 }
 
 interface Runnable {
@@ -31,7 +33,10 @@ interface Runnable {
 }
 
 const stories = (module: Record<string, unknown>) =>
-  Object.entries(module).filter((entry): entry is [string, Runnable] => typeof (entry[1] as Runnable | undefined)?.run === "function");
+  Object.entries(module).filter(
+    (entry): entry is [string, Runnable] =>
+      typeof (entry[1] as Runnable | undefined)?.run === "function",
+  );
 
 beforeEach(() => {
   // A play asserts its own calls; Storybook clears the spies between stories,
@@ -51,7 +56,9 @@ for (const [family, module] of [
   for (const [name, story] of stories(module)) {
     test(`google ${family}: ${name}`, async () => {
       const mode = inject("railPointer");
-      expect(matchMedia("(any-pointer: coarse)").matches, "native coarse pointer premise").toBe(mode !== "fine");
+      expect(matchMedia("(any-pointer: coarse)").matches, "native coarse pointer premise").toBe(
+        mode !== "fine",
+      );
       await story.run();
     });
   }

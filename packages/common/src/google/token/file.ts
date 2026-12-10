@@ -21,9 +21,27 @@
  * is `token_unreadable`; a file that vanished is `token_missing`.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
-import { GOOGLE_TOKEN_FILE, openGoogleToken, sealGoogleToken, type GoogleTokenOpenFailure, type GoogleTokenRecord } from "./envelope.js";
+import {
+  GOOGLE_TOKEN_FILE,
+  openGoogleToken,
+  sealGoogleToken,
+  type GoogleTokenOpenFailure,
+  type GoogleTokenRecord,
+} from "./envelope.js";
 
 /** The largest token file read. A sealed record is well under 4 KiB. */
 export const GOOGLE_TOKEN_FILE_MAX_BYTES = 64 * 1024;
@@ -34,7 +52,9 @@ const O_CLOEXEC = process.platform === "linux" ? 0o2000000 : 0;
 export type GoogleTokenReadFailure = GoogleTokenOpenFailure | "token_missing" | "token_unreadable";
 /** Reads of a file that keeps changing while it is decrypted, before the read gives up. */
 export const GOOGLE_TOKEN_READ_ATTEMPTS = 3;
-export type GoogleTokenRead = { ok: true; record: GoogleTokenRecord } | { ok: false; reason: GoogleTokenReadFailure };
+export type GoogleTokenRead =
+  | { ok: true; record: GoogleTokenRecord }
+  | { ok: false; reason: GoogleTokenReadFailure };
 
 export interface GoogleTokenReader {
   /**
@@ -48,24 +68,47 @@ export interface GoogleTokenReader {
 const errorCode = (error: unknown) => (error as { code?: unknown } | null)?.code;
 
 type Identity = string;
-const identityOf = (stats: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): Identity =>
-  [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
+const identityOf = (stats: {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}): Identity => [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
 
 /**
  * One synchronous look at the file: an answer (a failure, or the cached
  * answer for the same file and key), or its bytes and the identity they came from.
  */
-function take(path: string, key: string, last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined):
-  { answer: GoogleTokenRead } | { identity: Identity; text: string } {
+function take(
+  path: string,
+  key: string,
+  last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined,
+): { answer: GoogleTokenRead } | { identity: Identity; text: string } {
   let fd: number;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC); }
-  catch (error) {
+  try {
+    fd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC,
+    );
+  } catch (error) {
     const code = errorCode(error);
-    return { answer: { ok: false, reason: code === "ENOENT" ? "token_missing" : code === "ELOOP" ? "token_malformed" : "token_unreadable" } };
+    return {
+      answer: {
+        ok: false,
+        reason:
+          code === "ENOENT"
+            ? "token_missing"
+            : code === "ELOOP"
+              ? "token_malformed"
+              : "token_unreadable",
+      },
+    };
   }
   try {
     const stats = fstatSync(fd, { bigint: true });
-    if (!stats.isFile() || stats.size > BigInt(GOOGLE_TOKEN_FILE_MAX_BYTES)) return { answer: { ok: false, reason: "token_malformed" } };
+    if (!stats.isFile() || stats.size > BigInt(GOOGLE_TOKEN_FILE_MAX_BYTES))
+      return { answer: { ok: false, reason: "token_malformed" } };
     const identity = identityOf(stats);
     if (last && last.identity === identity && last.key === key) return { answer: last.answer };
     const buffer = Buffer.alloc(GOOGLE_TOKEN_FILE_MAX_BYTES + 1);
@@ -75,10 +118,17 @@ function take(path: string, key: string, last: { identity: Identity; key: string
         const read = readSync(fd, buffer, size, buffer.length - size, null);
         if (read === 0) break;
         size += read;
-        if (size > GOOGLE_TOKEN_FILE_MAX_BYTES) return { answer: { ok: false, reason: "token_malformed" } };
+        if (size > GOOGLE_TOKEN_FILE_MAX_BYTES)
+          return { answer: { ok: false, reason: "token_malformed" } };
       }
-      try { return { identity, text: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)) }; }
-      catch { return { answer: { ok: false, reason: "token_malformed" } }; }
+      try {
+        return {
+          identity,
+          text: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)),
+        };
+      } catch {
+        return { answer: { ok: false, reason: "token_malformed" } };
+      }
     } finally {
       buffer.fill(0);
     }
@@ -142,9 +192,13 @@ export interface GoogleTokenFileOperations {
   unlinkSync(path: string): void;
 }
 const NODE_FS: GoogleTokenFileOperations = {
-  openSync: (path, flags, mode) => openSync(path, flags, mode), fchmodSync: (fd, mode) => fchmodSync(fd, mode),
-  writeSync: (fd, buffer, offset, length) => writeSync(fd, buffer, offset, length), fsyncSync: fd => fsyncSync(fd), closeSync: fd => closeSync(fd),
-  renameSync: (from, to) => renameSync(from, to), unlinkSync: path => unlinkSync(path),
+  openSync: (path, flags, mode) => openSync(path, flags, mode),
+  fchmodSync: (fd, mode) => fchmodSync(fd, mode),
+  writeSync: (fd, buffer, offset, length) => writeSync(fd, buffer, offset, length),
+  fsyncSync: (fd) => fsyncSync(fd),
+  closeSync: (fd) => closeSync(fd),
+  renameSync: (from, to) => renameSync(from, to),
+  unlinkSync: (path) => unlinkSync(path),
 };
 
 /**
@@ -155,16 +209,26 @@ const NODE_FS: GoogleTokenFileOperations = {
  * new file is in place, and the directory sync after it is best effort: its
  * failure does not throw.
  */
-export async function writeGoogleTokenFile(home: string, record: GoogleTokenRecord, key: string, fs: GoogleTokenFileOperations = NODE_FS): Promise<void> {
+export async function writeGoogleTokenFile(
+  home: string,
+  record: GoogleTokenRecord,
+  key: string,
+  fs: GoogleTokenFileOperations = NODE_FS,
+): Promise<void> {
   const bytes = Buffer.from(await sealGoogleToken(record, key), "utf8");
   const temporary = join(home, `.${GOOGLE_TOKEN_FILE}.${randomBytes(8).toString("hex")}.tmp`);
-  const fd = fs.openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC, 0o600);
+  const fd = fs.openSync(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC,
+    0o600,
+  );
   let placed = false;
   try {
     try {
       // The umask can only take bits away; make it exactly 0600 whatever it is.
       fs.fchmodSync(fd, 0o600);
-      for (let written = 0; written < bytes.length;) written += fs.writeSync(fd, bytes, written, bytes.length - written);
+      for (let written = 0; written < bytes.length;)
+        written += fs.writeSync(fd, bytes, written, bytes.length - written);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -172,11 +236,22 @@ export async function writeGoogleTokenFile(home: string, record: GoogleTokenReco
     fs.renameSync(temporary, join(home, GOOGLE_TOKEN_FILE));
     placed = true;
   } finally {
-    if (!placed) try { fs.unlinkSync(temporary); } catch { /* never created or already gone */ }
+    if (!placed)
+      try {
+        fs.unlinkSync(temporary);
+      } catch {
+        /* never created or already gone */
+      }
   }
   // The new file is in place: make the rename durable where the directory allows it.
   try {
     const directory = fs.openSync(home, constants.O_RDONLY | constants.O_DIRECTORY | O_CLOEXEC);
-    try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
-  } catch { /* best effort: the file is already replaced */ }
+    try {
+      fs.fsyncSync(directory);
+    } finally {
+      fs.closeSync(directory);
+    }
+  } catch {
+    /* best effort: the file is already replaced */
+  }
 }

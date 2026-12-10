@@ -246,9 +246,16 @@ describe("validation", () => {
 
 describe("a Google approval this client cannot read (#5478)", () => {
   const unreadable = {
-    type: "tool_approval_request", toolUseId: "loom", toolName: "brain_google_gmail_modify", kind: "google",
-    input: { operation: "gmail.modify", payload: { message_ids: ["shroud"] } }, sessionId: "ithaca", turnId: "voyage",
-    revision: "rev-1", rememberable: true, description: "Weave the shroud",
+    type: "tool_approval_request",
+    toolUseId: "loom",
+    toolName: "brain_google_gmail_modify",
+    kind: "google",
+    input: { operation: "gmail.modify", payload: { message_ids: ["shroud"] } },
+    sessionId: "ithaca",
+    turnId: "voyage",
+    revision: "rev-1",
+    rememberable: true,
+    description: "Weave the shroud",
   };
   /** A client whose consumer takes unreadable Google approvals. */
   function keeping() {
@@ -261,31 +268,62 @@ describe("a Google approval this client cannot read (#5478)", () => {
       handlers: { onAny: (frame) => seen.push(frame) },
       onProtocolError: (e) => errors.push(e),
       onUnreadableGoogleApproval: (approval) => kept.push(approval),
-      socketFactory: () => { const socket = new FakeSocket(); sockets.push(socket); return socket as unknown as WebSocket; },
+      socketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
     });
     client.connect();
     const socket = sockets[0]!;
     socket.open();
-    const replies = () => socket.sent.map((text) => JSON.parse(text)).filter((m) => m.type !== "client_hello");
+    const replies = () =>
+      socket.sent.map((text) => JSON.parse(text)).filter((m) => m.type !== "client_hello");
     return { client, socket, kept, seen, errors, replies };
   }
 
   test("is kept with only its identity and input, never reported as dropped, and its denial echoes its turn", () => {
     const { client, socket, kept, seen, errors, replies } = keeping();
     socket.deliver(unreadable);
-    expect(kept, "WS_UNREADABLE_GOOGLE_KEPT").toEqual([{ type: "tool_approval_request", kind: "google", toolUseId: "loom", toolName: "brain_google_gmail_modify",
-      input: unreadable.input, sessionId: "ithaca", turnId: "voyage", revision: "rev-1" }]);
+    expect(kept, "WS_UNREADABLE_GOOGLE_KEPT").toEqual([
+      {
+        type: "tool_approval_request",
+        kind: "google",
+        toolUseId: "loom",
+        toolName: "brain_google_gmail_modify",
+        input: unreadable.input,
+        sessionId: "ithaca",
+        turnId: "voyage",
+        revision: "rev-1",
+      },
+    ]);
     expect(seen, "WS_UNREADABLE_GOOGLE_NOT_A_FRAME").toEqual([]);
     expect(errors, "WS_UNREADABLE_GOOGLE_NOT_DROPPED").toEqual([]);
     expect(client.hello, "WS_UNREADABLE_GOOGLE_SETTLES_HANDSHAKE").toBe("absent");
-    client.send({ type: "tool_denial", toolUseId: "loom", message: "Denied by user", channel: "card" });
-    expect(replies(), "WS_UNREADABLE_GOOGLE_DENIAL_ECHOES_TURN").toEqual([{ type: "tool_denial", toolUseId: "loom", message: "Denied by user", channel: "card", turnId: "voyage" }]);
+    client.send({
+      type: "tool_denial",
+      toolUseId: "loom",
+      message: "Denied by user",
+      channel: "card",
+    });
+    expect(replies(), "WS_UNREADABLE_GOOGLE_DENIAL_ECHOES_TURN").toEqual([
+      {
+        type: "tool_denial",
+        toolUseId: "loom",
+        message: "Denied by user",
+        channel: "card",
+        turnId: "voyage",
+      },
+    ]);
   });
 
   test("is dropped and reported as before when the consumer does not take it", () => {
     const { socket, errors, replies, client } = setup({ onAny: () => {} });
     socket.deliver(unreadable);
-    expect(errors.map((e) => e.reason), "WS_UNREADABLE_GOOGLE_DROPPED_UNASKED").toEqual(["parse_error"]);
+    expect(
+      errors.map((e) => e.reason),
+      "WS_UNREADABLE_GOOGLE_DROPPED_UNASKED",
+    ).toEqual(["parse_error"]);
     client.send({ type: "tool_denial", toolUseId: "loom", message: "Denied by user" } as never);
     expect(replies()[0].turnId, "WS_UNREADABLE_GOOGLE_NO_TURN_UNASKED").toBeUndefined();
   });
@@ -297,10 +335,22 @@ describe("a Google approval this client cannot read (#5478)", () => {
     socket.deliver({ ...unreadable, input: "not a record" });
     socket.deliver({ type: "text_delta", text: 7 });
     socket.deliverRaw("{not json");
-    socket.deliver({ type: "tool_approval_request", toolUseId: "loom", toolName: "Write", input: {}, kind: "tool" });
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "loom",
+      toolName: "Write",
+      input: {},
+      kind: "tool",
+    });
     expect(kept, "WS_UNREADABLE_GOOGLE_ONLY_KEEPS_GOOGLE").toEqual([]);
-    expect(errors.map((e) => e.reason), "WS_MALFORMED_STILL_REPORTED").toEqual(["parse_error", "parse_error", "parse_error", "parse_error"]);
-    expect(seen.map((frame) => (frame as { type: string }).type), "WS_READABLE_STILL_DISPATCHED").toEqual(["server_hello", "tool_approval_request"]);
+    expect(
+      errors.map((e) => e.reason),
+      "WS_MALFORMED_STILL_REPORTED",
+    ).toEqual(["parse_error", "parse_error", "parse_error", "parse_error"]);
+    expect(
+      seen.map((frame) => (frame as { type: string }).type),
+      "WS_READABLE_STILL_DISPATCHED",
+    ).toEqual(["server_hello", "tool_approval_request"]);
   });
 });
 

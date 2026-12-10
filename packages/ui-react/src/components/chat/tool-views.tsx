@@ -417,7 +417,10 @@ function PlainText({ text }: { text: string }) {
   return (
     <>
       {text.slice(0, PLAIN_INPUT_VALUE_CAP)}
-      <span className="text-muted-foreground/50" data-plain-input-cut="">{` … ${left} more ${left === 1 ? "character" : "characters"}`}</span>
+      <span
+        className="text-muted-foreground/50"
+        data-plain-input-cut=""
+      >{` … ${left} more ${left === 1 ? "character" : "characters"}`}</span>
     </>
   );
 }
@@ -436,17 +439,28 @@ export function PlainInputView({ input }: { input: Record<string, unknown> | und
   const entries = Object.entries(input ?? {});
   const more = entries.length - PLAIN_INPUT_FIELDS;
   return (
-    <div className="space-y-1 rounded-md bg-background/60 p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed" data-plain-input="">
+    <div
+      className="space-y-1 rounded-md bg-background/60 p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed"
+      data-plain-input=""
+    >
       {entries.length === 0 ? <span className="text-muted-foreground">{"{}"}</span> : null}
       {entries.slice(0, PLAIN_INPUT_FIELDS).map(([key, value]) => (
         <div key={key} className="flex gap-2" data-plain-input-field="">
-          <span className="shrink-0 text-muted-foreground/50"><PlainText text={key} />:</span>
+          <span className="shrink-0 text-muted-foreground/50">
+            <PlainText text={key} />:
+          </span>
           <span className="min-w-0 whitespace-pre-wrap break-words text-muted-foreground">
-            <PlainText text={typeof value === "string" ? value : JSON.stringify(value, null, 1) ?? ""} />
+            <PlainText
+              text={typeof value === "string" ? value : (JSON.stringify(value, null, 1) ?? "")}
+            />
           </span>
         </div>
       ))}
-      {more > 0 ? <p className="text-muted-foreground/50" data-plain-input-more="">{more} more {more === 1 ? "field" : "fields"}</p> : null}
+      {more > 0 ? (
+        <p className="text-muted-foreground/50" data-plain-input-more="">
+          {more} more {more === 1 ? "field" : "fields"}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -496,7 +510,15 @@ const CLAMP_SHOW_ALL_CAP = 200_000;
  * links unless `linkify` is false, which draws the text as text: for words
  * an outsider wrote, where a path is not the agent's and must not open one.
  */
-export function ClampedPre({ text, isError, linkify = true }: { text: string; isError?: boolean; linkify?: boolean }) {
+export function ClampedPre({
+  text,
+  isError,
+  linkify = true,
+}: {
+  text: string;
+  isError?: boolean;
+  linkify?: boolean;
+}) {
   const lines = countLines(text.trimEnd());
   const clampable = lines > 16 || text.length > 1600;
   const [showAll, setShowAll] = useState(false);

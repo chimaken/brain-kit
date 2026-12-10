@@ -33,9 +33,18 @@ export interface GoogleUnknownChangesProps {
 export const googleUnknownCount = (change: GoogleUnknownChange) =>
   change.messageIds.length + change.draftIds.length + (change.unnamedDraft ? 1 : 0);
 
-const counted = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const counted = (n: number, one: string, many: string) =>
+  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const LINE: CSSProperties = { display: "block", color: color.inkMute };
-const IDS: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 8px", margin: "4px 0 0", padding: 0, listStyle: "none", minWidth: 0 };
+const IDS: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "2px 8px",
+  margin: "4px 0 0",
+  padding: 0,
+  listStyle: "none",
+  minWidth: 0,
+};
 
 /**
  * The journal's list of Gmail changes that may have happened (#4217): every
@@ -50,9 +59,12 @@ export function GoogleUnknownChanges({ changes, headingLevel = 3 }: GoogleUnknow
   const total = changes.reduce((sum, change) => sum + googleUnknownCount(change), 0);
   return (
     <section data-google-unknown-changes="" style={{ minWidth: 0 }}>
-      <Heading style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>Gmail changes that may have happened</Heading>
+      <Heading style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>
+        Gmail changes that may have happened
+      </Heading>
       <p style={{ margin: "8px 0 0" }} data-google-unknown-count={total}>
-        {counted(total, "message or draft", "messages or drafts")} may have changed. Brain could not confirm these changes, so they have no undo: check them in Gmail.
+        {counted(total, "message or draft", "messages or drafts")} may have changed. Brain could not
+        confirm these changes, so they have no undo: check them in Gmail.
       </p>
       <ul role="list" className="bk-google-journal-list">
         {changes.map((change) => {
@@ -61,19 +73,48 @@ export function GoogleUnknownChanges({ changes, headingLevel = 3 }: GoogleUnknow
           return (
             <li key={change.id} data-google-unknown-change={change.cause}>
               <span data-google-unknown-row="">
-                {change.cause === "undo" ? "Undo of a " : ""}{words.text}
-                {words.mono !== undefined ? <> <span className="bk-google-mono-id">{words.mono}</span></> : null}
-                {" · "}{change.cause === "undo" ? "may have run" : "may have happened"}
-                {" · "}{counted(n, "item", "items")}
+                {change.cause === "undo" ? "Undo of a " : ""}
+                {words.text}
+                {words.mono !== undefined ? (
+                  <>
+                    {" "}
+                    <span className="bk-google-mono-id">{words.mono}</span>
+                  </>
+                ) : null}
+                {" · "}
+                {change.cause === "undo" ? "may have run" : "may have happened"}
+                {" · "}
+                {counted(n, "item", "items")}
               </span>
               {change.messageIds.length + change.draftIds.length > 0 ? (
                 <ul role="list" aria-label="Messages and drafts" style={IDS}>
-                  {change.messageIds.map((id) => <li key={`m${id}`}><span className="bk-google-mono-id" data-google-unknown-message="">{id}</span></li>)}
-                  {change.draftIds.map((id) => <li key={`d${id}`}>draft <span className="bk-google-mono-id" data-google-unknown-draft="">{id}</span></li>)}
+                  {change.messageIds.map((id) => (
+                    <li key={`m${id}`}>
+                      <span className="bk-google-mono-id" data-google-unknown-message="">
+                        {id}
+                      </span>
+                    </li>
+                  ))}
+                  {change.draftIds.map((id) => (
+                    <li key={`d${id}`}>
+                      draft{" "}
+                      <span className="bk-google-mono-id" data-google-unknown-draft="">
+                        {id}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               ) : null}
-              {change.unnamedDraft ? <span style={LINE} data-google-unknown-unnamed="">A new draft Gmail did not name to Brain may exist.</span> : null}
-              {change.expired ? <span style={LINE} data-google-unknown-expired="">Kept past its seven days as the record of what may have changed.</span> : null}
+              {change.unnamedDraft ? (
+                <span style={LINE} data-google-unknown-unnamed="">
+                  A new draft Gmail did not name to Brain may exist.
+                </span>
+              ) : null}
+              {change.expired ? (
+                <span style={LINE} data-google-unknown-expired="">
+                  Kept past its seven days as the record of what may have changed.
+                </span>
+              ) : null}
             </li>
           );
         })}

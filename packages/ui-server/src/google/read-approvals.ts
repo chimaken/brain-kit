@@ -1,9 +1,18 @@
 /** Google's read dialog is UI data only. It never becomes a model tool request. */
 import { createHash, randomUUID } from "node:crypto";
 import type { McpApproval } from "@schlessera/brain-common/internal/google-mcp";
-import { googleAccountsMatch, type GoogleError, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA,
-  type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  googleAccountsMatch,
+  type GoogleError,
+  type GooglePrincipalKind,
+} from "@schlessera/brain-common/internal/google-operations";
+import {
+  GOOGLE_READ_APPROVAL_LIMITS as LIMITS,
+  GOOGLE_READ_APPROVAL_SCHEMA,
+  GOOGLE_READ_ANSWER_SCHEMA,
+  type GoogleReadApproval,
+  type GoogleReadAnswered,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleAvailabilityStatus, GoogleCredential } from "./credential.js";
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
@@ -11,7 +20,10 @@ import { errorClass, type GoogleItemGaps } from "./read-items.js";
 
 /** `undo`: the owner's Undo click approved a precondition read of that undo's own target (#4217, `answerUndoRead` in `./undo.ts`). */
 export interface GoogleReadApprovalAudit {
-  tool: string; answeredBy: "card" | "grant" | "search" | "write" | "undo" | "none"; choice: string | null; reason: string | null;
+  tool: string;
+  answeredBy: "card" | "grant" | "search" | "write" | "undo" | "none";
+  choice: string | null;
+  reason: string | null;
 }
 
 /**
@@ -61,17 +73,31 @@ export interface GoogleWriteReads {
   /** The check's first refusal: every later read of the call's preparations refuses with it. */
   stopped: GoogleError | null;
 }
-export const googleWriteReads = (): GoogleWriteReads => ({ phase: "prepare", credential: null, answered: new Set(), written: new Map(), stopped: null });
+export const googleWriteReads = (): GoogleWriteReads => ({
+  phase: "prepare",
+  credential: null,
+  answered: new Set(),
+  written: new Map(),
+  stopped: null,
+});
 
 /** A read the write engine could not check: refused, never sent. */
-const READ_UNCHECKED: GoogleError = { code: "unavailable", reason: "state_unavailable",
-  message: "The host could not check this change before its next request to Google, so it stopped there." };
+const READ_UNCHECKED: GoogleError = {
+  code: "unavailable",
+  reason: "state_unavailable",
+  message:
+    "The host could not check this change before its next request to Google, so it stopped there.",
+};
 /** A read whose preparation ended before its request: refused, never sent. */
-const PREPARATION_CLOSED: GoogleError = { code: "policy_denied", reason: "admission_closed",
-  message: "This read's preparation ended before its request to Google, so it was not sent." };
+const PREPARATION_CLOSED: GoogleError = {
+  code: "policy_denied",
+  reason: "admission_closed",
+  message: "This read's preparation ended before its request to Google, so it was not sent.",
+};
 
 /** Whether a phase is one of a write call's preparations. */
-const preparing = (phase: GoogleWriteReads["phase"] | undefined) => phase === "prepare" || phase === "reprepare";
+const preparing = (phase: GoogleWriteReads["phase"] | undefined) =>
+  phase === "prepare" || phase === "reprepare";
 
 /**
  * Whether a write call's preparation may send its next read, or answer
@@ -81,13 +107,18 @@ const preparing = (phase: GoogleWriteReads["phase"] | undefined) => phase === "p
  * no check refuses, as does one whose check failed; the first refusal stops
  * every later read of the call.
  */
-export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined): Promise<GoogleError | null> {
+export async function admitGoogleWriteRead(
+  write: GoogleWriteReads | undefined,
+): Promise<GoogleError | null> {
   if (!write || !preparing(write.phase)) return null;
   if (!write.stopped) {
     const started = write.phase;
     let refusal: GoogleError | null;
-    try { refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED; }
-    catch { refusal = READ_UNCHECKED; }
+    try {
+      refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED;
+    } catch {
+      refusal = READ_UNCHECKED;
+    }
     // A check that answers after its preparation ended belongs to a read no one awaited:
     // that read is refused alone, and its answer never stops the call (#5563).
     if (write.phase !== started) return PREPARATION_CLOSED;
@@ -109,28 +140,42 @@ export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined):
  * await is refused at its request once the call has moved on. That refusal
  * is the stray read's own: it does not stop the call's later reads.
  */
-export function admitGoogleWriteRequest(write: GoogleWriteReads | undefined, started?: GoogleWriteReads["phase"]): GoogleError | null {
+export function admitGoogleWriteRequest(
+  write: GoogleWriteReads | undefined,
+  started?: GoogleWriteReads["phase"],
+): GoogleError | null {
   if (!write) return null;
   if (preparing(started) && started !== write.phase) return PREPARATION_CLOSED;
   if (!preparing(write.phase)) return null;
   if (!write.stopped) {
     let refusal: GoogleError | null;
-    try { refusal = write.atRequest ? write.atRequest() : READ_UNCHECKED; }
-    catch { refusal = READ_UNCHECKED; }
+    try {
+      refusal = write.atRequest ? write.atRequest() : READ_UNCHECKED;
+    } catch {
+      refusal = READ_UNCHECKED;
+    }
     if (refusal) write.stopped ??= refusal;
   }
   return write.stopped;
 }
 
 /** A credential grant's identity: a reconnection, even to the same email, is another one. Null when none is available. */
-export function googleCredentialKey(status: Pick<GoogleAvailabilityStatus, "state" | "account" | "connectedAt">): string | null {
+export function googleCredentialKey(
+  status: Pick<GoogleAvailabilityStatus, "state" | "account" | "connectedAt">,
+): string | null {
   if (status.state !== "available" || !status.account) return null;
-  return JSON.stringify([status.account.subject, status.account.email.toLowerCase(), status.connectedAt]);
+  return JSON.stringify([
+    status.account.subject,
+    status.account.email.toLowerCase(),
+    status.connectedAt,
+  ]);
 }
 
 /** A read's identity for repeating it: its operation, tool and every argument, key order aside. */
 function writeReadKey(request: McpApproval): string {
-  const args = Object.fromEntries(Object.entries(request.arguments).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  const args = Object.fromEntries(
+    Object.entries(request.arguments).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
   return JSON.stringify([request.operation, request.tool, args]);
 }
 
@@ -139,12 +184,22 @@ function writeReadKey(request: McpApproval): string {
  * the read is asked under: a repeat under the credential the call's first
  * approval was asked under, a draft's read-back under the one that wrote it.
  */
-function answeredByWrite(write: GoogleWriteReads | undefined, request: McpApproval, credential: string): boolean {
+function answeredByWrite(
+  write: GoogleWriteReads | undefined,
+  request: McpApproval,
+  credential: string,
+): boolean {
   if (!write) return false;
-  if (write.phase === "reprepare") return write.credential === credential && write.answered.has(writeReadKey(request));
+  if (write.phase === "reprepare")
+    return write.credential === credential && write.answered.has(writeReadKey(request));
   if (write.phase !== "execute") return false;
   const draftId = request.arguments.draftId;
-  return request.operation === "gmail.draft.get" && request.tool === "get_draft" && typeof draftId === "string" && write.written.get(draftId) === credential;
+  return (
+    request.operation === "gmail.draft.get" &&
+    request.tool === "get_draft" &&
+    typeof draftId === "string" &&
+    write.written.get(draftId) === credential
+  );
 }
 export interface GoogleReadApprovalStorage {
   store: GoogleReadGrants;
@@ -163,26 +218,57 @@ function cut(value: string, limit: number): string {
 
 /** No page token, endpoint or arbitrary Google-provided field crosses this projection. */
 function payload(request: McpApproval, sessionGrant: boolean): GoogleReadApproval | null {
-  if (request.choices.length === 0 || request.choices.length > LIMITS.choices
-    || request.choices.some(choice => choice.length === 0 || choice.length > LIMITS.choiceChars)) return null;
+  if (
+    request.choices.length === 0 ||
+    request.choices.length > LIMITS.choices ||
+    request.choices.some((choice) => choice.length === 0 || choice.length > LIMITS.choiceChars)
+  )
+    return null;
   const args: GoogleReadApproval["arguments"] = {};
   let argumentsTruncated = false;
   for (const key of ["query", "threadId", "messageId", "draftId", "messageFormat"] as const) {
     const value = request.arguments[key];
     if (typeof value !== "string") continue;
-    const shown = cut(value, key === "query" ? LIMITS.queryChars : key === "messageFormat" ? LIMITS.formatChars : LIMITS.idChars);
-    args[key] = shown; argumentsTruncated ||= shown.length < value.length;
+    const shown = cut(
+      value,
+      key === "query"
+        ? LIMITS.queryChars
+        : key === "messageFormat"
+          ? LIMITS.formatChars
+          : LIMITS.idChars,
+    );
+    args[key] = shown;
+    argumentsTruncated ||= shown.length < value.length;
   }
   if (typeof request.arguments.pageSize === "number") args.pageSize = request.arguments.pageSize;
-  const message = request.message === undefined ? undefined : cut(request.message, LIMITS.messageChars);
-  const question = request.question === undefined ? undefined : cut(request.question, LIMITS.questionChars);
-  const labels = request.labels?.map(value => cut(value, LIMITS.labelChars));
-  const parsed = GOOGLE_READ_APPROVAL_SCHEMA.safeParse({ request: "read", operation: request.operation, tool: request.tool,
-    arguments: args, ...(argumentsTruncated ? { argumentsTruncated: true } : {}), choices: [...request.choices],
-    ...(message === undefined ? {} : { message, ...(message !== request.message ? { messageTruncated: true } : {}) }),
-    ...(question === undefined ? {} : { question, ...(question !== request.question ? { questionTruncated: true } : {}) }),
-    ...(labels === undefined ? {} : { labels, ...(labels.some((label, i) => label !== request.labels![i])
-      ? { labelsTruncated: labels.map((label, i) => label !== request.labels![i]) } : {}) }), sessionGrant });
+  const message =
+    request.message === undefined ? undefined : cut(request.message, LIMITS.messageChars);
+  const question =
+    request.question === undefined ? undefined : cut(request.question, LIMITS.questionChars);
+  const labels = request.labels?.map((value) => cut(value, LIMITS.labelChars));
+  const parsed = GOOGLE_READ_APPROVAL_SCHEMA.safeParse({
+    request: "read",
+    operation: request.operation,
+    tool: request.tool,
+    arguments: args,
+    ...(argumentsTruncated ? { argumentsTruncated: true } : {}),
+    choices: [...request.choices],
+    ...(message === undefined
+      ? {}
+      : { message, ...(message !== request.message ? { messageTruncated: true } : {}) }),
+    ...(question === undefined
+      ? {}
+      : { question, ...(question !== request.question ? { questionTruncated: true } : {}) }),
+    ...(labels === undefined
+      ? {}
+      : {
+          labels,
+          ...(labels.some((label, i) => label !== request.labels![i])
+            ? { labelsTruncated: labels.map((label, i) => label !== request.labels![i]) }
+            : {}),
+        }),
+    sessionGrant,
+  });
   return parsed.success ? parsed.data : null;
 }
 
@@ -197,14 +283,30 @@ export function createGoogleReadApprovals(options: {
   itemGaps?: Pick<GoogleItemGaps, "held" | "retry">;
 }) {
   const storage = options.storage;
-  const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
+  const report = (message: string) => {
+    try {
+      options.report?.(message);
+    } catch {
+      /* Dropped. */
+    }
+  };
   const current = (turn: GoogleToolsTurn, signal?: AbortSignal): boolean => {
-    try { return !signal?.aborted && !turn.signal?.aborted && turn.isCurrent?.() === true && options.principal(turn.principalId) === "owner"; }
-    catch { return false; }
+    try {
+      return (
+        !signal?.aborted &&
+        !turn.signal?.aborted &&
+        turn.isCurrent?.() === true &&
+        options.principal(turn.principalId) === "owner"
+      );
+    } catch {
+      return false;
+    }
   };
 
   /** Reconcile even calls the policy will refuse: lost authority must not resurrect later. */
-  async function context(turn: Pick<GoogleToolsTurn, "sessionId" | "principalId" | "policy" | "policyHash">): Promise<GoogleReadGrantContext | null> {
+  async function context(
+    turn: Pick<GoogleToolsTurn, "sessionId" | "principalId" | "policy" | "policyHash">,
+  ): Promise<GoogleReadGrantContext | null> {
     if (!storage) return null;
     const account = turn.policy()?.account;
     const hash = storage.policyHash();
@@ -215,15 +317,33 @@ export function createGoogleReadApprovals(options: {
     // before the delete, so they stay void when it fails, and its next reconcile tries the delete again (#5450).
     if (status.state !== "available" || !googleAccountsMatch(account, status.account?.email)) {
       await storage.store.invalidate(storage.brainId);
-      report(`Google read grants voided: ${status.state !== "available" ? `the credential is unavailable (${status.reason})` : "the credential belongs to another account"}.`);
+      report(
+        `Google read grants voided: ${status.state !== "available" ? `the credential is unavailable (${status.reason})` : "the credential belongs to another account"}.`,
+      );
       return null;
     }
     const sessionId = turn.sessionId();
     if (!sessionId) return null;
     // Reconnection to the same email is a different credential grant. No resurrection.
-    const accountIdentity = createHash("sha256").update(JSON.stringify([status.account!.subject, status.account!.email.toLowerCase(), status.connectedAt])).digest("hex");
-    const c: GoogleReadGrantContext = { sessionId, principalId: turn.principalId, brainId: storage.brainId,
-      accountIdentity, hostEpoch: storage.hostEpoch, policyHash: hash, now: options.now(), authorized: options.principal(turn.principalId) === "owner" };
+    const accountIdentity = createHash("sha256")
+      .update(
+        JSON.stringify([
+          status.account!.subject,
+          status.account!.email.toLowerCase(),
+          status.connectedAt,
+        ]),
+      )
+      .digest("hex");
+    const c: GoogleReadGrantContext = {
+      sessionId,
+      principalId: turn.principalId,
+      brainId: storage.brainId,
+      accountIdentity,
+      hostEpoch: storage.hostEpoch,
+      policyHash: hash,
+      now: options.now(),
+      authorized: options.principal(turn.principalId) === "owner",
+    };
     await storage.store.reconcile(c);
     return c.authorized && turn.policyHash?.() === hash ? c : null;
   }
@@ -244,11 +364,20 @@ export function createGoogleReadApprovals(options: {
    * nothing and says so; it never names the wrong mail.
    */
   function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
-    const kind = request.operation === "gmail.thread.get" ? "thread" : request.operation === "gmail.message.get" ? "message" : null;
+    const kind =
+      request.operation === "gmail.thread.get"
+        ? "thread"
+        : request.operation === "gmail.message.get"
+          ? "message"
+          : null;
     const id = kind && request.arguments[kind === "thread" ? "threadId" : "messageId"];
     if (!storage || !kind || typeof id !== "string") return undefined;
     let sessionId: string | null = null;
-    try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
+    try {
+      sessionId = turn.sessionId();
+    } catch {
+      /* Unbound. */
+    }
     if (!sessionId) return undefined;
     const held = options.itemGaps?.held(sessionId) === true;
     if (held) void options.itemGaps!.retry(sessionId);
@@ -256,63 +385,110 @@ export function createGoogleReadApprovals(options: {
       const item = storage.store.item(sessionId, kind, id);
       return !item.known && held ? { known: false, reason: "unavailable" } : item;
     } catch (error) {
-      report(`Google read card in chat ${sessionId} cannot name its mail: the chat's record of its results could not be read (${errorClass(error)}).`);
+      report(
+        `Google read card in chat ${sessionId} cannot name its mail: the chat's record of its results could not be read (${errorClass(error)}).`,
+      );
       return { known: false, reason: "unavailable" };
     }
   }
 
   /** `write`: the call's own reads when the call is a write (#5517). */
-  async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal,
-    write?: GoogleWriteReads): Promise<string | null> {
-    const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
+  async function approve(
+    request: McpApproval,
+    turn: GoogleToolsTurn | undefined,
+    audit: GoogleReadApprovalAudit[],
+    signal: AbortSignal,
+    write?: GoogleWriteReads,
+  ): Promise<string | null> {
+    const entry: GoogleReadApprovalAudit = {
+      tool: request.tool,
+      answeredBy: "none",
+      choice: null,
+      reason: null,
+    };
     audit.push(entry);
-    const decline = (reason: string) => { entry.reason = reason; return null; };
+    const decline = (reason: string) => {
+      entry.reason = reason;
+      return null;
+    };
     if (!turn || !current(turn, signal)) return decline("no_card");
     const approval = payload(request, false);
     if (!approval) return decline("invalid_payload");
     try {
       const before = await options.credential.status(turn.policy()?.account ?? undefined);
-      if (before.state !== "available" || !googleAccountsMatch(turn.policy()?.account, before.account?.email)) return decline("credential_unavailable");
+      if (
+        before.state !== "available" ||
+        !googleAccountsMatch(turn.policy()?.account, before.account?.email)
+      )
+        return decline("credential_unavailable");
       // A reconnection, even to the same email, is another credential.
       const credential = googleCredentialKey(before)!;
       if (write) write.credential ??= credential;
       // Only a grant and an answered record need this context; without it the owner's card
       // is still raised, without the session choice.
       let c: GoogleReadGrantContext | null = null;
-      try { c = await context(turn); }
-      catch { report("Google read grant storage failed; this read offers no session grant."); }
+      try {
+        c = await context(turn);
+      } catch {
+        report("Google read grant storage failed; this read offers no session grant.");
+      }
       if (!current(turn, signal)) return decline("stale_authority");
       // The host's current policy is compared even without a grant context: a card raised
       // for a turn whose policy was already edited still refuses a further edit while it waits.
       const hostHash = () => storage?.policyHash() ?? null;
-      const baseline = { policyHash: turn.policyHash?.() ?? null, hostHash: hostHash(), sessionId: turn.sessionId() };
-      let grantExpiresAt: number | undefined, byWrite = false;
+      const baseline = {
+        policyHash: turn.policyHash?.() ?? null,
+        hostHash: hostHash(),
+        sessionId: turn.sessionId(),
+      };
+      let grantExpiresAt: number | undefined,
+        byWrite = false;
       // Re-checked after every wait: the turn's authority, policy and chat, a grant's own policy and lifetime, and a write's phase.
-      const stable = () => (grantExpiresAt === undefined || options.now() < grantExpiresAt) && (!byWrite || answeredByWrite(write, request, credential)) && current(turn, signal)
-        && (turn.policyHash?.() ?? null) === baseline.policyHash && hostHash() === baseline.hostHash && turn.sessionId() === baseline.sessionId
-        && (!c || (!!storage && storage.policyHash() === c.policyHash && turn.policyHash?.() === c.policyHash && turn.sessionId() === c.sessionId));
+      const stable = () =>
+        (grantExpiresAt === undefined || options.now() < grantExpiresAt) &&
+        (!byWrite || answeredByWrite(write, request, credential)) &&
+        current(turn, signal) &&
+        (turn.policyHash?.() ?? null) === baseline.policyHash &&
+        hostHash() === baseline.hostHash &&
+        turn.sessionId() === baseline.sessionId &&
+        (!c ||
+          (!!storage &&
+            storage.policyHash() === c.policyHash &&
+            turn.policyHash?.() === c.policyHash &&
+            turn.sessionId() === c.sessionId));
       const credentialsCurrent = async () => {
         const after = await options.credential.status(turn.policy()?.account ?? undefined);
-        if (after.state === "available" && googleAccountsMatch(turn.policy()?.account, after.account?.email)
-          && JSON.stringify([after.account, after.connectedAt]) === JSON.stringify([before.account, before.connectedAt])) return stable();
+        if (
+          after.state === "available" &&
+          googleAccountsMatch(turn.policy()?.account, after.account?.email) &&
+          JSON.stringify([after.account, after.connectedAt]) ===
+            JSON.stringify([before.account, before.connectedAt])
+        )
+          return stable();
         if (storage) await storage.store.invalidate(storage.brainId);
         return false;
       };
       let answeredBy: GoogleReadAnswered["answeredBy"] | undefined;
       if (approval.choices.includes("ALLOW_ONCE")) {
-        if (request.operation === "gmail.search" && request.tool === "get_thread") answeredBy = { kind: "search" };
+        if (request.operation === "gmail.search" && request.tool === "get_thread")
+          answeredBy = { kind: "search" };
         // Only where the answer can be recorded: otherwise the read goes to the owner's card, as before #5517.
-        else if (storage && c && answeredByWrite(write, request, credential)) { answeredBy = { kind: "write" }; byWrite = true; }
-        else if (storage && c) {
+        else if (storage && c && answeredByWrite(write, request, credential)) {
+          answeredBy = { kind: "write" };
+          byWrite = true;
+        } else if (storage && c) {
           // The store skips a grant this host withdrew.
           const grant = await storage.store.reserve(c, request.operation);
-          if (grant) { answeredBy = { kind: "grant", id: grant.id }; grantExpiresAt = grant.expires_at; }
+          if (grant) {
+            answeredBy = { kind: "grant", id: grant.id };
+            grantExpiresAt = grant.expires_at;
+          }
         }
       }
       // A write's preparation read is completed by its answer: the engine's fact-free check passes first (#5519), its
       // synchronous half immediately after, so nothing awaited inside the check escapes it (#5563).
       const writeStopped = async () => {
-        const stop = await admitGoogleWriteRead(write) ?? admitGoogleWriteRequest(write);
+        const stop = (await admitGoogleWriteRead(write)) ?? admitGoogleWriteRequest(write);
         return stop && (stop.reason ?? stop.code);
       };
       if (answeredBy) {
@@ -321,13 +497,22 @@ export function createGoogleReadApprovals(options: {
         if (stop) return decline(stop);
         // Without session storage there can be no honest answered chat item.
         if (!storage || !c) return decline("answer_recording_unavailable");
-        const answer: GoogleReadAnswered = { id: randomUUID(), sessionId: c.sessionId, turnId: turn.turnId, at: options.now(),
-          operation: request.operation, tool: request.tool, choice: "ALLOW_ONCE", answeredBy, approval };
+        const answer: GoogleReadAnswered = {
+          id: randomUUID(),
+          sessionId: c.sessionId,
+          turnId: turn.turnId,
+          at: options.now(),
+          operation: request.operation,
+          tool: request.tool,
+          choice: "ALLOW_ONCE",
+          answeredBy,
+          approval,
+        };
         // Recorded pending, and selected only once the credential's check passes (#5388): a failure before the
         // select leaves a row the owner is never shown, even when its delete fails too.
         try {
           await storage.store.recordAnswer(answer);
-          if (!await credentialsCurrent()) {
+          if (!(await credentialsCurrent())) {
             await storage.store.discardAnswer(answer.sessionId, answer.id);
             return decline("stale_authority");
           }
@@ -335,7 +520,7 @@ export function createGoogleReadApprovals(options: {
           // delete fails, it stays withheld until the host restarts.
           await storage.store.selectAnswer(answer.sessionId, answer.id);
           // The credential may have been lost or replaced while the select waited; this check ends with `stable()`.
-          if (!await credentialsCurrent()) {
+          if (!(await credentialsCurrent())) {
             await storage.store.discardAnswer(answer.sessionId, answer.id);
             return decline("stale_authority");
           }
@@ -352,48 +537,79 @@ export function createGoogleReadApprovals(options: {
         storage.store.serveAnswer(answer.id);
         // The committed item is the answer selected for dispatch, not a Google receipt.
         // A disconnected client replays it from storage; delivery failure cannot change the choice.
-        try { storage.answered(answer); } catch { /* Replay uses the committed record. */ }
-        entry.answeredBy = answeredBy.kind; entry.choice = "ALLOW_ONCE";
+        try {
+          storage.answered(answer);
+        } catch {
+          /* Replay uses the committed record. */
+        }
+        entry.answeredBy = answeredBy.kind;
+        entry.choice = "ALLOW_ONCE";
         if (write?.phase === "prepare") write.answered.add(writeReadKey(request));
         return "ALLOW_ONCE";
       }
-      if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
+      if (turn.posture !== "interactive" || !turn.requestPermission || !stable())
+        return decline("no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
       const item = itemFor(request, turn);
       if (item) approval.item = item;
-      const decision = await turn.requestPermission({ kind: "google", toolUseId: `google-read-${randomUUID()}`,
+      const decision = await turn.requestPermission({
+        kind: "google",
+        toolUseId: `google-read-${randomUUID()}`,
         ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
-        toolName: turn.toolName?.(request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read")
-          ?? (request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read"),
-        input: approval, description: "Allow Google to complete this mail read?" });
+        toolName:
+          turn.toolName?.(
+            request.operation === "gmail.search"
+              ? "brain_google_gmail_search"
+              : "brain_google_gmail_read",
+          ) ??
+          (request.operation === "gmail.search"
+            ? "brain_google_gmail_search"
+            : "brain_google_gmail_read"),
+        input: approval,
+        description: "Allow Google to complete this mail read?",
+      });
       if (!stable()) return decline("stale_authority");
-      if (!await credentialsCurrent()) return decline("credential_changed");
+      if (!(await credentialsCurrent())) return decline("credential_changed");
       if (decision.behavior !== "deny") {
         const stop = await writeStopped();
         if (stop) return decline(stop);
       }
       let choice: string;
       if (decision.behavior === "deny") {
-        if (!decision.userDenied || !approval.choices.includes("DENY_ONCE")) return decline("unanswered");
+        if (!decision.userDenied || !approval.choices.includes("DENY_ONCE"))
+          return decline("unanswered");
         choice = "DENY_ONCE";
       } else {
         const answer = GOOGLE_READ_ANSWER_SCHEMA.safeParse(decision.updatedInput);
-        if (!answer.success || !approval.choices.includes(answer.data.choice)
-          || (decision.forSession && (answer.data.choice !== "ALLOW_ONCE" || !approval.sessionGrant))) return decline("invalid_answer");
+        if (
+          !answer.success ||
+          !approval.choices.includes(answer.data.choice) ||
+          (decision.forSession && (answer.data.choice !== "ALLOW_ONCE" || !approval.sessionGrant))
+        )
+          return decline("invalid_answer");
         choice = answer.data.choice;
         if (decision.forSession) {
           const grantId = randomUUID();
           // A grant this read cannot stand behind is withdrawn in the store before its end, so no reader of the
           // store lists or uses it when the end fails too (#5433). After a restart its old epoch keeps it out.
-          try { await storage!.store.grant({ ...c!, now: options.now() }, request.operation, grantId); }
-          catch {
+          try {
+            await storage!.store.grant({ ...c!, now: options.now() }, request.operation, grantId);
+          } catch {
             storage!.store.withdraw(grantId);
-            try { await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId); } catch { /* Withdrawn until the host restarts. */ }
+            try {
+              await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId);
+            } catch {
+              /* Withdrawn until the host restarts. */
+            }
             return decline("grant_storage_failed");
           }
           // A check that throws (a credential that cannot be read, or grants that cannot be voided) withdraws it too.
           let kept = false;
-          try { kept = await credentialsCurrent(); } finally { if (!kept) storage!.store.withdraw(grantId); }
+          try {
+            kept = await credentialsCurrent();
+          } finally {
+            if (!kept) storage!.store.withdraw(grantId);
+          }
           if (!kept) {
             await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId);
             return decline("stale_authority");
@@ -404,10 +620,14 @@ export function createGoogleReadApprovals(options: {
           if (late) return decline(late);
         }
       }
-      entry.answeredBy = "card"; entry.choice = choice;
-      if (choice === "ALLOW_ONCE" && write?.phase === "prepare") write.answered.add(writeReadKey(request));
+      entry.answeredBy = "card";
+      entry.choice = choice;
+      if (choice === "ALLOW_ONCE" && write?.phase === "prepare")
+        write.answered.add(writeReadKey(request));
       return choice;
-    } catch { return decline("approval_storage_unavailable"); }
+    } catch {
+      return decline("approval_storage_unavailable");
+    }
   }
   return { context, approve };
 }

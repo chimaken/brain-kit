@@ -510,7 +510,12 @@ export {
 export { githubHref, type GitHubPerson, type GitHubState } from "./github/shared.js";
 
 /* Gmail: presentational, props and callbacks only (#4209, rulings G1–G5). */
-export { GmailResultList, type GmailContentThread, type GmailResultListProps, type GmailStructuredThread } from "./google/GmailResultList.js";
+export {
+  GmailResultList,
+  type GmailContentThread,
+  type GmailResultListProps,
+  type GmailStructuredThread,
+} from "./google/GmailResultList.js";
 export { GmailThread, type GmailThreadProps } from "./google/GmailThread.js";
 export {
   GmailMessage,
@@ -540,17 +545,44 @@ export {
   type GoogleReadAnsweredLineProps,
   type GoogleReadGrantState,
 } from "./google/GoogleReadAnsweredLine.js";
-export { GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantListProps } from "./google/GoogleReadGrantList.js";
+export {
+  GoogleReadGrantList,
+  type GoogleReadGrant,
+  type GoogleReadGrantListProps,
+} from "./google/GoogleReadGrantList.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
-export { invisibleSegments, revealInvisibles, type InvisibleSegment } from "./google/reveal-invisibles.js";
+export {
+  invisibleSegments,
+  revealInvisibles,
+  type InvisibleSegment,
+} from "./google/reveal-invisibles.js";
 /* Gmail standing permissions: presentational, props and callbacks only (#4212). */
 export { GoogleApprovalList, type GoogleApprovalListProps } from "./google/GoogleApprovalList.js";
-export { GoogleAllowanceList, type GoogleAllowanceListProps } from "./google/GoogleAllowanceList.js";
-export { GOOGLE_UNDO_WORDS, GoogleJournalCalls, googleOperationWords, type GoogleCallUndo, type GoogleJournalCall, type GoogleJournalCallsProps,
-  type GoogleUndoReason } from "./google/GoogleJournalCalls.js";
-export { GoogleUnknownChanges, googleUnknownCount, type GoogleUnknownChange, type GoogleUnknownChangesProps } from "./google/GoogleUnknownChanges.js";
-export { googleActionWords, type GoogleHostTime, type GoogleStandingAction } from "./google/shared.js";
+export {
+  GoogleAllowanceList,
+  type GoogleAllowanceListProps,
+} from "./google/GoogleAllowanceList.js";
+export {
+  GOOGLE_UNDO_WORDS,
+  GoogleJournalCalls,
+  googleOperationWords,
+  type GoogleCallUndo,
+  type GoogleJournalCall,
+  type GoogleJournalCallsProps,
+  type GoogleUndoReason,
+} from "./google/GoogleJournalCalls.js";
+export {
+  GoogleUnknownChanges,
+  googleUnknownCount,
+  type GoogleUnknownChange,
+  type GoogleUnknownChangesProps,
+} from "./google/GoogleUnknownChanges.js";
+export {
+  googleActionWords,
+  type GoogleHostTime,
+  type GoogleStandingAction,
+} from "./google/shared.js";
 /* Gmail approval cards: presentational, props and callbacks only (#4215, M1–M6). */
 export {
   GoogleMailApprovalCard,
@@ -569,14 +601,33 @@ export {
   type GoogleStandingOffers,
   type GoogleUndoUnavailable,
 } from "./google/GoogleMailApprovalCard.js";
-export { GOOGLE_SEND_RECIPIENT_REFUSAL, googleApprovalKeys, type GoogleEffect } from "./google/mail-approval.js";
+export {
+  GOOGLE_SEND_RECIPIENT_REFUSAL,
+  googleApprovalKeys,
+  type GoogleEffect,
+} from "./google/mail-approval.js";
 /* A Google approval the app cannot read: raw input and Don't allow only (#5471). */
-export { GoogleUnreadableApprovalCard, type GoogleUnreadableApprovalCardProps } from "./google/GoogleUnreadableApprovalCard.js";
+export {
+  GoogleUnreadableApprovalCard,
+  type GoogleUnreadableApprovalCardProps,
+} from "./google/GoogleUnreadableApprovalCard.js";
 /* Settings › Google: presentational, props and callbacks only; policy edits are proposals (#4218). */
-export { GoogleSettingsSection, type GoogleSettingsSectionProps } from "./google/GoogleSettingsSection.js";
-export { GooglePolicyControls, type GooglePolicyControlsProps } from "./google/GooglePolicyControls.js";
-export { GoogleTrainingConfirmations, type GoogleTrainingConfirmationsProps } from "./google/GoogleTrainingConfirmations.js";
-export { GoogleDisconnectFlow, type GoogleDisconnectFlowProps } from "./google/GoogleDisconnectFlow.js";
+export {
+  GoogleSettingsSection,
+  type GoogleSettingsSectionProps,
+} from "./google/GoogleSettingsSection.js";
+export {
+  GooglePolicyControls,
+  type GooglePolicyControlsProps,
+} from "./google/GooglePolicyControls.js";
+export {
+  GoogleTrainingConfirmations,
+  type GoogleTrainingConfirmationsProps,
+} from "./google/GoogleTrainingConfirmations.js";
+export {
+  GoogleDisconnectFlow,
+  type GoogleDisconnectFlowProps,
+} from "./google/GoogleDisconnectFlow.js";
 export {
   GOOGLE_SETTINGS_CLASS_MODES,
   type GoogleAccountView,

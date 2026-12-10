@@ -23,7 +23,13 @@ let host: HTMLElement;
 
 beforeAll(() => {
   win = new Window();
-  for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
+  for (const [key, value] of Object.entries({
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    HTMLElement: win.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
@@ -48,8 +54,15 @@ function mount(element: ReactElement) {
 }
 
 const active = () => win.document.activeElement as unknown as HTMLElement | null;
-const button = (name: string) => [...host.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
-const press = (el: HTMLElement) => act(() => { el.focus(); el.click(); });
+const button = (name: string) =>
+  [...host.querySelectorAll<HTMLElement>("button")].find(
+    (b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+  )!;
+const press = (el: HTMLElement) =>
+  act(() => {
+    el.focus();
+    el.click();
+  });
 
 test("+N moves focus to the first label it revealed", () => {
   mount(<GmailLabels labels={[L.inbox, L.important, L.family, L.ithaca, L.voyage]} />);
@@ -73,7 +86,9 @@ test("opening an earlier message keeps focus on its row", () => {
   press(row);
   expect(row.getAttribute("aria-expanded")).toBe("true");
   expect(active()).toBe(row);
-  expect(host.querySelector(`#${CSS.escape(row.getAttribute("aria-controls")!)}`)?.textContent).toContain("Melantho talks to Eurymachus");
+  expect(
+    host.querySelector(`#${CSS.escape(row.getAttribute("aria-controls")!)}`)?.textContent,
+  ).toContain("Melantho talks to Eurymachus");
 });
 
 test("Show quoted text keeps focus on itself and reveals the quote", () => {
@@ -83,7 +98,9 @@ test("Show quoted text keeps focus on itself and reveals the quote", () => {
   expect(active()).toBe(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(toggle.textContent).toBe("···Hide quoted text");
-  expect(host.querySelector("[data-gmail-quoted]")!.textContent).toContain("Tell them it's for Laertes");
+  expect(host.querySelector("[data-gmail-quoted]")!.textContent).toContain(
+    "Tell them it's for Laertes",
+  );
 });
 
 test("Show more moves focus to the first new row: a structured row itself, never a label's +N", () => {
@@ -96,10 +113,15 @@ test("Show more moves focus to the first new row: a structured row itself, never
 });
 
 test("Show more moves focus to the first new content row's toggle", () => {
-  const threads = [...contentThreads, ...contentThreads, ...contentThreads].map((t, i) => ({ ...t, threadId: `${t.threadId.slice(0, 12)}${i.toString(16).padStart(4, "0")}` }));
+  const threads = [...contentThreads, ...contentThreads, ...contentThreads].map((t, i) => ({
+    ...t,
+    threadId: `${t.threadId.slice(0, 12)}${i.toString(16).padStart(4, "0")}`,
+  }));
   mount(<GmailResultList view="content" threads={threads} />);
   press(host.querySelector<HTMLElement>("[data-bk-button]")!);
-  expect(active()).toBe(host.querySelectorAll("[data-gmail-row]")[8]!.querySelector(":scope > button") as HTMLElement);
+  expect(active()).toBe(
+    host.querySelectorAll("[data-gmail-row]")[8]!.querySelector(":scope > button") as HTMLElement,
+  );
 });
 
 // happy-dom's CSS.escape, for the panel id React's useId makes.

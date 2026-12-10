@@ -1,7 +1,17 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { GOOGLE_GENERATION_FILE, readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
+import {
+  GOOGLE_GENERATION_FILE,
+  readGoogleGeneration,
+} from "@schlessera/brain-common/internal/google-token";
 import { tempDirs } from "../../../tests/helpers/temp";
 
 const temp = tempDirs();
@@ -39,8 +49,11 @@ test("the generation reader does not follow a link", () => {
 });
 
 test.each([
-  ["empty", ""], ["unterminated", FIRST], ["non-hex", `${"z".repeat(32)}\n`],
-  ["extra bytes", `${FIRST}\n${SECOND}\n`], ["oversized", "a".repeat(65_536)],
+  ["empty", ""],
+  ["unterminated", FIRST],
+  ["non-hex", `${"z".repeat(32)}\n`],
+  ["extra bytes", `${FIRST}\n${SECOND}\n`],
+  ["oversized", "a".repeat(65_536)],
 ])("a %s generation is unknown", (_name, text) => {
   const home = temp("ithaca-generation-");
   writeFileSync(join(home, GOOGLE_GENERATION_FILE), text);

@@ -74,7 +74,10 @@ import {
  */
 export interface GoogleApprovalListProps {
   state: "ready" | "loading" | "unavailable" | "failed";
-  accounts: { address: string; approvals: { id: string; action: GoogleStandingAction; since: GoogleHostTime }[] }[];
+  accounts: {
+    address: string;
+    approvals: { id: string; action: GoogleStandingAction; since: GoogleHostTime }[];
+  }[];
   /** Ready only: approvals that exist but cannot be shown here. */
   unshown?: number;
   /** The approval whose revoke is in flight. */
@@ -90,19 +93,26 @@ export interface GoogleApprovalListProps {
 const HEADING_TEXT = "Remembered Gmail approvals";
 const EXPLAINER_TEXT =
   "These run without asking while a chat is normal. In a restricted chat every change asks again. Sending, trashing and deleting always ask. Revoke one to be asked again.";
-const EMPTY_TEXT = "None yet. Every Gmail change asks first. Choose “Allow always” on a card to remember one.";
-const UNAVAILABLE_TEXT = "Remembered approvals can't be read right now, so every Gmail change asks until they can.";
+const EMPTY_TEXT =
+  "None yet. Every Gmail change asks first. Choose “Allow always” on a card to remember one.";
+const UNAVAILABLE_TEXT =
+  "Remembered approvals can't be read right now, so every Gmail change asks until they can.";
 const FAILED_TEXT = "Couldn't load remembered approvals.";
 const FAILED_DETAIL = "Any you have may still run without asking.";
 /** What the list's status region says while a revoke runs, as the row being revoked reads. */
 const RUNNING = "Revoking…";
 
-const SUB: CSSProperties = { display: "block", font: `400 10.5px/1.4 ${font.body}`, color: color.inkMute };
+const SUB: CSSProperties = {
+  display: "block",
+  font: `400 10.5px/1.4 ${font.body}`,
+  color: color.inkMute,
+};
 
 export function GoogleApprovalList(p: GoogleApprovalListProps) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLDivElement>(null);
-  const groups = p.state === "ready" ? p.accounts.filter((account) => account.approvals.length > 0) : [];
+  const groups =
+    p.state === "ready" ? p.accounts.filter((account) => account.approvals.length > 0) : [];
   const ids = groups.flatMap((account) => account.approvals.map((approval) => approval.id));
   const unshown = unshownCount(p.state, p.unshown);
   const focus = useFocusAfterRemoval(ids, root, heading);
@@ -117,19 +127,45 @@ export function GoogleApprovalList(p: GoogleApprovalListProps) {
   const running = held ? RUNNING : null;
 
   return (
-    <div ref={root} data-google-approvals={p.state} style={LIST_ROOT} onFocus={focus.onFocus} onBlur={focus.onBlur}>
+    <div
+      ref={root}
+      data-google-approvals={p.state}
+      style={LIST_ROOT}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
+    >
       <div ref={heading} role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
         <Label text={HEADING_TEXT} icon="capability" />
       </div>
       <p style={EXPLAINER}>{EXPLAINER_TEXT}</p>
       {p.state === "loading" ? <Placeholder variant="loading" lines={2} /> : null}
-      {p.state === "unavailable" ? <Callout tone="amber" variant="boxed" icon="unverified" text={UNAVAILABLE_TEXT} /> : null}
-      <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} running={running} onRetry={retry} />
-      {p.state === "ready" && groups.length === 0 && unshown === 0 ? <Placeholder variant="empty" message={EMPTY_TEXT} /> : null}
+      {p.state === "unavailable" ? (
+        <Callout tone="amber" variant="boxed" icon="unverified" text={UNAVAILABLE_TEXT} />
+      ) : null}
+      <FailedRead
+        failed={p.state === "failed"}
+        message={FAILED_TEXT}
+        detail={FAILED_DETAIL}
+        running={running}
+        onRetry={retry}
+      />
+      {p.state === "ready" && groups.length === 0 && unshown === 0 ? (
+        <Placeholder variant="empty" message={EMPTY_TEXT} />
+      ) : null}
       {groups.length > 0 ? (
-        <div className="bk-google-rows" aria-busy={running !== null || undefined} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div
+          className="bk-google-rows"
+          aria-busy={running !== null || undefined}
+          style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        >
           {groups.map((account) => (
-            <AccountGroup key={account.address} account={account} revoking={revoking} held={held} onRevoke={revoke} />
+            <AccountGroup
+              key={account.address}
+              account={account}
+              revoking={revoking}
+              held={held}
+              onRevoke={revoke}
+            />
           ))}
         </div>
       ) : null}
@@ -160,8 +196,15 @@ interface AccountGroupProps {
 function AccountGroup({ account, revoking, held, onRevoke }: AccountGroupProps) {
   const addressId = useId();
   return (
-    <div role="group" aria-labelledby={addressId} data-google-account="" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <span id={addressId} style={ADDRESS} data-google-address="">{account.address}</span>
+    <div
+      role="group"
+      aria-labelledby={addressId}
+      data-google-account=""
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+    >
+      <span id={addressId} style={ADDRESS} data-google-address="">
+        {account.address}
+      </span>
       <Surface pad={0}>
         {/* `role="list"` restates the list a `list-style: none` can strip in WebKit. */}
         <ul className="bk-google-list" role="list">
@@ -239,8 +282,12 @@ function ApprovalRow(p: ApprovalRowProps) {
       <span className="bk-google-row-title" style={titleStyle(p.busy)} data-google-title="">
         <ActionWords action={p.action} />
       </span>
-      <span className="bk-google-row-since" style={SUB}>since {p.since.short}</span>
-      <span id={sinceId} hidden>since {p.since.full}</span>
+      <span className="bk-google-row-since" style={SUB}>
+        since {p.since.short}
+      </span>
+      <span id={sinceId} hidden>
+        since {p.since.full}
+      </span>
       <span className="bk-google-row-action">
         <Button label={p.busy ? RUNNING : "Revoke"} tone="ghost" size="sm" block={false} />
       </span>

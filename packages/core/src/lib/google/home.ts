@@ -5,7 +5,11 @@ import { parseUid, resolveEnv, type CoreEnv } from "../../config/env.js";
 import { CONFIG_FILENAMES } from "../config.js";
 
 export type GoogleHomeKind = "host" | "standalone";
-export type GoogleHomeSource = "BRAIN_UI_GOOGLE_HOME" | "BRAIN_GOOGLE_HOME" | "XDG_DATA_HOME" | "HOME";
+export type GoogleHomeSource =
+  | "BRAIN_UI_GOOGLE_HOME"
+  | "BRAIN_GOOGLE_HOME"
+  | "XDG_DATA_HOME"
+  | "HOME";
 
 /** The home `brain google` would use, and the credential that goes with it. */
 export interface GoogleHomeSelection {
@@ -19,9 +23,16 @@ export interface GoogleHomeSelection {
 
 /** Why a home cannot be used. */
 export const GOOGLE_HOME_REASONS = [
-  "home_invalid", "home_inside_brain", "home_holds_brain", "home_ancestor_unsafe", "home_not_directory", "home_owner", "home_permissions", "home_unreadable",
+  "home_invalid",
+  "home_inside_brain",
+  "home_holds_brain",
+  "home_ancestor_unsafe",
+  "home_not_directory",
+  "home_owner",
+  "home_permissions",
+  "home_unreadable",
 ] as const;
-export type GoogleHomeReason = typeof GOOGLE_HOME_REASONS[number];
+export type GoogleHomeReason = (typeof GOOGLE_HOME_REASONS)[number];
 
 export type GoogleHomeCheck =
   | { ok: true; exists: boolean; path: string }
@@ -34,20 +45,36 @@ export const GOOGLE_STANDALONE_DIR = join("brain", "google");
 const NOT_A_PATH = /[\p{Cc}\u2028\u2029]/u;
 
 /** The standalone home alone, whatever the host variables say: what `brain doctor` checks. */
-export function standaloneGoogleHome(env: CoreEnv["google"] = resolveEnv().google): GoogleHomeSelection {
+export function standaloneGoogleHome(
+  env: CoreEnv["google"] = resolveEnv().google,
+): GoogleHomeSelection {
   const names = { home: "BRAIN_GOOGLE_HOME" };
   if (env.home) return { kind: "standalone", source: "BRAIN_GOOGLE_HOME", path: env.home, names };
   if (env.dataHome && isAbsolute(env.dataHome)) {
-    return { kind: "standalone", source: "XDG_DATA_HOME", path: join(env.dataHome, GOOGLE_STANDALONE_DIR), names };
+    return {
+      kind: "standalone",
+      source: "XDG_DATA_HOME",
+      path: join(env.dataHome, GOOGLE_STANDALONE_DIR),
+      names,
+    };
   }
-  return { kind: "standalone", source: "HOME", path: join(env.userHome, ".local", "share", GOOGLE_STANDALONE_DIR), names };
+  return {
+    kind: "standalone",
+    source: "HOME",
+    path: join(env.userHome, ".local", "share", GOOGLE_STANDALONE_DIR),
+    names,
+  };
 }
 
 /** The home this process uses: the host's while `BRAIN_UI_GOOGLE_HOME` is set, else the standalone one. */
-export function selectGoogleHome(env: CoreEnv["google"] = resolveEnv().google): GoogleHomeSelection {
+export function selectGoogleHome(
+  env: CoreEnv["google"] = resolveEnv().google,
+): GoogleHomeSelection {
   if (env.hostHome) {
     return {
-      kind: "host", source: "BRAIN_UI_GOOGLE_HOME", path: env.hostHome,
+      kind: "host",
+      source: "BRAIN_UI_GOOGLE_HOME",
+      path: env.hostHome,
       names: { home: "BRAIN_UI_GOOGLE_HOME" },
     };
   }
@@ -72,19 +99,24 @@ function resolveExisting(path: string): string {
   }
 }
 
-const within = (path: string, root: string) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+const within = (path: string, root: string) =>
+  path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 /** The nearest directory at or above `path` that holds a `brain.config.*`, or null. */
 function brainRepositoryAbove(path: string): string | null {
   for (let dir = path; ; dir = dirname(dir)) {
-    if (CONFIG_FILENAMES.some(name => existsSync(join(dir, name)))) return dir;
+    if (CONFIG_FILENAMES.some((name) => existsSync(join(dir, name)))) return dir;
     if (dirname(dir) === dir) return null;
   }
 }
 
 /** The kernel's overflow uid, which every uid a user namespace does not map shows as; undefined off Linux. */
 function overflowUid(): number | undefined {
-  try { return parseUid(readFileSync("/proc/sys/kernel/overflowuid", "utf8")); } catch { return undefined; }
+  try {
+    return parseUid(readFileSync("/proc/sys/kernel/overflowuid", "utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whom {@link checkGoogleHome} judges: this user, and the uid root's directories show as when it is not 0. */
@@ -99,12 +131,23 @@ export interface GoogleHomeOwners {
  * Whether `home` may hold Google's credential for the brain at `brainRoot`:
  * its placement always, its owner and mode when it exists. Never throws.
  */
-export function checkGoogleHome(home: string, brainRoot: string, owners: GoogleHomeOwners = {}): GoogleHomeCheck {
+export function checkGoogleHome(
+  home: string,
+  brainRoot: string,
+  owners: GoogleHomeOwners = {},
+): GoogleHomeCheck {
   const uid = owners.uid ?? process.getuid?.() ?? -1;
   const { rootUid } = owners;
-  const refuse = (reason: GoogleHomeReason, detail: string): GoogleHomeCheck => ({ ok: false, reason, detail });
+  const refuse = (reason: GoogleHomeReason, detail: string): GoogleHomeCheck => ({
+    ok: false,
+    reason,
+    detail,
+  });
   if (typeof home !== "string" || !isAbsolute(home) || NOT_A_PATH.test(home)) {
-    return refuse("home_invalid", "The Google home must be an absolute path without control characters.");
+    return refuse(
+      "home_invalid",
+      "The Google home must be an absolute path without control characters.",
+    );
   }
   let path: string;
   let root: string;
@@ -119,29 +162,51 @@ export function checkGoogleHome(home: string, brainRoot: string, owners: GoogleH
   try {
     repository = brainRepositoryAbove(path);
     // Root discovery falls back to a `.git` ancestor or the working directory, which need not be a brain.
-    rootIsBrain = CONFIG_FILENAMES.some(name => existsSync(join(root, name)));
+    rootIsBrain = CONFIG_FILENAMES.some((name) => existsSync(join(root, name)));
   } catch {
     return refuse("home_unreadable", "A directory on the way to the Google home cannot be read.");
   }
   // A home inside this brain is found by the walk up, since this brain's root holds its config.
-  if (repository !== null) return refuse("home_inside_brain", "The Google home is inside a brain repository, where its credential would be part of that brain.");
-  if (rootIsBrain && within(root, path)) return refuse("home_holds_brain", "The Google home holds this brain repository; use a directory of its own outside every brain.");
+  if (repository !== null)
+    return refuse(
+      "home_inside_brain",
+      "The Google home is inside a brain repository, where its credential would be part of that brain.",
+    );
+  if (rootIsBrain && within(root, path))
+    return refuse(
+      "home_holds_brain",
+      "The Google home holds this brain repository; use a directory of its own outside every brain.",
+    );
   // Another user who can rename an entry above the home could swap the credential path.
   for (let dir = dirname(path); ; dir = dirname(dir)) {
     let above: ReturnType<typeof statSync> | undefined;
-    try { above = statSync(dir, { throwIfNoEntry: false }); }
-    catch { return refuse("home_unreadable", "A directory on the way to the Google home cannot be read."); }
+    try {
+      above = statSync(dir, { throwIfNoEntry: false });
+    } catch {
+      return refuse("home_unreadable", "A directory on the way to the Google home cannot be read.");
+    }
     if (above) {
-      const owned = above.uid === 0 || uid < 0 || above.uid === uid || (rootUid !== undefined && above.uid === rootUid);
+      const owned =
+        above.uid === 0 ||
+        uid < 0 ||
+        above.uid === uid ||
+        (rootUid !== undefined && above.uid === rootUid);
       if (!owned) {
         // An unmapped owner is unknown, never clean: only someone who knows the namespace can say it is root.
-        const unmapped = above.uid === overflowUid()
-          ? ` Inside a user namespace that does not map root, root's directories show as uid ${above.uid}; set BRAIN_GOOGLE_ROOT_UID=${above.uid} if that is root here.`
-          : "";
-        return refuse("home_ancestor_unsafe", `A directory above the Google home is owned by uid ${above.uid}, another user who could replace the home.${unmapped}`);
+        const unmapped =
+          above.uid === overflowUid()
+            ? ` Inside a user namespace that does not map root, root's directories show as uid ${above.uid}; set BRAIN_GOOGLE_ROOT_UID=${above.uid} if that is root here.`
+            : "";
+        return refuse(
+          "home_ancestor_unsafe",
+          `A directory above the Google home is owned by uid ${above.uid}, another user who could replace the home.${unmapped}`,
+        );
       }
       if ((above.mode & 0o022) !== 0 && (above.mode & 0o1000) === 0) {
-        return refuse("home_ancestor_unsafe", "A directory above the Google home is writable by another user, who could replace the home.");
+        return refuse(
+          "home_ancestor_unsafe",
+          "A directory above the Google home is writable by another user, who could replace the home.",
+        );
       }
     }
     if (dirname(dir) === dir) break;
@@ -151,11 +216,18 @@ export function checkGoogleHome(home: string, brainRoot: string, owners: GoogleH
     // `path` is resolved, so this is the directory itself, not a link to it.
     stats = statSync(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, exists: false, path };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { ok: true, exists: false, path };
     return refuse("home_unreadable", "The Google home cannot be read.");
   }
-  if (!stats.isDirectory()) return refuse("home_not_directory", "The Google home is not a directory.");
-  if (uid >= 0 && stats.uid !== uid) return refuse("home_owner", "The Google home is owned by another user.");
-  if ((stats.mode & 0o077) !== 0) return refuse("home_permissions", "The Google home is readable or searchable by other users; make it mode 0700.");
+  if (!stats.isDirectory())
+    return refuse("home_not_directory", "The Google home is not a directory.");
+  if (uid >= 0 && stats.uid !== uid)
+    return refuse("home_owner", "The Google home is owned by another user.");
+  if ((stats.mode & 0o077) !== 0)
+    return refuse(
+      "home_permissions",
+      "The Google home is readable or searchable by other users; make it mode 0700.",
+    );
   return { ok: true, exists: true, path };
 }

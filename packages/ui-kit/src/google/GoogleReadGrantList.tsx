@@ -6,7 +6,14 @@ import { Meter } from "../primitives/Meter.js";
 import { accent, color, font } from "../tokens.js";
 import { box, head, note, type GoogleReadOperation } from "./GoogleReadApprovalCard.js";
 import { GRANT_WORDS } from "./GoogleReadAnsweredLine.js";
-import { META, QUIET_REGION, RunningWords, When, useRequestHold, type GmailDate } from "./shared.js";
+import {
+  META,
+  QUIET_REGION,
+  RunningWords,
+  When,
+  useRequestHold,
+  type GmailDate,
+} from "./shared.js";
 
 /**
  * The chat's live Google read grants (#5215; the 2026-12-02 session-grant
@@ -79,7 +86,13 @@ const SENTENCE: Record<GoogleReadOperation, string> = {
   "gmail.labels.list": "Listing your labels",
 };
 
-const rowTitle: CSSProperties = { flex: 1, minWidth: 0, font: `600 13px/1.35 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
+const rowTitle: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  font: `600 13px/1.35 ${font.body}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
 
 interface RowProps {
   grant: GoogleReadGrant;
@@ -95,21 +108,37 @@ function Row({ grant, ending, held, onEnd }: RowProps) {
   const ended = state === "ended";
   const unverified = state === "unverified";
   const left = Math.max(0, grant.limit - grant.answeredCount);
-  const near = state === "live" || state === "ending" ? grant.limit > 0 && grant.answeredCount >= grant.limit * NEAR : false;
+  const near =
+    state === "live" || state === "ending"
+      ? grant.limit > 0 && grant.answeredCount >= grant.limit * NEAR
+      : false;
   const pct = grant.limit > 0 ? Math.round((grant.answeredCount / grant.limit) * 100) : 0;
   return (
     <li
-      style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0, paddingBlock: 8, borderTop: `1px solid ${color.line}` }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 5,
+        minWidth: 0,
+        paddingBlock: 8,
+        borderTop: `1px solid ${color.line}`,
+      }}
       data-google-read-grant={grant.id}
       data-state={state}
       data-near={near ? "" : undefined}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, minHeight: 28 }}>
-        <span style={{ ...rowTitle, color: ended || unverified ? color.inkMute : color.ink }}>{SENTENCE[grant.operation]}</span>
+        <span style={{ ...rowTitle, color: ended || unverified ? color.inkMute : color.ink }}>
+          {SENTENCE[grant.operation]}
+        </span>
         {ended ? (
-          <span style={{ ...META, flex: "none" }} data-google-grant-ended="">Ended</span>
+          <span style={{ ...META, flex: "none" }} data-google-grant-ended="">
+            Ended
+          </span>
         ) : unverified ? (
-          <span style={{ ...META, flex: "none" }} data-google-grant-unverified="">Unconfirmed</span>
+          <span style={{ ...META, flex: "none" }} data-google-grant-unverified="">
+            Unconfirmed
+          </span>
         ) : onEnd ? (
           <Button
             label={ending ? RUNNING : "End"}
@@ -129,10 +158,22 @@ function Row({ grant, ending, held, onEnd }: RowProps) {
       <p style={{ ...META, margin: 0, overflowWrap: "anywhere" }} data-google-grant-times="">
         {"Granted "}
         <When date={grant.grantedAt} />
-        {ended ? null : <>{" · lapses "}<When date={grant.expiresAt} /></>}
+        {ended ? null : (
+          <>
+            {" · lapses "}
+            <When date={grant.expiresAt} />
+          </>
+        )}
       </p>
       <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flexWrap: "wrap" }}>
-        <span style={{ ...META, color: near ? accent.gold.ink : color.inkDim, fontWeight: near ? 600 : 400 }} data-google-grant-count="">
+        <span
+          style={{
+            ...META,
+            color: near ? accent.gold.ink : color.inkDim,
+            fontWeight: near ? 600 : 400,
+          }}
+          data-google-grant-count=""
+        >
           {`${grant.answeredCount} of ${grant.limit} requests answered`}
           {near ? ` · ${left} left` : ""}
         </span>
@@ -159,7 +200,11 @@ export function GoogleReadGrantList(p: GoogleReadGrantListProps) {
       }
     : undefined;
   return (
-    <section aria-label="Google read grants for this chat" style={{ ...box, gap: 6, borderWidth: 1 }} data-google-read-grants="">
+    <section
+      aria-label="Google read grants for this chat"
+      style={{ ...box, gap: 6, borderWidth: 1 }}
+      data-google-read-grants=""
+    >
       <div style={head}>
         <Icon icon="repeat" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Gmail · read grants</span>
@@ -167,21 +212,58 @@ export function GoogleReadGrantList(p: GoogleReadGrantListProps) {
       <div role="status" data-google-status="" style={unverified ? STATUS : QUIET_REGION}>
         <RunningWords words={running} />
         {unverified ? (
-          <p style={{ ...note, display: "flex", gap: 6, alignItems: "flex-start", color: accent.gold.ink }} data-google-grants-unverified="">
-            <span style={{ flex: "none", display: "inline-flex", paddingTop: 2 }}><Icon icon="attention" size={12} color={accent.gold.ink} /></span>
-            <span>Brain couldn't check these grants with the host just now. Any of them may have ended; none can be ended from here until the check succeeds.</span>
+          <p
+            style={{
+              ...note,
+              display: "flex",
+              gap: 6,
+              alignItems: "flex-start",
+              color: accent.gold.ink,
+            }}
+            data-google-grants-unverified=""
+          >
+            <span style={{ flex: "none", display: "inline-flex", paddingTop: 2 }}>
+              <Icon icon="attention" size={12} color={accent.gold.ink} />
+            </span>
+            <span>
+              Brain couldn't check these grants with the host just now. Any of them may have ended;
+              none can be ended from here until the check succeeds.
+            </span>
           </p>
         ) : null}
       </div>
       {p.grants.length === 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }} data-google-grants-empty="">
-          <p style={{ margin: 0, font: `500 12.5px/1.5 ${font.body}`, color: color.inkDim }}>No read grants in this chat.</p>
-          <p style={note}>Choosing "Allow for this session" on a Google read card adds one, for up to 24 hours or 100 requests.</p>
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: 4 }}
+          data-google-grants-empty=""
+        >
+          <p style={{ margin: 0, font: `500 12.5px/1.5 ${font.body}`, color: color.inkDim }}>
+            No read grants in this chat.
+          </p>
+          <p style={note}>
+            Choosing "Allow for this session" on a Google read card adds one, for up to 24 hours or
+            100 requests.
+          </p>
         </div>
       ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column" }} aria-busy={running !== null || undefined}>
+        <ul
+          style={{
+            margin: 0,
+            padding: 0,
+            listStyle: "none",
+            display: "flex",
+            flexDirection: "column",
+          }}
+          aria-busy={running !== null || undefined}
+        >
           {p.grants.map((grant) => (
-            <Row key={grant.id} grant={grant} ending={grant.state === "ending" || request.held === grant.id} held={held} onEnd={end} />
+            <Row
+              key={grant.id}
+              grant={grant}
+              ending={grant.state === "ending" || request.held === grant.id}
+              held={held}
+              onEnd={end}
+            />
           ))}
         </ul>
       )}

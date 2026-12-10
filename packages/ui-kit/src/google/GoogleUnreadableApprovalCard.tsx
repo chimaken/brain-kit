@@ -40,7 +40,12 @@ export interface GoogleUnreadableApprovalCardProps {
   onDeny?: () => void;
 }
 
-const MESSAGE: CSSProperties = { margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
+const MESSAGE: CSSProperties = {
+  margin: 0,
+  font: `400 12.5px/1.5 ${font.body}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
 const DENY: CSSProperties = { flex: "0 0 auto", minWidth: 96, minHeight: 44, width: "auto" };
 /** The tallest the raw input is drawn before it scrolls inside the card. */
 const RAW_INPUT_HEIGHT = 256;
@@ -53,15 +58,33 @@ export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProp
         <span style={{ flex: 1, minWidth: 0 }}>Google</span>
         {p.restored ? <Chip label="restored" tone="amber" variant="soft" mono={false} /> : null}
       </div>
-      <p style={MESSAGE}>Approval needed. This app cannot read what this Google tool would do, so you can only refuse it.</p>
+      <p style={MESSAGE}>
+        Approval needed. This app cannot read what this Google tool would do, so you can only refuse
+        it.
+      </p>
       {p.children ? (
-        <div className="bk-scroll-x" tabIndex={0} role="region" aria-label="Raw input" style={{ minWidth: 0, maxHeight: RAW_INPUT_HEIGHT, overflowX: "auto", overflowY: "auto" }} data-google-unreadable-input="">
+        <div
+          className="bk-scroll-x"
+          tabIndex={0}
+          role="region"
+          aria-label="Raw input"
+          style={{ minWidth: 0, maxHeight: RAW_INPUT_HEIGHT, overflowX: "auto", overflowY: "auto" }}
+          data-google-unreadable-input=""
+        >
           {p.children}
         </div>
       ) : null}
       <div style={{ display: "flex" }} data-google-unreadable-actions="">
-        <Button label={`Don't allow${p.shortcuts ? ` ${p.shortcuts.deny}` : ""}`} ariaLabel="Don't allow" tone="danger" size="md" center block={false}
-          style={DENY} onClick={p.onDeny} />
+        <Button
+          label={`Don't allow${p.shortcuts ? ` ${p.shortcuts.deny}` : ""}`}
+          ariaLabel="Don't allow"
+          tone="danger"
+          size="md"
+          center
+          block={false}
+          style={DENY}
+          onClick={p.onDeny}
+        />
       </div>
     </div>
   );

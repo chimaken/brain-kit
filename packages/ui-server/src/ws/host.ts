@@ -354,7 +354,9 @@ export class WsHost {
   /** @internal The host's Google credential and availability probe (#4206). */
   readonly google?: import("../google/credential.js").GoogleCredential;
   /** @internal Commit-confirmed Google state; no catalog fallback. */
-  readonly googleState?: ReturnType<typeof import("../google/state-writes.js").createGoogleStateWrites>;
+  readonly googleState?: ReturnType<
+    typeof import("../google/state-writes.js").createGoogleStateWrites
+  >;
   /** @internal The host Gmail tools. */
   readonly googleTools?: import("../google/host.js").GoogleToolsHost;
   readonly googleOwner?: (principal: Principal) => boolean;

@@ -1,4 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Button } from "../primitives/Button.js";
 import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
@@ -71,7 +80,8 @@ const SYSTEM_WORDS: Record<string, string> = {
  * the coloured "superstars" Gmail adds beside STARRED, whose only meaning is
  * a colour the kit does not carry.
  */
-const AS_FLAGS = /^(UNREAD|STARRED|(YELLOW|ORANGE|RED|PURPLE|BLUE|GREEN)_(STAR|BANG|GUILLEMET|CHECK|INFO|QUESTION|CIRCLE))$/;
+const AS_FLAGS =
+  /^(UNREAD|STARRED|(YELLOW|ORANGE|RED|PURPLE|BLUE|GREEN)_(STAR|BANG|GUILLEMET|CHECK|INFO|QUESTION|CIRCLE))$/;
 
 /** One label as a reader sees it. */
 interface ShownLabel {
@@ -129,7 +139,8 @@ const sizeWords = (bucket: GmailSizeBucket) => SIZE_WORDS[bucket];
 export const count = (n: number) => n.toLocaleString("en-US");
 
 /** "1 message", "3 messages". */
-export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) =>
+  `${count(n)} ${n === 1 ? one : many}`;
 
 /** An attachment's size in bytes, as a reader reads it: "860 bytes", "120 KB", "2.4 MB". */
 export function fileSize(bytes: number): string {
@@ -159,23 +170,42 @@ export const PROVENANCE: CSSProperties = {
 };
 
 /** Ruling G1, verbatim: the one line that says what a structured list holds. */
-export const STRUCTURED_LINE = "Structured view · dates, labels and counts only. Brain didn't read these messages.";
+export const STRUCTURED_LINE =
+  "Structured view · dates, labels and counts only. Brain didn't read these messages.";
 /** The same line for one message. */
-export const STRUCTURED_LINE_ONE = "Structured view · dates, labels and counts only. Brain didn't read this message.";
+export const STRUCTURED_LINE_ONE =
+  "Structured view · dates, labels and counts only. Brain didn't read this message.";
 /** The content view's line. */
 export const CONTENT_LINE = "Content view · written by others · not checked";
 
 /** What the interstitial says a link in mail was written in. The sender is a header anyone can write, so it names no author. */
-export const MAIL_SOURCE = { source: "Gmail", sourcePhrase: "in this email", author: null, caption: false as const };
+export const MAIL_SOURCE = {
+  source: "Gmail",
+  sourcePhrase: "in this email",
+  author: null,
+  caption: false as const,
+};
 
 /**
  * An untrusted single-line field (sender, subject, address, file name):
  * bidi-isolated, wraps anywhere, and every hidden character shown as a small
  * mono marker that a screen reader names (ruling G4).
  */
-export function Field({ text, style, className }: { text: string; style?: CSSProperties; className?: string }) {
+export function Field({
+  text,
+  style,
+  className,
+}: {
+  text: string;
+  style?: CSSProperties;
+  className?: string;
+}) {
   return (
-    <bdi style={{ overflowWrap: "anywhere", ...style }} className={className} data-untrusted-field="">
+    <bdi
+      style={{ overflowWrap: "anywhere", ...style }}
+      className={className}
+      data-untrusted-field=""
+    >
       <Revealed text={text} />
     </bdi>
   );
@@ -215,19 +245,46 @@ export const spoken = (text: string) => revealInvisibles(text);
  */
 export function accessibleName(text: string): string {
   let out = "";
-  for (const segment of invisibleSegments(text)) out += segment.kind === "text" ? segment.text : ` ${segment.spoken} `;
+  for (const segment of invisibleSegments(text))
+    out += segment.kind === "text" ? segment.text : ` ${segment.spoken} `;
   return out.replace(/ {2,}/g, " ").replace(/^ +| +$/g, "");
 }
 
 /** The flags line: glyph and word, never colour alone. Renders nothing when the payload carries none. */
-export function Flags({ flags, size, attachments, style }: { flags: GmailFlags; size?: GmailSizeBucket | null; attachments?: number | null; style?: CSSProperties }) {
+export function Flags({
+  flags,
+  size,
+  attachments,
+  style,
+}: {
+  flags: GmailFlags;
+  size?: GmailSizeBucket | null;
+  attachments?: number | null;
+  style?: CSSProperties;
+}) {
   const parts: ReactNode[] = [];
   if (flags.unread) parts.push(<span key="unread">unread</span>);
-  if (flags.starred) parts.push(<span key="starred" className="bk-gm-flag"><Icon icon="star" size={11} />starred</span>);
+  if (flags.starred)
+    parts.push(
+      <span key="starred" className="bk-gm-flag">
+        <Icon icon="star" size={11} />
+        starred
+      </span>,
+    );
   if (attachments !== undefined && attachments !== null && attachments > 0) {
-    parts.push(<span key="attach" className="bk-gm-flag"><Icon icon="attach" size={11} />{plural(attachments, "attachment")}</span>);
+    parts.push(
+      <span key="attach" className="bk-gm-flag">
+        <Icon icon="attach" size={11} />
+        {plural(attachments, "attachment")}
+      </span>,
+    );
   } else if (flags.hasAttachment) {
-    parts.push(<span key="attach" className="bk-gm-flag"><Icon icon="attach" size={11} />attachment</span>);
+    parts.push(
+      <span key="attach" className="bk-gm-flag">
+        <Icon icon="attach" size={11} />
+        attachment
+      </span>,
+    );
   }
   if (size) parts.push(<span key="size">{sizeWords(size)}</span>);
   if (parts.length === 0) return null;
@@ -300,7 +357,9 @@ const LABEL_WORDS = { label: "Add label", unlabel: "Remove label" } as const;
 export function googleActionWords(action: GoogleStandingAction): { text: string; mono?: string } {
   if (action.kind === "label" || action.kind === "unlabel") {
     const verb = LABEL_WORDS[action.kind];
-    return action.labelName ? { text: `${verb} “${action.labelName}”` } : { text: verb, mono: action.labelId };
+    return action.labelName
+      ? { text: `${verb} “${action.labelName}”` }
+      : { text: verb, mono: action.labelId };
   }
   return { text: WORDS[action.kind] };
 }
@@ -331,14 +390,18 @@ export function ActionWords({ action }: { action: GoogleStandingAction }) {
   if (words.mono !== undefined) {
     return (
       <>
-        {words.text} <span style={MONO_ID} data-google-label-id="">{words.mono}</span>
+        {words.text}{" "}
+        <span style={MONO_ID} data-google-label-id="">
+          {words.mono}
+        </span>
       </>
     );
   }
   if (action.kind === "label" || action.kind === "unlabel") {
     return (
       <>
-        {LABEL_WORDS[action.kind]} “<bdi style={{ overflowWrap: "anywhere" }}>{action.labelName}</bdi>”
+        {LABEL_WORDS[action.kind]} “
+        <bdi style={{ overflowWrap: "anywhere" }}>{action.labelName}</bdi>”
       </>
     );
   }
@@ -361,7 +424,11 @@ export const LIST_ROOT: CSSProperties = {
  * it is never a tab stop and never operable. */
 export const HEADING: CSSProperties = { outline: "none" };
 
-export const EXPLAINER: CSSProperties = { margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.inkMute };
+export const EXPLAINER: CSSProperties = {
+  margin: 0,
+  font: `400 12px/1.5 ${font.body}`,
+  color: color.inkMute,
+};
 
 /** The owner's own account address: small mono, wrapping anywhere. */
 export const ADDRESS: CSSProperties = {
@@ -398,7 +465,11 @@ export function counted(count: number, one: string, many: string): string {
 }
 
 /** A CLI command inside notice text: mono, wrapping at its spaces. */
-const COMMAND: CSSProperties = { font: `500 10.5px/1.5 ${font.mono}`, color: color.ink, overflowWrap: "anywhere" };
+const COMMAND: CSSProperties = {
+  font: `500 10.5px/1.5 ${font.mono}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
 
 export function Command({ children }: { children: string }) {
   return <code style={COMMAND}>{children}</code>;
@@ -421,13 +492,24 @@ export function UnshownNotice({ count, children }: { count: number; children: Re
 }
 
 /** The failed read's box: the error state, then Try again under it. */
-const FAILED_BOX: CSSProperties = { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, minWidth: 0 };
+const FAILED_BOX: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: 8,
+  minWidth: 0,
+};
 /**
  * A list's status region with nothing drawn in it: empty, or holding only
  * running words, which are visually hidden. Out of flow, so the list's gap
  * does not count it; clipping keeps it in the accessibility tree.
  */
-export const QUIET_REGION: CSSProperties = { position: "absolute", width: 0, height: 0, overflow: "hidden" };
+export const QUIET_REGION: CSSProperties = {
+  position: "absolute",
+  width: 0,
+  height: 0,
+  overflow: "hidden",
+};
 const STATUS: CSSProperties = { alignSelf: "stretch", minWidth: 0 };
 
 /**
@@ -440,7 +522,11 @@ const STATUS: CSSProperties = { alignSelf: "stretch", minWidth: 0 };
  * the other.
  */
 export function RunningWords({ words }: { words: string | null }) {
-  return words === null ? null : <span className="bk-sr-only" data-google-running="">{words}</span>;
+  return words === null ? null : (
+    <span className="bk-sr-only" data-google-running="">
+      {words}
+    </span>
+  );
 }
 
 /**
@@ -467,14 +553,36 @@ export function RunningWords({ words }: { words: string | null }) {
  * apply. The region sits outside the list's busy rows, so neither is held
  * back.
  */
-export function FailedRead({ failed, message, detail, running = null, onRetry }: { failed: boolean; message: string; detail: string; running?: string | null; onRetry?: () => void }) {
+export function FailedRead({
+  failed,
+  message,
+  detail,
+  running = null,
+  onRetry,
+}: {
+  failed: boolean;
+  message: string;
+  detail: string;
+  running?: string | null;
+  onRetry?: () => void;
+}) {
   return (
     <div data-google-failed={failed ? "" : undefined} style={failed ? FAILED_BOX : QUIET_REGION}>
       <div role="status" data-google-status="" style={STATUS}>
         <RunningWords words={running} />
         {failed ? <Placeholder variant="error" message={message} detail={detail} /> : null}
       </div>
-      {failed && onRetry ? <Button label="Try again" icon="retry" tone="ghost" size="sm" block={false} reach onClick={onRetry} /> : null}
+      {failed && onRetry ? (
+        <Button
+          label="Try again"
+          icon="retry"
+          tone="ghost"
+          size="sm"
+          block={false}
+          reach
+          onClick={onRetry}
+        />
+      ) : null}
     </div>
   );
 }
@@ -489,7 +597,12 @@ const RETRY = "[data-google-failed] [role='button']";
  * anywhere else (a script's click, say) moves nothing, and focus the user
  * moved elsewhere after pressing stays.
  */
-export function useFocusAfterRetry(state: string, root: RefObject<HTMLElement | null>, heading: RefObject<HTMLElement | null>, onRetry?: () => void) {
+export function useFocusAfterRetry(
+  state: string,
+  root: RefObject<HTMLElement | null>,
+  heading: RefObject<HTMLElement | null>,
+  onRetry?: () => void,
+) {
   const pressed = useRef(false);
   useLayoutEffect(() => {
     if (state === "failed" || !pressed.current) return;
@@ -579,7 +692,12 @@ export function useRequestHold<T>(): RequestHold<T> {
 }
 
 /** The busy subtree's paint: the root's column, one level down. */
-const scopeStyle = (gap: number): CSSProperties => ({ display: "flex", flexDirection: "column", gap, minWidth: 0 });
+const scopeStyle = (gap: number): CSSProperties => ({
+  display: "flex",
+  flexDirection: "column",
+  gap,
+  minWidth: 0,
+});
 
 /**
  * Where a Settings › Google component's request shows (#5569), drawn inside
@@ -602,10 +720,22 @@ const scopeStyle = (gap: number): CSSProperties => ({ display: "flex", flexDirec
  * `running` is those words, or null while no request runs. `gap` is the
  * spacing the root gives its children, which the busy subtree takes over.
  */
-export function RequestScope({ running, gap, children }: { running: string | null; gap: number; children: ReactNode }) {
+export function RequestScope({
+  running,
+  gap,
+  children,
+}: {
+  running: string | null;
+  gap: number;
+  children: ReactNode;
+}) {
   return (
     <>
-      <div aria-busy={running !== null || undefined} style={scopeStyle(gap)} data-google-request-scope="">
+      <div
+        aria-busy={running !== null || undefined}
+        style={scopeStyle(gap)}
+        data-google-request-scope=""
+      >
         {children}
       </div>
       <span role="status" className="bk-sr-only" data-google-request-status="">
@@ -679,7 +809,10 @@ export function useFocusAfterRemoval(
     const at = before.indexOf(id);
     const next =
       before.slice(at + 1).find((other) => ids.includes(other)) ??
-      before.slice(0, Math.max(0, at)).reverse().find((other) => ids.includes(other)) ??
+      before
+        .slice(0, Math.max(0, at))
+        .reverse()
+        .find((other) => ids.includes(other)) ??
       ids[0];
     const target = next === undefined ? heading.current : targetOf(root.current, next);
     target?.focus();

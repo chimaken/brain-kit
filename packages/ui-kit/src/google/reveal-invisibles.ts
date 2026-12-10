@@ -95,7 +95,9 @@ const HAN = /^\p{Script=Han}$/u;
 const MONGOLIAN_LETTER = /^(?=\p{L})\p{Script=Mongolian}$/u;
 const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
 /** `0`–`9`, `#` and `*`: a keycap's base, before U+FE0F U+20E3. */
-const KEYCAP_BASES = new Set([0x23, 0x2a, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39]);
+const KEYCAP_BASES = new Set([
+  0x23, 0x2a, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39,
+]);
 const KEYCAP = 0x20e3;
 const ZWNJ = 0x200c;
 const ZWJ = 0x200d;
@@ -112,7 +114,18 @@ const RGI_SUBDIVISIONS = new Set(["gbeng", "gbsct", "gbwls"]);
  * Inherited, count as Arabic.
  */
 const JOINING_SCRIPTS = [
-  "Arabic", "Syriac", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala",
+  "Arabic",
+  "Syriac",
+  "Devanagari",
+  "Bengali",
+  "Gurmukhi",
+  "Gujarati",
+  "Oriya",
+  "Tamil",
+  "Telugu",
+  "Kannada",
+  "Malayalam",
+  "Sinhala",
 ].map((script) => new RegExp(`^\\p{Script_Extensions=${script}}$`, "u"));
 
 const NAMES: Record<number, string> = {
@@ -155,7 +168,12 @@ export function invisibleName(code: number): string {
   const named = NAMES[code];
   if (named) return named;
   if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return "control character";
-  if ((code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef) || (code >= 0x180b && code <= 0x180f)) return "variation selector";
+  if (
+    (code >= 0xfe00 && code <= 0xfe0f) ||
+    (code >= 0xe0100 && code <= 0xe01ef) ||
+    (code >= 0x180b && code <= 0x180f)
+  )
+    return "variation selector";
   if (code >= 0xe0000 && code <= 0xe007f) return "tag character";
   if (code >= 0xd800 && code <= 0xdfff) return "broken character";
   if (code >= 0xfff9 && code <= 0xfffb) return "interlinear annotation mark";
@@ -169,14 +187,19 @@ export function codeLabel(code: number): string {
 
 const char = (code: number) => String.fromCodePoint(code);
 
-const isHidden = (code: number) => !SHOWN_CONTROLS.has(code) && HIDDEN.test(char(code)) && !PREPENDED_MARK.test(char(code));
+const isHidden = (code: number) =>
+  !SHOWN_CONTROLS.has(code) && HIDDEN.test(char(code)) && !PREPENDED_MARK.test(char(code));
 
-const isSelector = (code: number) => (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef) || (code >= 0x180b && code <= 0x180f);
+const isSelector = (code: number) =>
+  (code >= 0xfe00 && code <= 0xfe0f) ||
+  (code >= 0xe0100 && code <= 0xe01ef) ||
+  (code >= 0x180b && code <= 0x180f);
 
 /** Whether the variation selector `code` selects for `prev`, the code point before it (see the module comment). */
 function selects(prev: number | undefined, code: number, next: number | undefined): boolean {
   if (prev === undefined) return false;
-  if (code === 0xfe0e || code === 0xfe0f) return EMOJI_BASE.test(char(prev)) || (KEYCAP_BASES.has(prev) && next === KEYCAP);
+  if (code === 0xfe0e || code === 0xfe0f)
+    return EMOJI_BASE.test(char(prev)) || (KEYCAP_BASES.has(prev) && next === KEYCAP);
   if (code >= 0xe0100) return HAN.test(char(prev));
   if (code >= 0x180b && code <= 0x180f) return MONGOLIAN_LETTER.test(char(prev));
   return false;
@@ -187,7 +210,11 @@ function joins(prev: number | undefined, next: number | undefined): boolean {
   if (prev === undefined || next === undefined) return false;
   const a = char(prev);
   const b = char(next);
-  return LETTER_OR_MARK.test(a) && LETTER_OR_MARK.test(b) && JOINING_SCRIPTS.some((script) => script.test(a) && script.test(b));
+  return (
+    LETTER_OR_MARK.test(a) &&
+    LETTER_OR_MARK.test(b) &&
+    JOINING_SCRIPTS.some((script) => script.test(a) && script.test(b))
+  );
 }
 
 /** Counts the scanner's reads of the input, for the proof that its work is linear (#4209 review, F2). */
@@ -236,7 +263,12 @@ export function scanInvisibles(text: string, meter?: ScanMeter): InvisibleSegmen
         if (isSelector(code)) spelling = selects(at(i - 1), code, at(i + 1));
         else if (code === ZWJ || code === ZWNJ) {
           const next = at(i + 1);
-          spelling = (code === ZWJ && afterPictograph && next !== undefined && PICTOGRAPH.test(char(next))) || joins(at(i - 1), next);
+          spelling =
+            (code === ZWJ &&
+              afterPictograph &&
+              next !== undefined &&
+              PICTOGRAPH.test(char(next))) ||
+            joins(at(i - 1), next);
         }
         if (!spelling) reveal[i] = 1;
       }
@@ -247,7 +279,7 @@ export function scanInvisibles(text: string, meter?: ScanMeter): InvisibleSegmen
   // Pass 2: text as written, and each run of one revealed character, visiting each code point once.
   const out: InvisibleSegment[] = [];
   let run = "";
-  for (let i = 0; i < n; ) {
+  for (let i = 0; i < n;) {
     const code = at(i)!;
     if (!reveal[i]) {
       run += chars[i];
@@ -261,10 +293,22 @@ export function scanInvisibles(text: string, meter?: ScanMeter): InvisibleSegmen
     const name = invisibleName(code);
     // Three or more in a row read as one counted run; one or two stay single markers.
     if (count >= 3) {
-      out.push({ kind: "hidden", code, count, marker: `‹${codeLabel(code)} ×${count}›`, spoken: `${count} hidden characters: ${name}` });
+      out.push({
+        kind: "hidden",
+        code,
+        count,
+        marker: `‹${codeLabel(code)} ×${count}›`,
+        spoken: `${count} hidden characters: ${name}`,
+      });
       i += count;
     } else {
-      out.push({ kind: "hidden", code, count: 1, marker: `‹${codeLabel(code)}›`, spoken: `hidden character: ${name}` });
+      out.push({
+        kind: "hidden",
+        code,
+        count: 1,
+        marker: `‹${codeLabel(code)}›`,
+        spoken: `hidden character: ${name}`,
+      });
       i++;
     }
   }
@@ -275,6 +319,7 @@ export function scanInvisibles(text: string, meter?: ScanMeter): InvisibleSegmen
 /** The text with every hidden character replaced by its marker, `‹U+XXXX›`. */
 export function revealInvisibles(text: string): string {
   let out = "";
-  for (const segment of invisibleSegments(text)) out += segment.kind === "text" ? segment.text : segment.marker;
+  for (const segment of invisibleSegments(text))
+    out += segment.kind === "text" ? segment.text : segment.marker;
   return out;
 }
