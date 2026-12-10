@@ -2,10 +2,12 @@
  * The host's Google disconnect records in `ui.db` (#5124), run on the write
  * worker: the content-free mark each chat gets at its first Google result of
  * either view, one per Google account whose data it holds
- * (`google_chat_markers`, migration 109; #5547), and the purge of each G1b
- * host store that holds data from the account, the account's training
- * confirmations included. Kept apart from `./disconnect.ts` so the write
- * worker loads no Google transport or token code.
+ * (`google_chat_markers`, migration 109; #5547), each chat deletion a
+ * disconnect started (`google_disconnect_deletions`, migration 109, #5571),
+ * and the purge of each G1b host store that holds data from the account, the
+ * account's training confirmations included. Kept apart from
+ * `./disconnect.ts` so the write worker loads no Google transport or token
+ * code.
  */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
@@ -17,8 +19,8 @@ import { assertLive, unfinishedChatRetirements, type ChatRetirementStatus } from
  * The host stores the purge empties at G1b, in order. A chat the owner keeps keeps its own rows in the chat-scoped
  * ones. The training confirmations go last (#5547): every one for the disconnected account, so a reconnect warns again.
  */
-export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_call_events",
-  "google_training_confirmations"] as const;
+export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_note_prints",
+  "google_call_events", "google_training_confirmations"] as const;
 export type GoogleHostStore = typeof GOOGLE_HOST_STORES[number];
 
 /**
@@ -32,6 +34,8 @@ const STORE_SQL: Readonly<Record<GoogleHostStore, { table: string; where: string
   google_read_answers: { table: "google_read_answers", where: "1=1", chatScoped: true },
   google_read_items: { table: "google_read_items", where: "1=1", chatScoped: true },
   google_read_item_gaps: { table: "google_read_item_gaps", where: "1=1", chatScoped: true },
+  // The note rule's record (#5126): a kept chat keeps its own, so a whole mail it holds still asks before it enters a note.
+  google_note_prints: { table: "google_note_prints", where: "1=1", chatScoped: true },
   // Audit lines of host Google calls. The `google_result` taint stays: it holds no Google value, and a kept chat's writes still ask.
   google_call_events: { table: "governance_events", where: "kind='google_call'", chatScoped: false },
   // The owner's "does not train on my data" confirmations for the account (#5547): consent for an account no longer connected.
@@ -61,6 +65,11 @@ export function setup(db: Database) {
           .run(sessionId, accountAddress, at);
       }).immediate();
     },
+    /** Records a chat deletion as a disconnect's own, before the disconnect starts it (#5571). Content-free: an operation and a chat id. */
+    started(operationId: string, sessionId: string, at: number): void {
+      id.parse(operationId); id.parse(sessionId); z.number().int().nonnegative().parse(at);
+      db.query("INSERT INTO google_disconnect_deletions (operation_id, session_id, started_at) VALUES (?, ?, ?)").run(operationId, sessionId, at);
+    },
     /**
      * Empties one store but the kept chats' own rows, and an account-scoped one of the disconnected account's rows
      * (every row when that account is unknown); answers how many rows it should have removed remain.
@@ -79,7 +88,12 @@ export function setup(db: Database) {
 /** One marked chat as the owner reviews it. */
 export interface GoogleMarkedChat { sessionId: string; title: string | null; markedAt: string }
 
-/** The operation key every chat deletion a Google disconnect starts carries, so a later disconnect finds and continues it. */
+/**
+ * The operation key every chat deletion a Google disconnect starts carries. A
+ * name only: any caller can choose such an id on the public route, so a
+ * deletion is a disconnect's own only when `google_disconnect_deletions`
+ * recorded it (#5571).
+ */
 export const GOOGLE_DISCONNECT_OPERATION_PREFIX = "google-disconnect:";
 
 /** A chat an earlier disconnect retired whose cleanup has not finished: its next confirm continues it under the same operation. */
@@ -87,8 +101,10 @@ export interface GoogleUnfinishedChat { sessionId: string; operationId: string; 
 
 /** Every chat a disconnect retired whose cleanup is not yet confirmed by each store, oldest first. Content-free. */
 export function googleUnfinishedChats(db: Database): GoogleUnfinishedChat[] {
+  // Only the deletions a disconnect recorded as its own (#5571): an operation id alone proves nothing.
+  const own = new Set((db.query("SELECT operation_id AS id FROM google_disconnect_deletions").all() as { id: string }[]).map(row => row.id));
   // A disconnect retires a chat by its session, so the lifecycle is named by that session.
-  return unfinishedChatRetirements(db).flatMap(retirement => retirement.operationId.startsWith(GOOGLE_DISCONNECT_OPERATION_PREFIX) && retirement.cleanup !== "removed"
+  return unfinishedChatRetirements(db).flatMap(retirement => own.has(retirement.operationId) && retirement.cleanup !== "removed"
     ? [{ sessionId: retirement.lifecycleId, operationId: retirement.operationId, cleanup: retirement.cleanup }] : []);
 }
 
@@ -114,6 +130,7 @@ export function createGoogleDisconnectStore(db: Database, writer?: SqliteWriter)
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
     mark: (sessionId: string, accountAddress: string, at: number) => call("mark", sessionId, accountAddress, at),
+    started: (operationId: string, sessionId: string) => call("started", operationId, sessionId, Date.now()),
     purge: (store: GoogleHostStore, keep: string[], disconnected: string | null = null) => call("purge", store, keep, disconnected),
     marked: () => googleMarkedChats(db),
     accounts: (sessionId: string) => googleChatAccounts(db, sessionId),

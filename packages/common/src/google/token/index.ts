@@ -27,7 +27,7 @@ export {
   createGoogleTokenSession, GOOGLE_REFRESH_MARGIN_MS, GoogleTokenError,
   type GoogleTokenEvent, type GoogleTokenSession, type GoogleTokenSessionOptions,
 } from "./session.js";
-export { GOOGLE_GENERATION_FILE, readGoogleGeneration } from "./generation.js";
+export { GOOGLE_CONNECTING_MARKER, GOOGLE_GENERATION_FILE, googleConnectIncomplete, readGoogleGeneration } from "./generation.js";
 export {
   GOOGLE_MANUAL_REVOKE_URL, GOOGLE_REVOKE_ENDPOINT, GOOGLE_REVOKE_TIMEOUT_MS, revokeGoogleGrant,
   type GoogleRevoked, type GoogleRevokeFailure, type GoogleRevokeOptions,
@@ -36,4 +36,8 @@ export {
   GOOGLE_REVOCATION_FILE, googleGrantDigest, readGoogleRevocation, removeGoogleRevocation, writeGoogleRevocation,
   type GoogleRevocation, type GoogleRevocationRead,
 } from "./revocation.js";
+export {
+  GOOGLE_DISCONNECT_FILE, readGoogleDisconnectIntent, removeGoogleDisconnectIntent, writeGoogleDisconnectIntent,
+  type GoogleDisconnectIntent, type GoogleDisconnectIntentRead,
+} from "./disconnect-intent.js";
 export { GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, googleHomePurgeNames, purgeGoogleHome, type GoogleHomePurge } from "./purge.js";

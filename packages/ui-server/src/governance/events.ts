@@ -500,6 +500,22 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
       cause: z.enum(["credential_unclassified", "retained_google_data"]).optional(),
     }),
   ),
+  /**
+   * Additive (#5537, #5553): a read of a chat's Google data mark (#5124) that
+   * failed, so the reader restricted that chat as one holding Google data: a
+   * turn's Activity kept no model text (`activity_turn`), or a Google
+   * disconnect's deletion of the chat was refused (`chat_deletion`). It names
+   * the chat and the error, never anything Google returned.
+   */
+  google_mark_unreadable: kind(
+    1,
+    z.strictObject({
+      read: z.enum(["activity_turn", "chat_deletion"]),
+      sessionId: z.string().min(1).max(2048),
+      errorClass: z.string().min(1).max(64),
+      message: z.string().max(500),
+    }),
+  ),
   /** A provider a worker command needed but could not reach without a key (#1666). */
   provider_unavailable: kind(
     1,

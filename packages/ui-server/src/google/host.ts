@@ -50,11 +50,19 @@
  *    before it returns (#5124, #5547), so disconnect can find the chat and a
  *    later turn's inference, a voice provider and a handoff are admitted per
  *    account; a subagent's call is marked the same way, here at the host
- *    boundary. A failure to mark it withholds the result. A `content` result then records `google_result` through the
+ *    boundary. A failure to mark it withholds the result. Just before it is
+ *    marked, the chat's note rule record is covered (`covered`, #5126), and a
+ *    failure to cover it withholds the result. A `content` result then records `google_result` through the
  *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
- *    list is always structured.
+ *    list is always structured. Last, once the result has passed every
+ *    admission that could withhold it (its taint, the training release and
+ *    the fence), the note rule's content-free record of what it returned is
+ *    committed through `noted` (#5126 review F5): a result withheld before
+ *    then leaves no record, one whose record cannot be kept is withheld, and
+ *    one the fence or a changed training recipient (#5573) takes after its
+ *    record is kept takes back exactly the rows it alone added.
  * 7. Names (#5268): a successful search or read records, with the chat's
  *    state, the subject, sender display name and date of each thread and
  *    message it returned, from what Google answered whatever the view
@@ -70,10 +78,14 @@
  * keep something, so it records no mark, taint, named item, cursor or audit
  * line. That includes the call's own audit line: one fenced while a line was
  * being written answers `disconnected`, never Google's answer nor a training
- * refusal, and writes no further line (#5573). The fence lifts by itself on
- * the first call that finds the home
- * holding another grant, as a reconnect writes. It is held in memory: after a
- * restart the purge itself, with no token file left, refuses every call.
+ * refusal, and writes no further line (#5573); every await on its path is
+ * followed by that check before the next write and before it returns (#5571).
+ * The fence lifts by itself only once a connect completed after it: the first
+ * call that finds the home available with a connection marker that only a
+ * completed connect writes, other than the one the fence closed. A grant put
+ * back by hand, or one that becomes readable again, never lifts it. It is held
+ * in memory; across a restart the disconnect kept in the home (#5571,
+ * `./credential.ts`) keeps Google closed until a connect completes.
  *
  * Search cursors are host-minted (`gc_` and 18 random bytes) and kept here,
  * in memory, bound to the conversation and the query that produced them:
@@ -87,6 +99,7 @@ import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleReadApprovalTurn } from "./read-approvals.js";
 import type { GoogleTrainingCause, GoogleTrainingGate } from "./training.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
+import { notePrintsOf, type GoogleNotePrints } from "./note-rule.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
 import {
@@ -105,23 +118,10 @@ import {
   type GoogleToolResult, type GoogleTrainingModelRecipient,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { RecipientRoutingRefusal } from "../web-tools/routing.js";
-import type { AuthMode } from "../middleware/auth.js";
-import { isUsablePrincipal, type Principal } from "../db/principals.js";
-import { accountScope } from "../middleware/account-partition.js";
 import type { GoogleCredential } from "./credential.js";
 
-/**
- * Who a principal is to the Google tools (Q9: the owner only): the owner
- * account as the account partition knows it, an owner login or the ambient
- * principal where the auth mode makes it the owner (no auth, Tailscale). A
- * proxy's upstream users are each their own account, and a delegated agent
- * or a system principal is no owner. A missing, revoked or expired principal
- * is nobody.
- */
-export function googlePrincipalKind(principal: Principal | null | undefined, authMode: AuthMode, at: number): GooglePrincipalKind {
-  if (!principal || !isUsablePrincipal(principal, at)) return "none";
-  return accountScope(principal, authMode) === "owner" ? "owner" : "not_owner";
-}
+// Who a principal is to the Google tools lives apart, so the write worker's chat deletion can ask it too (#5553).
+export { googlePrincipalKind } from "./authority.js";
 
 /** Google's name as a provider-policy recipient (G2), as the Gemini provider's is. */
 const GOOGLE_RECIPIENT = "google";
@@ -186,6 +186,14 @@ export interface GoogleToolsTurn {
    * open training warning is withdrawn. Returns the unsubscribe.
    */
   readonly watch?: (listener: () => void) => () => void;
+  /**
+   * Told just before the host marks the turn's chat as holding Google data
+   * (#5124), whether or not the mark is then kept: the turn's Activity keeps
+   * no model text from here on (#5537), not only from its next Google tool
+   * frame, which a subagent's own call may never produce. A throw changes
+   * nothing.
+   */
+  readonly chatMarked?: () => void;
 }
 
 interface GoogleToolsHostOptions {
@@ -212,6 +220,25 @@ interface GoogleToolsHostOptions {
    * it nothing is marked.
    */
   marked?: (turn: GoogleToolsTurn, account: string) => Promise<void>;
+  /**
+   * Covers the turn's chat in the note rule's record (#5126 review F4,
+   * `./note-prints.ts`): from here on the record holds every result the chat
+   * is delivered. Awaited before the chat is marked, so a marked chat without
+   * it is a gap; when it throws, the result is withheld.
+   */
+  covered?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
+   * Commits the note rule's content-free record of a result for the turn's
+   * chat (#5126, `./note-rule.ts`): the hashes of every Gmail id it
+   * returned, of either view, and of every run of words in each message body
+   * a content result carried. Awaited last, once the result has passed every
+   * admission that could withhold it (review F5); when it throws, the result
+   * is withheld, so a write is never checked against a record that lacks it.
+   * It may resolve an undo: a fence that rose while the record was kept
+   * withholds the result, and the undo takes back what this commit alone
+   * added. Without it nothing is kept.
+   */
+  noted?: (turn: GoogleToolsTurn, prints: GoogleNotePrints) => Promise<(() => Promise<void>) | void>;
   /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads, and a
@@ -302,18 +329,19 @@ export interface GoogleToolsHost {
   messageBody(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, sessionId?: string | null,
     request?: GoogleMessageBodyRequest): Promise<GoogleMessageBodyResult>;
   /**
-   * Closes Google admission for the grant the home holds (disconnect, #5124):
-   * every new call and display read refuses `unavailable` / `disconnected`
-   * and records nothing. Every call already running is cancelled, a card it
-   * waits on withdrawn, and its result withheld, recording nothing more.
-   * Resolves once each of those calls has ended, or once the drain bound
-   * passed. The fence lifts by itself once the home holds another grant.
+   * Closes Google admission on this host (disconnect, #5124): every new call
+   * and display read refuses `unavailable` / `disconnected` and records
+   * nothing. Every call already running is cancelled, a card it waits on
+   * withdrawn, and its result withheld, recording nothing more. Resolves once
+   * each of those calls has ended, or once the drain bound passed. The fence
+   * lifts by itself only once a connect completed after it (#5571).
    */
   fence(): Promise<void>;
   /**
    * Forgets everything this host holds in memory from the account (disconnect,
    * #5124): the account's transports with their label lists and tool catalog,
-   * and every search cursor with Google's page token.
+   * and every search cursor with Google's page token. A fence that could not
+   * read the connection marker it closed takes the purged home's as its own.
    */
   purge(): void;
 }
@@ -339,6 +367,9 @@ const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "reco
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
 const NOT_MARKED: GoogleError = { code: "recording_unavailable", reason: "chat_not_marked",
   message: "The read could not be recorded for this chat, so its result was withheld." };
+/** The note rule's record of the result (#5126) could not be kept, so a later write could not be checked against it. */
+const NOT_NOTED: GoogleError = { code: "recording_unavailable", reason: "note_record_unavailable",
+  message: "The read could not be recorded for this chat's note check, so its result was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
 /** The admission fence (#5124): a disconnect closed Google on this host until a reconnect. */
 const DISCONNECTED: GoogleError = { code: "unavailable", reason: "disconnected",
@@ -396,11 +427,17 @@ interface GoogleConnection { identity: string; generation: string | symbol }
  */
 interface GoogleFlight { readonly epoch: number; readonly controller: AbortController; readonly done: Promise<void>;
   readonly end: () => void; withheld: boolean }
-/** The grant a fence closed admission for, as the credential names it; `undefined` until the fence has read it. */
-interface GoogleFence { grant: string | null | undefined }
-/** The grant the home holds, as the credential's status names it: the account and when it was connected. A reconnect changes it. */
-const grantOf = (status: { account: { email: string; subject: string | null } | null; connectedAt: string | null }): string | null =>
-  status.account ? JSON.stringify([status.account.email.toLowerCase(), status.account.subject, status.connectedAt]) : null;
+/**
+ * What a fence closed admission for (#5571): the home, and the connection
+ * marker it held then (`readGoogleGeneration`), or null when it could not be
+ * read; `ready` once the fence has read it. Only a completed connect writes a
+ * new marker, so only a marker other than this one, of the form a completed
+ * connect writes, lifts the fence. Never the token's identity: a grant put
+ * back by hand, or one that becomes readable again, keeps it.
+ */
+interface GoogleFence { ready: boolean; home: string | null; closed: string | null }
+/** The marker a completed connect publishes; `legacy`, `connecting` and an unreadable marker are none. */
+const completedConnection = (generation: string | null): generation is string => generation !== null && /^[a-f0-9]{32}$/.test(generation);
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleTrainingAdmitted = Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: true }>;
@@ -468,17 +505,19 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   async function admitted(flight: GoogleFlight): Promise<boolean> {
     const raised = fence;
     if (!raised) return flight.epoch === fenceEpoch;
-    if (raised.grant === undefined) return false;
-    let grant: string | null = null, available = false;
+    if (!raised.ready || raised.closed === null) return false;
+    let generation: string | null = null, available = false;
     try {
       const status = await options.credential.status();
-      grant = grantOf(status); available = status.state === "available";
+      available = status.state === "available";
+      // Read after the status, with nothing awaited between: a connect publishes its marker last.
+      generation = status.home.path === raised.home && raised.home !== null ? readGoogleGeneration(raised.home) : null;
     } catch { return false; }
     // Another call lifted this fence meanwhile, or another disconnect raised a new one.
     if (fence !== raised) return fence === null && flight.epoch === fenceEpoch;
-    if (!available || grant === null || grant === raised.grant) return false;
+    if (!available || !completedConnection(generation) || generation === raised.closed) return false;
     fence = null;
-    report(() => "Google admission reopened on this host: the home holds a new grant.");
+    report(() => "Google admission reopened on this host: a connect completed after the disconnect.");
     return flight.epoch === fenceEpoch;
   }
 
@@ -564,8 +603,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     };
   }
 
-  /** Records what a successful result named, with the chat's state. Never part of the answer. */
-  async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload): Promise<void> {
+  /**
+   * Records what a successful result named, with the chat's state. Never part
+   * of the answer. Each write waits on the one before it, so the fence is read
+   * before every write (#5571): a call the fence took writes nothing more,
+   * however long a held write kept it past the drain bound and the purge.
+   */
+  async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload, flight: GoogleFlight): Promise<void> {
     const store = options.readApprovals?.store, seen = approvalScope.getStore()?.seen;
     if (!store || !seen || !itemGaps) return;
     let sessionId: string | null = null;
@@ -573,10 +617,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     if (!sessionId) return;
     // A gap still held in memory is saved first: the chat's next call is the reconciler.
     await itemGaps.retry(sessionId);
+    if (!live(flight)) return;
     try {
       const { records, cut } = itemsOf(result, seen);
       if (records.length > 0) await store.recordItems(sessionId, records, now(), cut);
     } catch (error) {
+      // Fenced while the names were written: nothing more is kept, not even the gap.
+      if (!live(flight)) return;
       // The read still answers; the chat's record is marked incomplete, durably where it can be (review F1).
       await itemGaps.mark(sessionId, "record_failed", error);
     }
@@ -713,9 +760,20 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!live(flight)) return withheld();
         // A recipient that changed before any request left sent Google nothing; after one, the result is withheld.
         if (!("kind" in result)) return refusal(tool, training.recheck(scope?.sent ? "release" : "dispatch") ?? result);
+        // The note rule's record covers the chat from its first result on (#5126): kept before the mark, so a marked chat without it is a gap.
+        if (options.covered) {
+          try { await options.covered(turn); }
+          catch (error) {
+            report(() => `Gmail ${operation} result's chat not covered by the note rule, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_NOTED);
+          }
+          if (!live(flight)) return withheld();
+        }
         // The chat holds this account's data from here on (#5124, #5547): marked before anything returns, or nothing
         // returns. The address is the one the training gate admitted the call for.
         if (options.marked) {
+          // The turn's Activity withholds model text from this moment (#5537), before the mark is written.
+          try { turn.chatMarked?.(); } catch { /* Activity is observational: the mark below decides. */ }
           const mailbox = parseGoogleMailbox(decided.account!);
           try { await options.marked(turn, mailbox.ok ? mailbox.mailbox.address : decided.account!); }
           catch (error) {
@@ -736,8 +794,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           if (!live(flight)) return withheld();
         }
         // Only now is it this session's successful result: what it named is kept for a later read's card.
-        // A fence raised while it was kept withholds the result in `call`, which reads the fence last.
-        await remember(turn, result);
+        // A fence raised while it was kept stops its next write and withholds the result here, before anything else is consulted.
+        await remember(turn, result, flight);
+        if (!live(flight)) return withheld();
         // Last, before the result reaches the model: a recipient that changed while Google answered withholds it (#5550).
         const late = training.recheck("release");
         if (late) return refusal(tool, late);
@@ -799,7 +858,31 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           return { turnId: turn.turnId, sessionId, actor: turn.posture };
         };
         const operation = () => parsed?.ok ? parsed.call.operation : null;
+        // The note rule's record of what the result returned (#5126 review F5): committed only for a result still
+        // released, and taken back with the result whenever it is withheld after all (a fence, or a recipient
+        // that changed while the record or the audit line was written).
+        let undo: (() => Promise<void>) | void = undefined;
+        const takeBack = async (why: string) => {
+          const pending = undo;
+          undo = undefined;
+          if (!pending) return;
+          try { await pending(); }
+          catch (error) { report(() => `Gmail result withheld by ${why}, but its note rule record could not be taken back: ${shown(error)}`); }
+        };
+        if (result.ok && options.noted && released(result).ok) {
+          const delivered = result;
+          try { undo = await options.noted(turn, notePrintsOf(delivered.result)); }
+          catch (error) {
+            report(() => `Gmail ${operation() ?? delivered.tool} result not recorded for the note rule, result withheld: ${shown(error)}`);
+            result = refusal(delivered.tool, NOT_NOTED);
+          }
+          if (!live(flight)) {
+            await takeBack("disconnect");
+            return disconnected();
+          }
+        }
         const answer = released(result);
+        if (!answer.ok) await takeBack("a changed training recipient");
         await audited(scope, () => ({ callId, tool, operation: operation(), view: answer.ok ? answer.result.view : null,
           outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
           ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
@@ -807,12 +890,16 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           ...(!answer.ok && callScope.cause ? { cause: callScope.cause } : {}) }));
         // Fenced while the line was written (#5573 review F5): the fence wins over every other answer, a training
         // refusal included, and no correction follows, since the purge may already have emptied the store.
-        if (!live(flight)) return disconnected();
+        if (!live(flight)) {
+          await takeBack("disconnect");
+          return disconnected();
+        }
         // The line was written while the answer waited: a returned result withheld since then records the
         // line's correction, the same call's id marked `withheld`. A refusal already returns nothing.
         if (!answer.ok) return answer;
         const final = released(answer);
         if (!final.ok) {
+          await takeBack("a changed training recipient");
           const { code, reason } = final.error;
           await audited(scope, () => ({ callId, tool, operation: operation(), view: null, outcome: "withheld", code, reason }));
           // Fenced while the correction was written: the fence's answer, and nothing more.
@@ -853,15 +940,18 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     },
 
     async fence() {
-      const raised: GoogleFence = { grant: undefined };
+      const raised: GoogleFence = { ready: false, home: null, closed: null };
       fence = raised;
       fenceEpoch++;
       const running = [...flights];
       for (const flight of running) flight.controller.abort();
-      // The grant admission was closed for: only another one lifts the fence.
-      let grant: string | null = null;
-      try { grant = grantOf(await options.credential.status()); } catch { /* Unknown: any grant the home holds later lifts it. */ }
-      if (fence === raised) raised.grant = grant;
+      // The connection admission was closed for: only a connect completed after it lifts the fence.
+      try {
+        const home = (await options.credential.status()).home.path;
+        raised.home = home;
+        raised.closed = home ? readGoogleGeneration(home) : null;
+      } catch { /* Unknown: the purged home's marker stands in for it, if it can be read. */ }
+      raised.ready = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const bound = new Promise<"bound">(resolve => { timer = setTimeout(() => resolve("bound"), options.fenceDrainMs ?? GOOGLE_FENCE_DRAIN_MS); });
       try {
@@ -876,6 +966,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       cursors.clear();
       cursorBindings.clear();
       reportedGeneration = undefined;
+      // A fence that could not read the marker it closed takes the purged home's: any later completed connect's differs from it.
+      if (fence?.ready && fence.closed === null && fence.home) fence.closed = readGoogleGeneration(fence.home);
     },
   };
 

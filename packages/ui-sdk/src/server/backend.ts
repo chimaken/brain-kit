@@ -424,6 +424,12 @@ export interface BackendBridge {
   readBrainBase?(path: string): Promise<{ content: string; expectedBaseHash: string }>;
   applyBrain?(
     input: import("./brain-application.js").BrainApplicationInput,
+    /**
+     * The runtime-issued id of the tool call this application carries out,
+     * where the backend has one: a card the host raises for it names that
+     * call (#5126). Display correlation only, never authority.
+     */
+    sourceToolUseId?: string,
   ): Promise<import("./brain-application.js").BrainApplicationResult>;
   /**
    * Await before admitting any tool, by its name as the runtime calls it.
@@ -557,6 +563,21 @@ export interface BackendBridge {
     /** Runtime-issued causing call id; display correlation only, never authority. */
     sourceToolUseId?: string,
   ): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+  /**
+   * The Google note rule (#5126), asked before a write the backend runs
+   * itself would put text into the brain: a native file write or edit, a
+   * shell command, or a brain write tool. The host checks the text against
+   * the chat's Google content results and may first ask the owner on a card.
+   * Resolves null when the write may go on exactly as given, or the refusal
+   * the model is told; it never throws for a refusal. Absent where no Google
+   * host runs, and then every write goes on as before. The call carries the
+   * tool's name and its input only; the host binds the chat.
+   */
+  googleNoteRule?(write: {
+    toolUseId: string;
+    toolName: string;
+    input: unknown;
+  }): Promise<string | null>;
   /**
    * Read one composer original the calling session was sent (#3154). The
    * host binds session, principal and turn, re-checks the reference and the

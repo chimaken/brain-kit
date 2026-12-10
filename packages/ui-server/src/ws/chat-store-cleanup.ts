@@ -34,8 +34,8 @@ const run = (db: Database, sql: string, values: readonly string[], ...before: (s
 /** Session projections that carry readable text, digests of it, or classified copies. */
 const PROJECTION_TABLES = ["message_blocks", "classification_confidence", "message_sources", "local_exchanges",
   "retry_requests", "turn_failures", "turn_boundaries", "session_state_room", "google_read_grants", "google_read_answers", "google_read_items",
-  // The chat's mark that it holds Google data (#5124) goes with the chat.
-  "google_read_item_gaps", "google_chat_markers"] as const;
+  // The chat's mark that it holds Google data (#5124) and the note rule's record of its results (#5126) go with the chat.
+  "google_read_item_gaps", "google_chat_markers", "google_note_prints"] as const;
 
 function scrub(db: Database, lifecycleId: string, store: HostChatStore, at: number): number {
   const ids = identitiesOf(db, lifecycleId);

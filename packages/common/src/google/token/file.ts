@@ -18,7 +18,9 @@
  * it: an answer is returned or cached only when the file kept its identity
  * (device, inode, size, modification and change time) across it. A file
  * that changed is read again, at most three times in all before the answer
- * is `token_unreadable`; a file that vanished is `token_missing`.
+ * is `token_unreadable`; a file that vanished is `token_missing`. A read
+ * whose reader was forgotten while it decrypted is `token_changed`: it keeps
+ * nothing and looks at the file no more (#5594).
  */
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
@@ -31,7 +33,8 @@ export const GOOGLE_TOKEN_FILE_MAX_BYTES = 64 * 1024;
 /** Linux's close-on-exec flag: `node:fs` does not export it, and Bun's `openSync` does not add it. Elsewhere none. */
 const O_CLOEXEC = process.platform === "linux" ? 0o2000000 : 0;
 
-export type GoogleTokenReadFailure = GoogleTokenOpenFailure | "token_missing" | "token_unreadable";
+/** `token_changed`: the reader was forgotten while it read (#5594). */
+export type GoogleTokenReadFailure = GoogleTokenOpenFailure | "token_missing" | "token_unreadable" | "token_changed";
 /** Reads of a file that keeps changing while it is decrypted, before the read gives up. */
 export const GOOGLE_TOKEN_READ_ATTEMPTS = 3;
 export type GoogleTokenRead = { ok: true; record: GoogleTokenRecord } | { ok: false; reason: GoogleTokenReadFailure };
@@ -104,7 +107,7 @@ function identityAt(path: string): Identity | null | "unknown" {
 /** A reader that keeps the last file it opened, and its answer, in memory. */
 export function createGoogleTokenReader(): GoogleTokenReader {
   let last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined;
-  /** Advanced by `forget`: a read that started before it keeps nothing. */
+  /** Advanced by `forget`: a read that started before it keeps nothing and answers nothing. */
   let generation = 0;
   return {
     async read(home, key) {
@@ -114,11 +117,14 @@ export function createGoogleTokenReader(): GoogleTokenReader {
         const taken = take(path, key, last);
         if ("answer" in taken) return taken.answer;
         const answer = await openGoogleToken(taken.text, key);
+        // Forgotten while it decrypted (disconnect, #5594): the read answers nothing, and the file is
+        // neither looked at again nor opened and decrypted once more.
+        if (generation !== started) return { ok: false, reason: "token_changed" };
         // Decryption was awaited: only an answer for the file that is still there is kept.
         const after = identityAt(path);
         if (after === null) return { ok: false, reason: "token_missing" };
         if (after === taken.identity) {
-          if (generation === started) last = { identity: taken.identity, key, answer };
+          last = { identity: taken.identity, key, answer };
           return answer;
         }
       }

@@ -29,6 +29,8 @@ import { saveTurnFailure, type RecordedTurnFailure } from "./turn-failures.js";
 import { saveConversationEpoch, saveConversationTask } from "./conversation-storage.js";
 import { assertLive, recordChatCleanup, retireChat, type ChatStore, type ChatStoreOutcome, type RetireChatInput } from "./chat-lifecycle.js";
 import { cleanChatStore, type HostChatStore } from "./chat-store-cleanup.js";
+import { googleMarkUnreadable } from "../google/authority.js";
+import { recordGovernanceEvent } from "../governance/events.js";
 import { principalAccount } from "../middleware/account-partition.js";
 import { pricingForSpeed } from "../pricing/fast-output.js";
 export const url = import.meta.url;
@@ -227,7 +229,12 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
     dialogueAppend: (input: import("./dialogue-storage.js").DialogueAppend) => appendDialogue(db, input),
     dialogueBind: (conversationId: string, principalId: string, sessionId: string) => bindDialogue(db, conversationId, principalId, sessionId),
     conversationEpoch: (state: import("./conversation-storage.js").StoredConversationEpoch) => saveConversationEpoch(db, state),
-    retireChat: (input: RetireChatInput) => retireChat(db, input),
+    // A Google disconnect's deletion whose mark cannot be read keeps the cause with its refusal (#5553 review F3),
+    // as the `google_mark_unreadable` governance event the owner reads. The refusal stands if that record fails.
+    retireChat: (input: RetireChatInput) => retireChat(db, input, { unreadableMark: mark => {
+      try { recordGovernanceEvent(db, googleMarkUnreadable("chat_deletion", mark.sessionId, mark.error, { turnId: null, actor: "user", profile: null })); }
+      catch { /* The disconnect's answer still lists the chat as not deleted, and its WARN reports the partial end. */ }
+    } }),
     chatCleanup: (lifecycleId: string, store: ChatStore, outcome: Exclude<ChatStoreOutcome, "pending">, at: number) => recordChatCleanup(db, lifecycleId, store, outcome, at),
     chatStoreCleanup: (lifecycleId: string, store: HostChatStore, at: number) => cleanChatStore(db, lifecycleId, store, at),
     conversationTask: (principalId: string, receipt: import("@schlessera/brain-ui-sdk/protocol").ConversationWorkReceipt, facts?: string) => saveConversationTask(db, principalId, receipt, facts),

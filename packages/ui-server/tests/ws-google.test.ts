@@ -271,6 +271,33 @@ for (const backendId of ["pi", "claude"] as const) for (const failure of ["rejec
   expect(JSON.stringify(results), "GMAIL_APP_WITHHELD_NO_TEXT").not.toContain(HALL_TEXT[0]);
 }, 60_000);
 
+// #5537 (review C1): the host marks the chat while the turn runs, before the result returns. The turn's Activity
+// withholds model text from that mark on, whatever frames the backend sent: here the read reaches the host in no
+// tool frame of the turn's own, as a subagent's own call can, so only the host's mark can tell the recorder.
+for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} turn's Activity withholds a subagent's text from the moment the host marks its chat (#5537)`, async () => {
+  const subagent = backendId === "claude" ? "Agent" : "subagent", echo = `Penelope writes: ${HALL_TEXT[0]}`;
+  let read: Result | undefined, marked: unknown, hits: string[] = [], input: unknown;
+  await hostedTurn(backendId, async (call, bridge) => {
+    bridge.emit({ type: "tool_use_start", toolUseId: "toolu_agent_hall", toolName: subagent });
+    bridge.emit({ type: "tool_use_complete", toolUseId: "toolu_agent_hall", toolName: subagent, input: { prompt: "Read the hall thread" } });
+    read = await call("brain_google_gmail_read", { target: "thread", id: HALL });
+    bridge.activity?.({ kind: "subagent_transcript", toolUseId: "toolu_agent_hall", role: "assistant", text: echo });
+    bridge.emit({ type: "tool_result", toolUseId: "toolu_agent_hall", output: echo, isError: false });
+  }, { inspect: app => {
+    // The turn has ended: its teardown waited for every Activity write it submitted.
+    marked =app.db.query("SELECT session_id FROM google_chat_markers").all();
+    const tables = (app.db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'activity%'").all() as { name: string }[]).map(row => row.name);
+    hits = tables.filter(table => JSON.stringify(app.db.query(`SELECT * FROM "${table}"`).all()).includes(HALL_TEXT[0]!));
+    const event = app.db.query("SELECT payload FROM activity_events WHERE span_id = 'toolu_agent_hall' AND event_type = 'tool_input'").get() as { payload: string } | null;
+    input = event ? (JSON.parse(event.payload) as { v: unknown }).v : null;
+  } });
+  expect(read, "LATCH_READ_RETURNED").toMatchObject({ ok: true, result: { kind: "thread", view: "content" } });
+  expect(marked, "LATCH_HOST_MARKED_CHAT").toEqual([{ session_id: SESSION }]);
+  // Before the mark, the subagent call's input is recorded as in any chat: the turn did not start withheld.
+  expect(input, "LATCH_INPUT_BEFORE_MARK_KEPT").toBe(JSON.stringify({ prompt: "Read the hall thread" }));
+  expect(hits, "LATCH_HOST_MARK_WITHHOLDS").toEqual([]);
+}, 60_000);
+
 // G2: journal is kept from google; an earlier turn of this conversation showed it.
 const ROUTED = `${ithacaPolicy()}\nproviders: [{ paths: [journal/**], allow: [anthropic] }]`;
 

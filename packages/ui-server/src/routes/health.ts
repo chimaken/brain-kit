@@ -82,6 +82,8 @@ export interface GoogleHostStatus {
   state: "available" | "unavailable";
   reason: string | null;
   revocation: { cause: "refresh_refused" | "record_unreadable"; at: string | null; kept: boolean } | null;
+  /** The owner's disconnect kept in the Google home (#5571), or null; while it is there, `reason` is `disconnected`. */
+  disconnect: { phase: "started" | "ended" | null; cause: "revocation_failed" | "token_not_removed" | "record_unreadable" | null; at: string | null } | null;
 }
 
 // Operational status. Registered BEHIND the auth guard: it exposes the git SHA,

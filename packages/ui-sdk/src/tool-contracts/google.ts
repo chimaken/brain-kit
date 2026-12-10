@@ -170,10 +170,13 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
  * host handler in this turn), a host availability reason from the credential
  * (`home_unset`, `not_connected`, `binary_refused`, …), `cursor` (a cursor
  * this conversation was not given, or one that expired), `connection_changed`
- * (the cursor's account identity or connection generation no longer holds) and
+ * (the cursor's account identity or connection generation no longer holds),
  * `recording_unavailable` (the session's taint could not be recorded, so the
- * text was withheld). A hidden thread answers exactly as a missing one does:
- * `not_found` with a null reason.
+ * text was withheld), `chat_not_marked` (the chat could not be marked as
+ * holding Google data, so the result was withheld) and `disconnected` (the
+ * owner disconnected Google on the host: nothing was sent and nothing kept,
+ * until a connect completes). A hidden thread answers exactly as a missing
+ * one does: `not_found` with a null reason.
  */
 export const GOOGLE_ERROR_SCHEMA = z.strictObject({
   code: z.enum(GOOGLE_ERROR_CODES),
@@ -478,9 +481,74 @@ export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEM
 export const GOOGLE_TRAINING_PROCEED = "PROCEED";
 export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_TRAINING_PROCEED) });
 
-/** Every payload a `google` permission request carries: Google's read approval or the training warning. */
-export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA]);
-export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning;
+// ----------------------------------------------------------- note rule
+
+/**
+ * The longest verbatim run of normalised words a brain write may share with
+ * one Google content result's body before the note rule asks the owner
+ * (#5126; ruling 7, Nov 30 Q12). Forty words is two or three sentences: a
+ * short quote stays under it and a copied paragraph does not.
+ */
+export const GOOGLE_NOTE_RUN_WORDS = 40;
+
+/**
+ * The source line (#5126; ruling 7, Nov 30 Q15): the one line a note may end
+ * with to name its mail, and the only place a note may carry Gmail ids. The
+ * thread is required; the display name, the date, the subject and the
+ * message are optional, in this order, and Gmail's web link may follow
+ * unless it holds an address. The fixed system brief states it.
+ */
+export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
+
+/**
+ * Bounds of the note card's own fields. The preview holds at most one mail
+ * body's worth of text, as the model sees one (32,768 characters), in at most
+ * 64 named fields; a longer write shows its start and says how much it leaves
+ * out.
+ */
+export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024, previewChars: 32_768, previewParts: 64, fieldChars: 256 });
+
+/**
+ * What the note card asks about. `copy`: the write repeats a mail from this
+ * chat word for word, {@link GOOGLE_NOTE_RUN_WORDS} or more words in a row.
+ * `unverified`: the chat holds Google data but its record of the mail it read
+ * is missing or damaged, so a write of that many words cannot be checked.
+ */
+export const GOOGLE_NOTE_CHECKS = ["copy", "unverified"] as const;
+
+/**
+ * Brain's note card (#5126): a `google` permission request with
+ * `request: "note_body"`. A write would put text into the brain that repeats
+ * a mail from this chat word for word, at least {@link GOOGLE_NOTE_RUN_WORDS}
+ * words in a row (`check: "copy"`), or that Brain cannot check (`check:
+ * "unverified"`). `path` is where it would go, when the write names one;
+ * `words` is how many of its words repeat that mail, or, unverified, how many
+ * words it adds. `preview` is the write itself, field by field as the tool
+ * names them and in the order they are written, as plain text: what the
+ * owner allows is what the card shows. `omitted` counts the characters the
+ * preview leaves out once it reaches its bound; zero when it is whole.
+ */
+export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
+  request: z.literal("note_body"),
+  check: z.enum(GOOGLE_NOTE_CHECKS),
+  path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
+  words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
+  preview: z.array(z.strictObject({
+    field: z.string().min(1).max(GOOGLE_NOTE_LIMITS.fieldChars),
+    text: z.string().max(GOOGLE_NOTE_LIMITS.previewChars),
+  })).min(1).max(GOOGLE_NOTE_LIMITS.previewParts)
+    .refine(parts => parts.reduce((total, part) => total + part.text.length, 0) <= GOOGLE_NOTE_LIMITS.previewChars, "The preview holds more than its bound."),
+  omitted: z.number().int().nonnegative(),
+});
+export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
+
+/** The one value that allows the write, sent as `tool_approval.updatedInput`; Don't write is a `tool_denial`. */
+export const GOOGLE_NOTE_BODY_ALLOW = "WRITE_ONCE";
+export const GOOGLE_NOTE_BODY_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_NOTE_BODY_ALLOW) });
+
+/** Every payload a `google` permission request carries: Google's read approval, the training warning or the note card. */
+export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA, GOOGLE_NOTE_BODY_SCHEMA]);
+export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
 
 /** One recorded confirmation, as the owner's listing route returns it; `confirmedAt` is epoch milliseconds. */
 export const GOOGLE_TRAINING_CONFIRMATION_SCHEMA = z.strictObject({

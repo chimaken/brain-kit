@@ -18,7 +18,7 @@ U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
 boundary, statement, home, token, account, scopes, connectedAt, revocation,
-policy }`:
+disconnect, policy }`:
 
 - `home`: `{ path, source, exists, ok, reason, hostCheck }`. Existence is
   independent of validity. `hostCheck` is `"not_checked"` for a host home,
@@ -43,6 +43,16 @@ policy }`:
   host and the CLI read the same one. A restricted account reports reason
   `revoked`, and reads refuse `unavailable` / `revoked` before any request.
   Connect removes the record; a record for another grant restricts nothing.
+- `disconnect`: `{ phase, cause, at }` while a disconnect is kept in the home
+  (since 0.46.0, #5571), else `null`. Disconnect, the CLI's or the server's,
+  writes it before it revokes anything (`disconnect.json`, content-free); the
+  purge never removes it, and only a completed connect does. While it is
+  there, readable or not, the reason is `disconnected` and reads refuse
+  `unavailable` / `disconnected` before any request, whatever the home still
+  holds. `phase` is `started` (the disconnect did not reach its end) or
+  `ended`; `cause` names a step that did not finish (`revocation_failed`,
+  `token_not_removed`) or is `null`. A record that cannot be read is `{ phase:
+  null, cause: "record_unreadable", at: null }`.
 - `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
 
 An identity different from `policy.account` reports `account_mismatch` and
@@ -57,7 +67,20 @@ It succeeds with `{ account, scopes, home, connectedAt }`, where
 `account` is the verified address and `scopes` is the granted set. It requests
 Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
 when that service is enabled. Missing or extra scopes, invalid ID-token claims
-or another address refuse without storing a token. `--write` answers
+or another address refuse without storing a token. A kept revocation and a
+kept disconnect stay in force until the new connection is published (since
+#5571): connect stores the token, checks the home again and publishes the new
+connection marker, and only then removes the revocation and, last, the
+disconnect. A connect that fails at any of those steps leaves Google closed,
+and the next connect completes it. That holds whatever records the home keeps
+(since #5594): from the moment connect starts replacing the token until it
+publishes the new marker, Google is closed for whichever grant the token file
+holds, so `status` reports `connect_incomplete` unless another reason already
+makes Google unavailable, and reads refuse `unavailable` /
+`connect_incomplete` before any request. A record it cannot remove refuses
+`revocation_record` or `disconnect_record`, and a home that fails its check
+again once the token is stored refuses with that check's reason; in each the
+new token was stored, and the message says so. `--write` answers
 `unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
 A reconnect may reuse the client in a record that opens. An invalid connect
@@ -104,7 +127,10 @@ revocation endpoint, then removes the token file and every other Google file
 connect and the session leave in the home: the connection generation, a pending
 remote attempt, a kept revocation and interrupted writes' temporary files
 (`purgeGoogleHome`, `packages/common/src/google/token/purge.ts`). It removes
-them even when the revocation fails. Without `--yes` it shows the account, the
+them even when the revocation fails. Before it revokes, it keeps the
+disconnect in the home (since #5571; `disconnect` above), so every later
+command refuses until a connect completes, even when the token file could not
+be removed; the purge leaves that record. Without `--yes` it shows the account, the
 files and what it cannot reach on the controlling terminal and runs only when
 the owner types `yes`; without a terminal it refuses `invalid_input` /
 `confirmation_required`, and a declined prompt refuses `approval_declined` /
@@ -112,10 +138,11 @@ the owner types `yes`; without a terminal it refuses `invalid_input` /
 refuses `unavailable` / `host_home` and is left untouched: the server's chats
 and stores are out of the CLI's reach, and the server's
 [disconnect action](http.md#google-disconnect) purges them. It succeeds with
-`{ status, account, home, revocation, token, removed, failed, unreachable }`:
+`{ status, account, home, revocation, token, intent, removed, failed, unreachable }`:
 
 - `status`: `complete`, `revocation_failed` (the home is empty, but the grant
-  may still stand at Google) or `partial` (a file could not be removed).
+  may still stand at Google) or `partial` (a file could not be removed, or the
+  disconnect could not be kept in the home: `intent` is `failed`).
 - `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
   `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
   (Google refused this grant's refresh, as a readable kept record or this
@@ -127,6 +154,10 @@ and stores are out of the CLI's reach, and the server's
   where the owner removes the access by hand. Otherwise both are `null`.
 - `token`: `removed`, `absent` or `failed`. `removed` lists the names removed,
   `failed` each `{ name, code }` that could not be, with an error code only.
+- `intent` (since #5571): `kept` when the disconnect is kept in the home,
+  `failed` when it could not be written (then `status` is `partial`, and only
+  the token file's removal keeps later commands from Google), or `null` when
+  there is no home to keep it in.
 - `account`: the address the removed token named, or `null` when it did not
   open. `home` is the home's resolved path.
 - `unreachable`: `provider_copies`, `backups`, `exports`, `note_history` and

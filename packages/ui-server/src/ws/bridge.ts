@@ -126,7 +126,7 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
  */
 function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transcript: TurnTranscript, governance: MakeBridgeOptions["governance"],
   trainingRecipient?: MakeBridgeOptions["trainingRecipient"]): void {
-  const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized } = ctx;
+  const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized, recorder } = ctx;
   if (backendId !== "claude" && backendId !== "pi") return;
   // Governed turns only: the budget ledger and the frozen policy are theirs.
   if (host.computeTools && governance) {
@@ -219,10 +219,22 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       // owner is connected; once delivered it waits across a disconnect like any approval (#5573), and is withdrawn
       // only when the recipient changes.
       connectedPrincipals: () => host.clients.principalIds(),
-      watch: listener => trainingRecipient?.watch(listener) ?? (() => {}) });
+      watch: listener => trainingRecipient?.watch(listener) ?? (() => {}),
+      // The host's mark reaches this turn's Activity at once (#5537), whichever frames named the call.
+      chatMarked: () => recorder?.markGoogleChat() });
     googleTurns.set(bridge, googleTurn);
     const google = host.googleTools;
     if (google) bridge.google = (call, sourceToolUseId) => google.call(googleTurn(sourceToolUseId), call);
+  }
+  // The Google note rule (#5126): a write this turn would put into the brain is checked against the chat's
+  // Google content results, and a copied mail waits for the owner's card. The turn names the chat and posture.
+  if (host.googleNoteGuard) {
+    const guard = host.googleNoteGuard;
+    const turnFacts = { principalId, sessionId: () => transcript.collectedSessionId ?? turn.sessionId ?? null,
+      posture: work?.posture === "voice" ? "voice" as const : "interactive" as const,
+      requestPermission: (request: Parameters<BackendBridge["requestPermission"]>[0]) => bridge.requestPermission(request),
+      isCurrent: () => !signal.aborted && isAuthorized(), connectedPrincipals: () => host.clients.principalIds() };
+    bridge.googleNoteRule = write => guard.check(turnFacts, write);
   }
 }
 
