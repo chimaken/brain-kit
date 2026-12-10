@@ -299,6 +299,43 @@ test("the request-shape keys survive prepare, acknowledge and retainAppend uncha
   expect(kept(), "SHAPE_AFTER_RETAIN_APPEND").toEqual(shape);
 });
 
+test("concurrent first writes under one missing home both succeed (#5799)", () => {
+  const { root, brain, store } = fixture();
+  const { dir } = sessionPromptContextLocation(join(root, "host"), brain, "odysseus-session");
+  // Inject the race: on our first mkdir of `dir`, another writer creates it
+  // first (real fs), so our mkdirSync then throws EEXIST — the #5799 failure.
+  const realMkdir = fs.mkdirSync;
+  let injected = false;
+  const mkdir = spyOn(fs, "mkdirSync");
+  mkdir.mockImplementation(((...args: Parameters<typeof fs.mkdirSync>) => {
+    if (!injected && String(args[0]) === dir) {
+      injected = true;
+      realMkdir(dir, { mode: 0o700 });
+    }
+    return (realMkdir as (...a: unknown[]) => unknown)(...args);
+  }) as typeof fs.mkdirSync);
+  try {
+    expect(store().retainAppend("writer A"), "CONCURRENT_FIRST_WRITE_A").toBe("writer A");
+    expect(injected, "RACE_WAS_INJECTED").toBe(true);
+  } finally {
+    mkdir.mockRestore();
+  }
+  // And a plain second writer on the now-existing home still works.
+  expect(store().retainAppend("writer B")).toBe("writer A");
+});
+
+test("a path that becomes a symlink between check and create is still refused (#5799)", () => {
+  const { root, brain, store } = fixture();
+  const { dir } = sessionPromptContextLocation(join(root, "host"), brain, "odysseus-session");
+  const parent = dirname(dir);
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  // Attacker/other writer swaps the missing dir for a symlink alias.
+  symlinkSync(brain, dir);
+  expect(() => store().retainAppend("must refuse"), "SYMLINK_SWAP_REFUSED").toThrow(
+    "directory aliases",
+  );
+});
+
 test("a store written before #4859, with facts on acknowledged turns, replays and prepares as before", () => {
   const { root, brain, store } = fixture();
   const facts = { device: "phone", sandbox: "Use the voyage scratch area." };

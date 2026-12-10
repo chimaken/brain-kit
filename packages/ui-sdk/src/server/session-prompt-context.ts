@@ -48,7 +48,15 @@ interface Snapshot {
 const OWN_KEYS = new Set(["append", "delivered", "turns"]);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** Refuse redirected ancestors, including a storage root aliased into the brain. */
+/**
+ * Refuse redirected ancestors, including a storage root aliased into the brain.
+ *
+ * Race-safe (#5799): two writers reaching the same missing directory both pass
+ * the exists check, then the second mkdirSync throws EEXIST. On EEXIST we
+ * re-run the same alias check (realpath === path) and continue when another
+ * writer created a real directory in between. Any other error, or a path
+ * that resolves elsewhere (e.g. became a symlink), still refuses.
+ */
 function directory(path: string): void {
   if (existsSync(path)) {
     if (realpathSync(path) !== path)
@@ -56,7 +64,14 @@ function directory(path: string): void {
     return;
   }
   directory(dirname(path));
-  mkdirSync(path, { mode: 0o700 });
+  try {
+    mkdirSync(path, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    // Another writer won the race: accept only a real, non-aliased directory.
+    if (realpathSync(path) !== path)
+      throw new Error("Session prompt storage must not contain directory aliases");
+  }
 }
 
 /**
