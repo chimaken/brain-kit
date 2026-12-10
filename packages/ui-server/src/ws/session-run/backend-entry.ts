@@ -49,6 +49,8 @@ import type { TurnBudget } from "./budget.js";
 import { relayPricedBilling, type RunBilling } from "./billing.js";
 import type { TurnRun } from "./types.js";
 import { stopTurnForHost } from "../host-stop.js";
+import { googleChatMarked } from "../../google/authority.js";
+import { handoffInherits } from "../handoff-links.js";
 
 /**
  * Record a new conversation's local exchanges against the session its first
@@ -461,6 +463,25 @@ function historySessions(run: TurnRun): string[] {
 }
 
 /**
+ * Whether any of `sessions` holds Google data now (#5612 item 23, part A2's
+ * review F6): its marks, read from the server database and the training
+ * host's marker reader where the host has them, or what a handoff
+ * destination inherited while no write recorded its link. A host with no
+ * reader cannot say, which counts as holding them. Throws when unreadable.
+ */
+function holdsGoogleData(host: WsHost, sessions: readonly string[]): boolean {
+  const db = host.activity?.governanceDb,
+    history = host.googleHistory;
+  return sessions.some(
+    (sessionId) =>
+      (!db && !history) ||
+      (db !== undefined && googleChatMarked(db, sessionId)) ||
+      (history !== undefined && history.accounts(sessionId).length > 0) ||
+      handoffInherits(host, sessionId).length > 0,
+  );
+}
+
+/**
  * The turn the training gate decides its inference under (#5547): the
  * bridge's own Google turn, the one each Gmail call runs under, or for a
  * backend without the host Google tools a turn that names no recipient.
@@ -558,6 +579,9 @@ export async function prepareRelayedEgress(
     ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
     budgets: host.budgets,
     observe: observeAttempt,
+    // The chats whose history this turn carries, as its inference check reads them (#5612 item 23), whatever the
+    // host's training host (part A2's review F6).
+    googleData: () => holdsGoogleData(host, historySessions(run)),
     stopped: () =>
       abortController.signal.aborted
         ? "The turn was stopped."

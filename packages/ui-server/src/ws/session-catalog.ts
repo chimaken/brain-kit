@@ -64,6 +64,7 @@ import * as retries from "./retry-requests.js";
 import * as work from "./session-work.js";
 import { attachTurnFailures, type RecordedTurnFailure } from "./turn-failures.js";
 import * as writes from "./session-catalog-writes.js";
+import type { HandoffProvenance } from "./session-catalog-writes.js";
 import {
   procedureCaller,
   trackedCaller,
@@ -334,15 +335,28 @@ export interface SessionCatalog {
   loadLocalExchanges?(sessionId: string): LocalExchangeRecord[];
   /**
    * Link a handoff destination to its source and its client-minted key
-   * (#61). Called once `session_info` names the destination. Settles false
-   * when it could not be stored.
+   * (#61), with what it inherited when the handoff started (#5547, #5126).
+   * Called once `session_info` names the destination. Settles false when it
+   * could not be stored.
    */
   recordHandoff?(
     sessionId: string,
     handoffId: string,
     sourceSessionId: string,
     sourceTurns: number | null,
+    inherited: HandoffProvenance,
   ): Promise<boolean>;
+  /** What a handoff from `sourceSessionId` inherits now: its Google marks and note record. Throws when unreadable. */
+  handoffProvenance?(sourceSessionId: string): HandoffProvenance;
+  /**
+   * Whether `sessionId` is a handoff destination (its first message's
+   * recorded source) that no write linked to its source and that holds no
+   * mark for an account the host did not record (#5612 part A2's review F2):
+   * how one is found again after a restart. Throws when unreadable.
+   */
+  unlinkedHandoff?(sessionId: string): boolean;
+  /** Mark such a destination as holding Google data from an unknown account. Settles false when not stored. */
+  recordUnknownHandoff?(sessionId: string): Promise<boolean>;
   /** The destination already created for a handoff key, or null. */
   findHandoff?(handoffId: string): string | null;
   /**
@@ -1083,13 +1097,68 @@ export function createSessionCatalog(
       }
     },
 
-    recordHandoff(sessionId, handoffId, sourceSessionId, sourceTurns) {
-      return submit("handoff", sessionId, handoffId, sourceSessionId, sourceTurns).catch(
+    recordHandoff(sessionId, handoffId, sourceSessionId, sourceTurns, inherited) {
+      return submit("handoff", sessionId, handoffId, sourceSessionId, sourceTurns, inherited).catch(
         (err: unknown) => {
           reportWriteFailure(sessionId, err);
           return false;
         },
       );
+    },
+
+    handoffProvenance(sourceSessionId) {
+      const marks = (
+        db()
+          .query(
+            "SELECT account, marked_at AS markedAt FROM google_chat_markers WHERE session_id = ? ORDER BY account",
+          )
+          .all(sourceSessionId) as { account: string; markedAt: number }[]
+      ).map((row) => ({ account: row.account, markedAt: row.markedAt }));
+      const prints = (
+        db()
+          .query(
+            "SELECT kind, key, windows, recorded_at AS recordedAt FROM google_note_prints WHERE session_id = ? ORDER BY kind, key",
+          )
+          .all(sourceSessionId) as {
+          kind: string;
+          key: string;
+          windows: Uint8Array | null;
+          recordedAt: number;
+        }[]
+      ).map((row) => ({
+        kind: row.kind,
+        key: row.key,
+        windows: row.windows,
+        recordedAt: row.recordedAt,
+      }));
+      return { marks, prints };
+    },
+
+    unlinkedHandoff(sessionId) {
+      const row = db()
+        .query(
+          `SELECT EXISTS (SELECT 1 FROM message_sources WHERE session_id = ?1 AND source = 'handoff')
+            AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND handoff_from IS NOT NULL) AS unlinked`,
+        )
+        .get(sessionId) as { unlinked: number };
+      if (row.unlinked !== 1) return false;
+      // Already marked for an unknown account: nothing is owed. A mark that cannot be read leaves it owed.
+      try {
+        return (
+          db()
+            .query("SELECT 1 FROM google_chat_markers WHERE session_id = ? AND account = ''")
+            .get(sessionId) === null
+        );
+      } catch {
+        return true;
+      }
+    },
+
+    recordUnknownHandoff(sessionId) {
+      return submit("inheritUnknown", sessionId, Date.now()).catch((err: unknown) => {
+        reportWriteFailure(sessionId, err);
+        return false;
+      });
     },
 
     findHandoff(handoffId) {

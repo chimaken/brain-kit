@@ -1,4 +1,5 @@
 import type { ActivitySpanOutcome, HostStopCause } from "@schlessera/brain-ui-sdk/protocol";
+import { GOOGLE_CHAT_RUN_ERROR_REASON } from "../../activity/google-spans.js";
 import { BudgetExceeded, BudgetUnavailable } from "../../brain/turn-budgets.js";
 import { HOST_STOP_REASONS, HOST_STOP_UNSPECIFIED_REASON } from "../host-stop.js";
 import { REVOKED_REASON, type HostWorkOutcome, type RunningTurn } from "../turns.js";
@@ -18,6 +19,12 @@ export interface TurnOutcome {
    * so a runtime's `cancelled` result never relabels it.
    */
   readonly recorderReason?: string;
+  /**
+   * What the turn's lifecycle keeps in place of `reason`: the host's fixed
+   * reason where `reason` is the backend's own text in a chat that holds
+   * Google data (#5537's rule, #5612 item 8).
+   */
+  readonly lifecycleReason?: string;
   /** No backend ran, so the slot publishes the cancelled status itself. */
   readonly cancelledBeforeStart: boolean;
   /** Admission refused the turn because its principal was revoked or expired. */
@@ -130,6 +137,10 @@ export interface FailedTurnFacts extends TurnFacts {
   readonly error: unknown;
   readonly egressFailure: Error | undefined;
   readonly enteredBackend: boolean;
+  /** `error` is what the backend's `startTurn` rejected with: the runtime's own text. */
+  readonly backendRejected?: boolean;
+  /** The turn's chat holds Google data, as its recorder knows it (`TurnRecorder.holdsGoogleData`). */
+  readonly googleChat?: boolean;
 }
 
 /**
@@ -196,10 +207,14 @@ export function classifyFailedTurn(facts: FailedTurnFacts): FailedTurn {
     : terminal instanceof Error
       ? terminal.message
       : String(terminal);
+  // The backend's rejection can repeat what the model read: a chat that holds Google data keeps a fixed reason on
+  // its lifecycle (#5612 item 8). The host's own reasons are kept as they are.
+  const backendText = !host && facts.backendRejected === true && terminal === error;
   return {
     lifecycle: admissionBlock ? "denied" : recorder,
     work,
     reason,
+    ...(backendText && facts.googleChat ? { lifecycleReason: GOOGLE_CHAT_RUN_ERROR_REASON } : {}),
     // A journal or egress failure is host-owned too: its reason, not the
     // runtime's buffered result, is the run's account.
     ...(host?.hostStopped

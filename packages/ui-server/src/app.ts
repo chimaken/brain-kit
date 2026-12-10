@@ -293,6 +293,7 @@ import { createCronScheduler } from "./cron/scheduler.js";
 import { createScratchPins } from "./cron/scratch-pins.js";
 import { startScratchPrune } from "./cron/scratch-prune.js";
 import { WsHost } from "./ws/host.js";
+import { handoffInherits } from "./ws/handoff-links.js";
 import { createWsUpgrade, websocket } from "./ws/connection.js";
 import { createSessionCatalog } from "./ws/session-catalog.js";
 import { createJevClient, createTurnClassifier } from "./classification/index.js";
@@ -1878,7 +1879,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     // turn's recipient only under a confirmation for each account its marker names; a refusal is audited like a call's.
     const googleHistory = createGoogleHistoryAdmission({
       gate: googleTrainingGate,
-      accounts: (sessionId) => googleDisconnectStore.accounts(sessionId),
+      // A handoff destination also holds what its unrecorded link inherited, so deleting the source mid-turn cannot
+      // admit the destination's later requests without those accounts (#5612).
+      accounts: (sessionId) => [
+        ...googleDisconnectStore.accounts(sessionId),
+        ...handoffInherits(host, sessionId),
+      ],
       audit: async (scope, event) => {
         await activity.governanceWrites.record({
           kind: "google_call",

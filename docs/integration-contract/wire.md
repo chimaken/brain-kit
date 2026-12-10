@@ -1398,7 +1398,9 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   including cancelled admission (HTTP 499). It carries no `authAction` and
   does not update subscription authentication status. Its message names a
   known, unambiguous host denial cause; conflicting observed causes and replay
-  with only relay text claim no finer cause.
+  with only relay text claim no finer cause. A request refused because its
+  chat holds Google results (#5547) says why in one reviewed sentence per
+  refusal reason, the one the lent web model's refusal uses (#5612).
   `session_roster_incompatible` means the retained native tool roster cannot
   satisfy current mandatory exclusions without changing provider history. That
   resume is refused before SDK startup, with the original roster and context

@@ -90,3 +90,12 @@ export const GMAIL_CALLS = [
 export const GMAIL_NAMED_CARDS = [null,
   { known: true, subject: "Suitors at the hall", sender: "Telemachus", date: "2026-07-12T09:00:00.000Z" },
   { known: true, subject: "Suitors at the hall", sender: "Telemachus", date: "2026-07-12T09:00:00.000Z" }];
+
+/**
+ * #5612 item 18 (#5547): a hosted Gmail session whose chat holds the results its first turn returned. Turn 0 calls
+ * Gmail as the shared Gmail scenarios do, under a confirmation the owner gives on its warning. The owner then withdraws
+ * it, so turn 1 is warned before its first model request (`google_retained_history`) and proceeds; withdrawn again,
+ * turn 2 runs with no owner's client connected and is refused before anything reaches the provider. Neither the
+ * warning nor the refusal changes what the provider received earlier.
+ */
+export const RETAINED_GMAIL_SCENARIO = "gmail_retained";

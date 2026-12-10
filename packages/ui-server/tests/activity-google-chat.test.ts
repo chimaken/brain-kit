@@ -13,6 +13,7 @@ import { StreamAdapter } from "../../ui-backend-claude/src/stream-adapter.js";
 import { mapPiEvent } from "../../ui-backend-pi/src/event-adapter.js";
 import { createTurnFailureTracker } from "../../ui-backend-pi/src/turn-failure.js";
 import { createTurnRecorder } from "../src/activity/recorder.js";
+import { createRuntimeStatus } from "../src/activity/runtime-status.js";
 import { createActivityStore, rowToRunRollup, type RunRollupDbRow } from "../src/activity/store.js";
 import { createUiDb } from "../src/db/client.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
@@ -857,5 +858,153 @@ describe("a roadblock never takes text from a Google tool's output (#5537 D2)", 
           db.close();
         }
       }
+  });
+});
+
+// #5612 item 9: the runtime's auth failure message is kept for /api/status, which every signed-in principal reads
+// outside the chat. In a chat that holds Google data the status keeps the failure's class, never the runtime's text.
+describe("the runtime status keeps no auth failure text from a chat that holds Google data (#5612 item 9)", () => {
+  for (const chat of ["marked", "unreadable", "none"] as const)
+    test(`an auth failure in a ${chat} chat`, async () => {
+      const db = createUiDb(":memory:");
+      try {
+        if (chat === "marked") mark(db);
+        // A mark that cannot be read counts as one (#5537): the status withholds as it would for a marked chat.
+        if (chat === "unreadable")
+          db.run("ALTER TABLE google_chat_markers RENAME TO google_chat_markers_moved");
+        const runtime = createRuntimeStatus();
+        const recorder = createTurnRecorder(
+          { store: createActivityStore(db, { writer: "test" }), governanceDb: db, runtime },
+          { turnId: "voyage", sessionId: SESSION },
+        );
+        recorder.observeActivity({
+          kind: "auth_failure",
+          errorClass: "authentication_failed",
+          message: `The login was refused while reading ${MARKER}`,
+        });
+        recorder.finish("error");
+        await recorder.settled();
+        const kept = [runtime.snapshot().lastAuthFailure, runtime.subscriptionAuthFailure()];
+        expect(
+          kept.map((failure) => failure?.errorClass),
+          `RUNTIME_STATUS_KEEPS_CLASS ${chat}`,
+        ).toEqual(["authentication_failed", "authentication_failed"]);
+        expect(
+          JSON.stringify(kept).includes(MARKER),
+          `RUNTIME_STATUS_AUTH_TEXT_WITHHELD_IN_GOOGLE_CHAT ${chat}`,
+        ).toBe(chat === "none");
+      } finally {
+        db.close();
+      }
+    });
+});
+
+// #5612 part A2's review F1: the recorder decides whether the chat holds Google data when it is about to keep backend
+// text, not once when the turn starts. A mark that becomes unreadable, or one that commits after the chat is named,
+// withholds; a handoff destination counts its source's marks before its own commit. Text kept before the chat held
+// any Google data stays: it cannot quote what the chat did not hold.
+describe("the recorder decides from the chat's state when it keeps backend text (#5612 A2 review F1)", () => {
+  const authFailure = (recorder: ReturnType<typeof createTurnRecorder>) =>
+    recorder.observeActivity({
+      kind: "auth_failure",
+      errorClass: "authentication_failed",
+      message: `The login was refused while reading ${MARKER}`,
+    });
+  const status = (runtime: ReturnType<typeof createRuntimeStatus>) =>
+    JSON.stringify([runtime.snapshot().lastAuthFailure, runtime.subscriptionAuthFailure()]);
+
+  for (const mode of ["unreadable mid-turn", "marked after naming", "handoff source"] as const)
+    test(`an auth failure once the chat holds Google data (${mode})`, async () => {
+      const db = createUiDb(":memory:");
+      try {
+        const runtime = createRuntimeStatus();
+        const destination = mode === "handoff source";
+        if (destination) mark(db, "ithaca-source");
+        const recorder = createTurnRecorder(
+          { store: createActivityStore(db, { writer: "test" }), governanceDb: db, runtime },
+          {
+            turnId: "voyage",
+            sessionId: destination ? null : SESSION,
+            ...(destination ? { inherits: ["ithaca-source"] } : {}),
+          },
+        );
+        if (destination)
+          recorder.observeFrame({ type: "session_info", sessionId: SESSION, isNew: true });
+        expect(recorder.holdsGoogleData(), `F1_STARTS ${mode}`).toBe(destination);
+        if (mode === "unreadable mid-turn")
+          db.run("ALTER TABLE google_chat_markers RENAME TO google_chat_markers_moved");
+        if (mode === "marked after naming") mark(db);
+        authFailure(recorder);
+        expect(recorder.holdsGoogleData(), `F1_HOLDS_FROM_CURRENT_STATE ${mode}`).toBe(true);
+        recorder.observeFrame({
+          type: "result",
+          sessionId: SESSION,
+          durationMs: 1,
+          numTurns: 1,
+          isError: true,
+          outcome: "error",
+          failure: { errorClass: "server_error", message: `The run failed on ${MARKER}` },
+        });
+        recorder.finish("error");
+        await recorder.settled();
+        expect(markerHits(db, MARKER).hits, `F1_ACTIVITY_KEEPS_NO_TEXT ${mode}`).toEqual([]);
+        expect(status(runtime).includes("authentication_failed"), `F1_KEEPS_CLASS ${mode}`).toBe(
+          true,
+        );
+        expect(status(runtime).includes(MARKER), `F1_STATUS_TEXT_WITHHELD ${mode}`).toBe(false);
+        if (mode === "unreadable mid-turn")
+          expect(
+            queryGovernanceEvents(db, { kinds: ["google_mark_unreadable"], limit: 10 }).map(
+              (event) => (event.payload as { sessionId: string }).sessionId,
+            ),
+            "F1_UNREADABLE_MID_TURN_RECORDED",
+          ).toEqual([SESSION]);
+      } finally {
+        db.close();
+      }
+    });
+
+  test("a run's failure once the chat is marked mid-turn keeps the fixed reason", async () => {
+    const db = createUiDb(":memory:");
+    try {
+      const recorder = createTurnRecorder(
+        { store: createActivityStore(db, { writer: "test" }), governanceDb: db },
+        { turnId: "voyage", sessionId: SESSION },
+      );
+      mark(db);
+      recorder.observeFrame({
+        type: "result",
+        sessionId: SESSION,
+        durationMs: 1,
+        numTurns: 1,
+        isError: true,
+        outcome: "error",
+        failure: { errorClass: "server_error", message: `The run failed on ${MARKER}` },
+      });
+      recorder.finish("error");
+      await recorder.settled();
+      expect(markerHits(db, MARKER).hits, "F1_FINISH_DECIDES_FROM_CURRENT_STATE").toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("an auth failure kept before the chat held Google data keeps its text", async () => {
+    const db = createUiDb(":memory:");
+    try {
+      const runtime = createRuntimeStatus();
+      const recorder = createTurnRecorder(
+        { store: createActivityStore(db, { writer: "test" }), governanceDb: db, runtime },
+        { turnId: "voyage", sessionId: SESSION },
+      );
+      authFailure(recorder);
+      mark(db);
+      recorder.finish("error");
+      await recorder.settled();
+      expect(status(runtime).includes(MARKER), "F1_TEXT_BEFORE_GOOGLE_DATA_KEPT").toBe(true);
+      expect(recorder.holdsGoogleData(), "F1_HOLDS_ONCE_MARKED").toBe(true);
+    } finally {
+      db.close();
+    }
   });
 });

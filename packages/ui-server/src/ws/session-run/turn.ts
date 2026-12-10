@@ -1,4 +1,5 @@
 import { emitTurnError } from "../bridge.js";
+import { refuseUnlinkedHandoff } from "../handoff-links.js";
 import { hostStopOf } from "../host-stop.js";
 import type { QueuedFollowUp } from "../turns.js";
 import { recordPendingCancellations } from "./cancellations.js";
@@ -54,6 +55,11 @@ export async function runSlotTurn(
   turn.abortController = abortController;
   const workerHost = await admitWorkerHost(host, backend, work, turn.outputSpeed);
   if (workerHost.kind === "denied") return { kind: "denied", error: workerHost.error };
+  // A handoff destination whose link, and what it inherited with it, no write has recorded yet: the write is retried,
+  // and the turn refused while it still fails (#5612 item 16). The wait is bounded and ends with the turn (part A2's
+  // review F4). Every other chat passes.
+  const unlinked = await refuseUnlinkedHandoff(host, turn.sessionId, abortController.signal);
+  if (unlinked) return { kind: "denied", error: unlinked };
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
   const resolvedBilling = await resolveRunBilling(host.registry, backend.id, slot.profileId);
   const billing = outputSpeedBilling(resolvedBilling, turn.outputSpeed);
@@ -91,7 +97,20 @@ export async function runSlotTurn(
     recordPendingCancellations(host, turn, billing, lifecycle);
     return { kind: "revoked" };
   }
-  const recorder = createRunRecorder(host, turn, lifecycle, billing, abortController, work);
+  // A handoff's first turn holds its source's Google data before its own mark commits (part A2's review F1).
+  const inherits =
+    !slot.resumeId && turn.turnId === slot.firstTurnId
+      ? slot.initial.handoffHooks?.sourceSessionId
+      : undefined;
+  const recorder = createRunRecorder(
+    host,
+    turn,
+    lifecycle,
+    billing,
+    abortController,
+    work,
+    inherits ? [inherits] : undefined,
+  );
   const mainModel = billing?.model ?? null;
   if (mainModel) recorder?.setMainModel(mainModel);
   turn.recorder = recorder;
@@ -167,6 +186,8 @@ function abortFacts({ turn, turnId, abortController }: TurnRun) {
 async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
   const { host, turn, backend, lifecycle, recorder, held, stops } = run;
   let outcome: TurnOutcome = UNCLASSIFIED_OUTCOME;
+  /** What the backend's `startTurn` rejected with, if it did. */
+  let rejection: { error: unknown } | undefined;
   turn.backendStarted = false;
   try {
     const admission = await admitGovernedTurn(run);
@@ -179,6 +200,9 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
     lifecycle?.mark("backendInvokedAt");
     try {
       await backend.startTurn(turnRequest(run, prompt, bridge));
+    } catch (error) {
+      rejection = { error };
+      throw error;
     } finally {
       lifecycle?.backendExit();
     }
@@ -239,6 +263,8 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
       error: err,
       egressFailure: held.turnEgress?.recordingFailure(),
       enteredBackend: held.enteredBackend,
+      backendRejected: rejection !== undefined && rejection.error === err,
+      googleChat: recorder?.holdsGoogleData() ?? false,
     });
     if (failed.admissionBlock) {
       recorder?.recordBudgetStop(failed.admissionBlock.message);

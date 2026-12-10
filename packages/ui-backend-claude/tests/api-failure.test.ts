@@ -430,6 +430,46 @@ describe("host inference refusals", () => {
     }
   });
 
+  // #5612 item 17: a model request refused because the chat holds Google results says why, in the reviewed words the
+  // lent web model's refusal shares.
+  test("a Google training refusal says why, one reviewed sentence per reason", () => {
+    const why: Record<string, string> = {
+      training_unconfirmed:
+        "This chat holds Google results the owner has not confirmed this model provider may receive, so nothing was sent; confirm on Brain's warning in a typed conversation, or continue in a new chat.",
+      training_declined:
+        "This chat holds Google results the owner chose not to send to this model provider, so nothing was sent; continue in a new chat, or choose Proceed when Brain asks again.",
+      training_recipient_unknown:
+        "This chat holds Google results, and the host could not tell which model provider this request would reach, so nothing was sent; try again, or continue in a new chat.",
+      training_record_unavailable:
+        "This chat may hold Google results, and the host could not read its record of them or the owner's confirmations, so nothing was sent; try again.",
+      inference_admission_unavailable:
+        "The host could not check whether this request carries Google results this chat holds, so nothing was sent; try again.",
+    };
+    for (const [reason, sentence] of Object.entries(why)) {
+      const adapter = new StreamAdapter(undefined, {
+        subscriptionAuth: true,
+        hostRefusalReason: () => reason,
+      });
+      adapter.adapt({
+        ...(unsupportedModelError as object),
+        error: "authentication_failed",
+        message: {
+          content: [
+            {
+              type: "text",
+              text: 'API Error: 403 {"type":"error","error":{"type":"brain_inference_refused","message":"Inference request refused"}}',
+            },
+          ],
+        },
+      } as SDKMessage);
+      expect(adapter.pendingFailure(), `HOST_REFUSAL_SAYS_WHY ${reason}`).toEqual({
+        errorClass: "host_refused",
+        status: 403,
+        message: `The host refused this model request. ${sentence}`,
+      });
+    }
+  });
+
   test.each([403, 499])(
     "relay %i overrides the runtime auth class without auth activity",
     (status) => {

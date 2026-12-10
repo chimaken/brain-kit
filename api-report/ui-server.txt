@@ -1789,6 +1789,19 @@ signatures (every public export and the types it is made of)
         expires_at: number;
         answered_count: number;
     }
+  HandoffProvenance (packages/ui-server/src/ws/session-catalog-writes.ts)
+    export interface HandoffProvenance {
+        readonly marks: readonly {
+            readonly account: string;
+            readonly markedAt: number;
+        }[];
+        readonly prints: readonly {
+            readonly kind: string;
+            readonly key: string;
+            readonly windows: Uint8Array | null;
+            readonly recordedAt: number;
+        }[];
+    }
   HostChatStore (packages/ui-server/src/ws/chat-store-cleanup.ts)
     export type HostChatStore = Exclude<ChatStore, "native">;
   HostVersionRequirements (packages/ui-server/src/app.ts)
@@ -2573,7 +2586,10 @@ signatures (every public export and the types it is made of)
         recordLocalExchange?(sessionId: string, exchange: LocalExchange, delivered: boolean): Promise<boolean>;
         takePendingLocalExchanges?(sessionId: string): LocalExchange[];
         loadLocalExchanges?(sessionId: string): LocalExchangeRecord[];
-        recordHandoff?(sessionId: string, handoffId: string, sourceSessionId: string, sourceTurns: number | null): Promise<boolean>;
+        recordHandoff?(sessionId: string, handoffId: string, sourceSessionId: string, sourceTurns: number | null, inherited: HandoffProvenance): Promise<boolean>;
+        handoffProvenance?(sourceSessionId: string): HandoffProvenance;
+        unlinkedHandoff?(sessionId: string): boolean;
+        recordUnknownHandoff?(sessionId: string): Promise<boolean>;
         findHandoff?(handoffId: string): string | null;
         addSessionCost?(sessionId: string, costUsd: number): void;
         sessionLabel?(sessionId: string): {

@@ -2035,6 +2035,35 @@ reaches Google:
    projected, at the last step before the provider opens (review F5), and
    before every send; a handoff's summary is inherited text and is withheld
    with it (review F1) ([wire](wire.md#google-training-warning-additive-5127)).
+   A refused request says why in one reviewed sentence per refusal reason
+   (#5612): a Claude turn's `host_refused` failure is "The host refused this
+   model request." followed by that sentence, and the lent web model's
+   refusal "The host refused the web search's model request." followed by the
+   same one; a pi turn's failure still carries the relay's own text. A
+   handoff's destination carries its source's marks and Google note record
+   (#5126) with its link, in one write (#5612), as they were read when the
+   handoff started: a retried write records that, even once the source is
+   deleted. A copied note print the destination already holds becomes shared,
+   owned by no commit. Until a write records that link, the destination counts
+   as holding what it inherited, and each entry point that hands its history
+   to a provider first retries the write: its turns, a summary or a new
+   handoff from it, and a live voice provider's open. A write still in flight
+   is waited for at most 10 seconds, or the turn timeout if shorter, and no
+   longer than the turn or the voice epoch. While no write records the link,
+   its turns are refused with `BACKEND_REQUEST_ERROR` before the backend
+   starts, a summary or handoff from it is refused with the same reason, and
+   a voice provider opens with the destination's history withheld as for an
+   unconfirmed account. After a restart, a destination whose first message
+   the host recorded as a handoff and whose link no write recorded is marked
+   as holding Google data from an account the host did not record, never as
+   holding none; a turn of a chat the host cannot check this for is refused
+   with `BACKEND_REQUEST_ERROR`, and its next turn checks again. The source
+   and every other chat run as before. The
+   extraction judge (#4089) is shown the model's own outgoing request, so in
+   a chat whose marks, or on a handoff's first turn its source's, name a
+   Google account, or cannot be read, it is sent nothing and the call asks
+   (#5612). The check runs whatever the host's training setup, and again
+   immediately before the request is sent to the judge.
 5. A call refused at one of these steps sends Google nothing, returns no
    text and taints nothing. A refusal after the read (a hidden target, an
    answer the transport does not read, an unrecorded taint, a recipient that
@@ -2326,7 +2355,19 @@ result keeps the fixed reason "The runtime reported an error. Activity keeps
 no runtime error text in a chat that holds Google data." on its root span and
 in its rollup instead of the runtime's text, and its `auth_failure` event
 keeps only its `errorClass`; a reason the host gives itself (a host stop, a
-time limit, a budget or a recording failure) is kept as it is.
+time limit, a budget or a recording failure) is kept as it is. The same holds
+where the host keeps the runtime's text outside the run's spans (#5612): a
+turn whose backend's start rejects keeps that fixed reason as its lifecycle's
+`reason` instead of the rejection's text; a handoff's summary run reads its
+source chat's mark as a turn does and keeps that fixed reason in place of the
+backend's failure text, which its client is still told; and the last auth
+failure `/api/status` reports keeps its `errorClass` without the runtime's
+`message`. Whether the chat holds Google data is decided when the text would
+be kept, from its state then: its mark, a handoff destination's inherited
+marks (its source's on its first turn, and what it inherited while no write
+records its link), the host marking it, or a Google call of the turn's own.
+An auth failure recorded before the chat held any Google data keeps its
+`message`: it cannot quote what the chat did not hold.
 Text a turn recorded before its chat's first Google call,
 other tools' input and output, and every chat with no Google data are
 recorded as before. A roadblock (#1671) never takes text from a

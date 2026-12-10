@@ -13,6 +13,7 @@ import type { RunBilling } from "./billing.js";
 import { budgetAttribution, budgetEvent } from "./budget.js";
 import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
 import { hostStopOf, stopTurnForHost } from "../host-stop.js";
+import { handoffInherits } from "../handoff-links.js";
 
 type WorkerHostAdmission =
   | { readonly kind: "admitted"; readonly identity: WorkerNoteFacts["identity"] | undefined }
@@ -101,6 +102,8 @@ export function createRunRecorder(
   billing: RunBilling,
   abortController: AbortController,
   work: HostWork | undefined,
+  /** Chats whose Google data the turn's chat holds before its own mark says so: a handoff's source on its first turn. */
+  inherits?: readonly string[],
 ): TurnRecorder | undefined {
   const turnId = turn.turnId;
   return host.activity
@@ -120,6 +123,8 @@ export function createRunRecorder(
           abort: (error) =>
             stopTurnForHost(host, turn, turnId, abortController, "safety_recording", error),
           hostStop: () => hostStopOf(turn, turnId),
+          // A handoff destination whose link no write recorded holds what it inherited (#5612 part A2's review F1).
+          inherited: (sessionId) => handoffInherits(host, sessionId).length > 0,
         },
         {
           turnId: turn.turnId,
@@ -128,6 +133,7 @@ export function createRunRecorder(
           lifecycle,
           ...billing,
           ...(work?.posture === "voice" ? { posture: "voice" as const } : {}),
+          ...(inherits?.length ? { inherits } : {}),
         },
       )
     : undefined;

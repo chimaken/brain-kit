@@ -34,7 +34,11 @@ export interface HistoryCapture {
     warnings: { recipient: unknown; account: unknown }[];
     order: ("training" | "read")[];
     confirmations: { id: string; recipient: unknown; account: string; confirmedAt: number }[];
+    /** #5612 item 18: the tool each training warning was raised for, `google_retained_history` before inference. */
+    warningTools?: string[];
   };
+  /** #5612 item 18: how a turn the host refused before inference ended, as its client saw it. */
+  refused?: unknown;
 }
 export type Captures = Record<string, HistoryCapture>;
 

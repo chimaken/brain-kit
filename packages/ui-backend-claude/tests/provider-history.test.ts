@@ -27,6 +27,7 @@ import {
   GMAIL_NAMED_CARDS,
   GMAIL_SCENARIOS,
   GOOGLE_HISTORY_RESULTS,
+  RETAINED_GMAIL_SCENARIO,
   TOOL_SCENARIOS,
 } from "../../../tests/fixtures/provider-history-scenarios.js";
 
@@ -56,12 +57,19 @@ beforeAll(async () => {
 
 test("Claude captures three real resumed interactive turns and a tool result", () => {
   expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual(
-    [...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS, ...RELAY_SCENARIOS].sort(),
+    [
+      ...TOOL_SCENARIOS,
+      ...PLAIN_SCENARIOS,
+      ...GMAIL_SCENARIOS,
+      RETAINED_GMAIL_SCENARIO,
+      ...RELAY_SCENARIOS,
+    ].sort(),
   );
   for (const [name, capture] of Object.entries(captures)) {
     if (
       TOOL_SCENARIOS.includes(name) ||
       GMAIL_SCENARIOS.includes(name) ||
+      name === RETAINED_GMAIL_SCENARIO ||
       RELAY_SCENARIOS.includes(name)
     )
       continue;
@@ -942,4 +950,44 @@ test("#4306 providerTools enforces referenced deferred discovery and prior byte/
   expect(() =>
     providerTools(before, nextWith([baseTools[0], graph]), "REMOVED_PRIOR_TOOL"),
   ).toThrow();
+});
+
+// #5612 item 18 (#5547): a chat that holds Google results, through the real Claude runtime. Turn 0 reads Gmail under a
+// fresh confirmation; withdrawn, turn 1 is warned before its first model request and proceeds; withdrawn again, turn 2
+// runs with no owner's client to warn and is refused before anything reaches the provider. The warning and the
+// refusal add nothing to what the provider received: every request still carries every earlier one, byte for byte.
+test("Claude warns before inference in a chat that holds Google results, and refuses an unattended turn before the provider", () => {
+  const capture = captures[RETAINED_GMAIL_SCENARIO]!;
+  expect(capture.sessions, "RETAINED_TWO_TURNS_RAN").toHaveLength(2);
+  expect(new Set(capture.sessions).size, "RETAINED_ONE_SESSION").toBe(1);
+  expect(capture.gmail!.warningTools, "RETAINED_WARNS_BEFORE_INFERENCE").toEqual([
+    "mcp__brain-ui__brain_google_gmail_search",
+    "google_retained_history",
+  ]);
+  expect(capture.gmail!.order, "RETAINED_WARNING_BEFORE_THE_TURNS_READ").toEqual([
+    "training",
+    "read",
+    "training",
+    "read",
+  ]);
+  expect(
+    main(capture).map((exchange) => exchange.turn),
+    "RETAINED_UNATTENDED_SENDS_NOTHING",
+  ).toEqual([0, 0, 1, 1]);
+  for (const [a, b] of pairs(capture)) history(a, b);
+  expect(capture.gmail!.confirmations, "RETAINED_UNATTENDED_RECORDS_NOTHING").toEqual([]);
+  expect(capture.refused, "RETAINED_UNATTENDED_REFUSED").toMatchObject({
+    type: "result",
+    outcome: "error",
+  });
+  // #5612 item 17: the turn says why, in the reviewed words every such refusal shares.
+  expect(
+    (capture.refused as { failure?: unknown }).failure,
+    "RETAINED_UNATTENDED_SAYS_WHY",
+  ).toEqual({
+    errorClass: "host_refused",
+    status: 403,
+    message:
+      "The host refused this model request. This chat holds Google results the owner has not confirmed this model provider may receive, so nothing was sent; confirm on Brain's warning in a typed conversation, or continue in a new chat.",
+  });
 });

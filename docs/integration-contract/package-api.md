@@ -1602,6 +1602,23 @@ is a training warning draws `GoogleTrainingWarningCard`, and
 `ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
 `"DONT_SEND"`, which is never sent.
 
+`@schlessera/brain-ui-sdk/internal` adds `googleHistoryRefusal(reason)`
+(`packages/ui-sdk/src/server/google-history-refusal.ts`, #5612), first-party
+sharing under the internal entry's classification: the reviewed sentence
+that says why a model request was refused because its chat holds Google
+results, for each of `GOOGLE_TRAINING_REFUSAL_REASONS` and
+`"inference_admission_unavailable"`, or undefined for any other reason.
+
+`SessionCatalog` (`@schlessera/brain-ui-server/internal`, #5612) records a
+handoff from what the destination inherited when it started:
+`recordHandoff` takes a fifth argument, `inherited: HandoffProvenance` (the
+source's Google marks and note prints, content-free), and the catalog gains
+optional `handoffProvenance(sourceSessionId)`, which reads them,
+`unlinkedHandoff(sessionId)`, which says whether a chat is a handoff
+destination no write linked to its source, and
+`recordUnknownHandoff(sessionId)`, which marks such a destination as holding
+Google data from an account the host did not record.
+
 ## Google note rule (additive, #5126)
 
 `@schlessera/brain-ui-sdk/tool-contracts` adds, for

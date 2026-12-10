@@ -482,7 +482,8 @@ and the [sync reporting contract](integration-contract/wire.md#activity-stream-r
 `subscription` contains `tokenSet`, nullable ISO `mintedAt`, `expiresAt`,
 `lastProvenAt`, `provenBy: "turn" | "model_discovery" | null` and nullable
 `lastAuthFailure` (`errorClass`, ISO `at`, `action`, `source`, optional
-`runId`, `message`, `status`). An invalid configured mint date leaves
+`runId`, `message`, `status`; a turn in a chat that holds Google data when
+the failure is recorded keeps no `message`, #5612). An invalid configured mint date leaves
 `mintedAt` and `expiresAt` null and adds `expiryWarning` with
 `reason: "invalid_mint_date"`, `message` starting "expiry unknown: invalid mint date",
 `errorClass` and ISO `at`. It warns at boot and retains the last cause in the

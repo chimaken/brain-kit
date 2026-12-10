@@ -73,6 +73,7 @@ export { DIRECTORY, at as noFollowAt, noFollowParent } from "./server/no-follow-
 export { rewriteInstalledRtk } from "./server/rtk.js";
 export { rewriteLinkDestinations } from "./markdown-links.js";
 export { safetySnapshotRefusal } from "./server/admission-safety.js";
+export { googleHistoryRefusal } from "./server/google-history-refusal.js";
 export { decodeCharacterReferences } from "./server/character-references.js";
 export {
   at,

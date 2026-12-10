@@ -106,6 +106,12 @@ export interface TurnRecorderDeps {
    * the host attests one: a frame's own `hostStop` is never read here.
    */
   hostStop?(): HostStopCause | undefined;
+  /**
+   * Whether a chat holds Google data no mark of its own records yet: a
+   * handoff destination whose link no write has recorded (`handoffInherits`,
+   * `../ws/handoff-links.ts`). A throw counts as yes.
+   */
+  inherited?(sessionId: string): boolean;
 }
 
 /** Automatic expiry metadata carried into Activity spans (#1763). */
@@ -148,6 +154,14 @@ export interface TurnRecorder {
    * or not a Google tool frame ever names the call that caused it.
    */
   markGoogleChat(): void;
+  /**
+   * Whether the turn's chat holds Google data now (#5537): its mark or an
+   * inherited chat's, read at this call (one that cannot be read counts), the
+   * host marking it while the turn runs, or a Google call of the turn's own.
+   * What the host keeps outside Activity from the backend's own text follows
+   * it (#5612 items 7 and 8, part A2's review F1).
+   */
+  holdsGoogleData(): boolean;
   /** Record a live follow-up that joined this already-running turn. */
   recordFollowUp(principalId: string): void;
   /** Record who cancelled this turn or an interactive prompt within it. */
@@ -213,6 +227,12 @@ export function createTurnRecorder(
     name?: string;
     /** The worker profile the turn ran under, when the host knows it. */
     profile?: GovernanceProfile | null;
+    /**
+     * Chats whose Google data the turn's chat holds before any mark of its
+     * own says so (#5547): a handoff destination's source on its first turn,
+     * whose summary its prompt carries. Their marks count as the chat's.
+     */
+    inherits?: readonly string[];
   },
 ): TurnRecorder {
   const { onWrite: wrote, log, runtime } = deps;
@@ -273,26 +293,39 @@ export function createTurnRecorder(
   // their input or output.
   const googleCalls = new Set<string>();
   // A chat that holds Google data keeps no free model text in Activity
-  // (#5537): its mark (#5124) is read once, when the turn's chat is known, and
-  // the host marking the chat while the turn runs (`markGoogleChat`) or a
-  // Google call of the turn's own withholds from then on. A mark that cannot be
-  // read counts as one: withholding only narrows this turn's record, and the
-  // read's cause is kept (`unreadableMark`, below).
-  let googleChat = false,
-    googleChatRead = false;
-  const readGoogleChat = (session: string | undefined) => {
-    if (googleChatRead || !session || !deps.governanceDb) return;
-    googleChatRead = true;
-    try {
-      if (googleChatMarked(deps.governanceDb, session)) googleChat = true;
-    } catch (error) {
-      googleChat = true;
-      unreadableMark(session, error);
+  // (#5537). Whether it does is decided whenever the run is about to keep
+  // backend text, from the state then (#5612 part A2's review F1): its mark
+  // (#5124), an inherited chat's (`turn.inherits`), or a link that still owes
+  // one (`deps.inherited`); the host marking the chat while the turn runs
+  // (`markGoogleChat`) or a Google call of the turn's own. Once it does, it
+  // does for the rest of the run. A mark that cannot be read counts as one:
+  // withholding only narrows this turn's record, and the read's cause is kept
+  // (`unreadableMark`, below). Text kept before the chat held any Google data
+  // stays: it cannot quote what the chat did not hold.
+  let googleChat = false;
+  const inherits = turn.inherits ?? [];
+  const holdsGoogle = (): boolean => {
+    if (googleChat) return true;
+    for (const session of sessionId ? [sessionId, ...inherits] : inherits) {
+      try {
+        if (
+          (deps.governanceDb && googleChatMarked(deps.governanceDb, session)) ||
+          deps.inherited?.(session) === true
+        ) {
+          googleChat = true;
+          return true;
+        }
+      } catch (error) {
+        googleChat = true;
+        unreadableMark(session, error);
+        return true;
+      }
     }
+    return false;
   };
   // Calls that start a subagent: in such a chat, their input, output and failure reason are model text.
   const subagentCalls = new Set<string>();
-  const modelText = (text: string) => (googleChat ? googleTextRecord(text) : text);
+  const modelText = (text: string) => (holdsGoogle() ? googleTextRecord(text) : text);
   const traceCall = (toolUseId: string, toolName?: string): TracedCall | undefined => {
     let call = calls.get(toolUseId);
     if (!call && toolName && calls.size < MAX_TRACED_CALLS) {
@@ -414,7 +447,7 @@ export function createTurnRecorder(
     }
   }
   // Read here, once the writers it records through exist.
-  readGoogleChat(sessionId);
+  holdsGoogle();
 
   function ensureRoot() {
     if (rootStarted) return;
@@ -491,7 +524,7 @@ export function createTurnRecorder(
           case "session_info": {
             if (sessionId && sessionId !== msg.sessionId) return;
             sessionId = msg.sessionId;
-            readGoogleChat(sessionId);
+            holdsGoogle();
             turn.lifecycle?.bindSession(msg.sessionId);
             ensureRoot();
             // The root may have been opened before the session had a name.
@@ -714,7 +747,7 @@ export function createTurnRecorder(
               }
             }
             // In a chat that holds Google data, a subagent's answer is model text that can quote it (#5537).
-            const withheldSubagent = googleChat && subagentCalls.has(msg.toolUseId);
+            const withheldSubagent = subagentCalls.has(msg.toolUseId) && holdsGoogle();
             if (traced && traced.output === null && !traced.denied && !traced.expired) {
               // The roadblock classifier reads such a subagent's fixed reason, never its answer (#5537 review F2):
               // a failure still counts, and names no area or code the answer held.
@@ -972,16 +1005,21 @@ export function createTurnRecorder(
           }
           case "auth_failure": {
             authFailed = true;
+            const withheld = holdsGoogle();
             ensureRoot();
             store.patchSpan(rootSpanId, { attrs: { "brain.failure_class": event.errorClass } });
             store.appendEvent(rootSpanId, "auth_failure", {
               errorClass: event.errorClass,
               // The runtime's text, which its failed result repeats: a chat that holds Google data keeps its class only (#5537 review F1).
-              ...(event.message && !googleChat
-                ? { message: redactCredentials(event.message) }
-                : {}),
+              ...(event.message && !withheld ? { message: redactCredentials(event.message) } : {}),
             });
-            runtime?.authFailure(event, runId, observedPolicy);
+            // /api/status keeps it outside Activity, where any signed-in principal reads it: a chat that holds Google
+            // data leaves it the class only, too (#5612 item 9).
+            runtime?.authFailure(
+              withheld ? { kind: event.kind, errorClass: event.errorClass } : event,
+              runId,
+              observedPolicy,
+            );
             onWrite?.();
             break;
           }
@@ -1080,6 +1118,7 @@ export function createTurnRecorder(
     markGoogleChat() {
       googleChat = true;
     },
+    holdsGoogleData: holdsGoogle,
 
     recordPrincipalRevocation(principalId) {
       guard(() => {
@@ -1272,7 +1311,7 @@ export function createTurnRecorder(
         const failureReason =
           reason ??
           budgetStop?.reason ??
-          (resultFailureReason !== undefined && googleChat
+          (resultFailureReason !== undefined && holdsGoogle()
             ? GOOGLE_CHAT_RUN_ERROR_REASON
             : resultFailureReason);
         store.endSpan(rootSpanId, {

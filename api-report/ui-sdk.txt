@@ -1658,6 +1658,7 @@ export "./internal" (./src/internal.ts)
   directoryPath
   errno
   execWrapperSpawnOptions
+  googleHistoryRefusal
   hasWebSearchCredential
   hostComputeCredential
   hostProviderCredential

@@ -54,6 +54,7 @@ import type { WsHost } from "./host.js";
 import type { HostWork, HostWorkOutcome } from "./turns.js";
 import { MAX_RETAINED_RESULT_CHARS } from "./conversation-storage.js";
 import { handleChatMessage } from "./run-session.js";
+import { handoffInherits, refuseUnlinkedHandoff } from "./handoff-links.js";
 import { isHumanOwner, type Principal } from "../db/principals.js";
 import type { LivePersonaService, PersonaSnapshot } from "../voice/personas.js";
 import type { LivePersonaStatus } from "@schlessera/brain-ui-sdk/protocol";
@@ -335,13 +336,19 @@ export class ConversationHost {
   }
 
   /**
-   * The Google accounts whose data this conversation's chat holds, from its marker (#5547), read afresh at each use;
-   * null when the marker cannot be read. Empty without a chat or a marker.
+   * The Google accounts whose data this conversation's chat holds, from its marker (#5547), read afresh at each use,
+   * with what a handoff destination inherited while no write has recorded its link (#5612 part A2's review F2); null
+   * when either cannot be read. Empty without a chat or a marker.
    */
   private googleAccounts(conversation: Conversation): readonly string[] | null {
     if (!conversation.sessionId || !this.host.googleHistory) return [];
     try {
-      return this.host.googleHistory.accounts(conversation.sessionId);
+      return [
+        ...new Set([
+          ...this.host.googleHistory.accounts(conversation.sessionId),
+          ...handoffInherits(this.host, conversation.sessionId),
+        ]),
+      ];
     } catch {
       return null;
     }
@@ -720,6 +727,12 @@ export class ConversationHost {
         ),
         "Conversation epoch persistence",
       );
+      if (epoch.closed || connection.closed || !connection.authorization.valid) return;
+      // A handoff destination whose link no write recorded: the same rule as its slot turns (#5612 part A2's review
+      // F2). The write is retried first, bounded and ended with the epoch; while none records it, the chat counts as
+      // holding what it inherited (`googleAccounts`), so the history is projected restricted rather than refused.
+      if (conversation.sessionId)
+        await refuseUnlinkedHandoff(this.host, conversation.sessionId, epoch.abort.signal);
       if (epoch.closed || connection.closed || !connection.authorization.valid) return;
       // The marker and the confirmations are read where the history is projected (#5547), not once at the start.
       const google = {
