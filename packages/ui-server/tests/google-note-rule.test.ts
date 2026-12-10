@@ -727,7 +727,7 @@ describe("indexed miss", () => {
     const plan = (db.query(`EXPLAIN QUERY PLAN ${notePrints.GOOGLE_NOTE_STATE_SQL}`).all("ithaca") as { detail: string }[]).map(row => row.detail);
     expect(plan.filter(detail => detail.startsWith("SEARCH")).length, "NOTE_STATE_LOOKUPS").toBe(4);
     for (const detail of plan.filter(detail => detail.startsWith("SEARCH") || (detail.startsWith("SCAN") && detail !== "SCAN CONSTANT ROW"))) {
-      expect(detail, "NOTE_STATE_LOOKUP_INDEXED").toMatch(/^SEARCH google_(note_prints|chat_markers) USING (PRIMARY KEY|INDEX sqlite_autoindex_google_chat_markers_1|COVERING INDEX sqlite_autoindex_google_chat_markers_1) \(session_id=\?( AND kind=\?)?( AND key=\?)?\)$/);
+      expect(detail, "NOTE_STATE_LOOKUP_INDEXED").toMatch(/^SEARCH google_(note_prints|chat_markers) USING (PRIMARY KEY|INDEX sqlite_autoindex_google_(note_prints|chat_markers)_1|COVERING INDEX sqlite_autoindex_google_(note_prints|chat_markers)_1) \(session_id=\?( AND kind=\?)?( AND key=\?)?\)$/);
     }
   });
 });

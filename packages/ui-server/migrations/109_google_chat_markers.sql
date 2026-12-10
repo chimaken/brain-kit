@@ -37,7 +37,7 @@ CREATE TABLE google_note_prints (
   recorded_at INTEGER NOT NULL,
   owner TEXT,
   PRIMARY KEY (session_id, kind, key)
-) WITHOUT ROWID;
+);
 -- Every chat marked above received Google results before the note rule's record began: what they were cannot
 -- be known now, so its coverage is a gap, never "no mail".
 INSERT OR IGNORE INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner)
