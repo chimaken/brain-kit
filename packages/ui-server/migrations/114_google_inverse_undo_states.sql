@@ -1,7 +1,7 @@
 -- The owner's undo of a recorded Gmail inverse (#4217) adds two states:
 -- `undoing` (claimed by one undo, dispatching or about to) and `undone` (used,
 -- its snapshot dropped). SQLite cannot change a CHECK in place, so the table
--- is rebuilt exactly as 099 made it, with only the wider state CHECK; every
+-- is rebuilt exactly as 111 made it, with only the wider state CHECK; every
 -- row is kept as it was, and its one index is made again. No trigger or view
 -- names the table.
 CREATE TABLE google_inverses_next (

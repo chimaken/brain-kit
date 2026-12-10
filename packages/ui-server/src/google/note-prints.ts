@@ -13,7 +13,7 @@
  *   every result delivered since. Kept before the chat is marked as holding
  *   Google data, so a marked chat without it is a gap.
  * - `gap` (keyed by its cause): what the record lacks cannot be known. Migration
- *   109 marks every chat that held Google data before the record existed
+ *   110 marks every chat that held Google data before the record existed
  *   (`predates_record`); the gate marks a chat whose record it found missing
  *   (`record_missing`) or damaged (`record_malformed`). A gap stays for the
  *   chat's life: a later result covers what it returns, never what came before.
