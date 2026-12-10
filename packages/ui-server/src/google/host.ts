@@ -43,13 +43,19 @@
  * 6. Provenance: every result, of either view, marks its chat as holding
  *    Google data through the `marked` callback before it returns (#5124), so
  *    disconnect can find the chat; a failure to mark it withholds the
- *    result. Every result then keeps the note rule's content-free record of
- *    what it returned through the `noted` callback (#5126), and a failure to
- *    keep it withholds the result. A `content` result then records `google_result` through the
+ *    result. Just before it is marked, the chat's note rule record is
+ *    covered (`covered`, #5126), and a failure to cover it withholds the
+ *    result. A `content` result then records `google_result` through the
  *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
- *    list is always structured.
+ *    list is always structured. Last, once the result has passed every
+ *    admission that could withhold it (its taint, the training release and
+ *    the fence), the note rule's content-free record of what it returned is
+ *    committed through `noted` (#5126 review F5): a result withheld before
+ *    then leaves no record, one whose record cannot be kept is withheld, and
+ *    one the fence takes while its record is kept takes back exactly the rows
+ *    it alone added.
  * 7. Names (#5268): a successful search or read records, with the chat's
  *    state, the subject, sender display name and date of each thread and
  *    message it returned, from what Google answered whatever the view
@@ -199,15 +205,24 @@ interface GoogleToolsHostOptions {
    */
   marked?: (turn: GoogleToolsTurn) => Promise<void>;
   /**
-   * Keeps the note rule's content-free record of a result for the turn's
+   * Covers the turn's chat in the note rule's record (#5126 review F4,
+   * `./note-prints.ts`): from here on the record holds every result the chat
+   * is delivered. Awaited before the chat is marked, so a marked chat without
+   * it is a gap; when it throws, the result is withheld.
+   */
+  covered?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
+   * Commits the note rule's content-free record of a result for the turn's
    * chat (#5126, `./note-rule.ts`): the hashes of every Gmail id it
    * returned, of either view, and of every run of words in each message body
-   * a content result carried. Awaited after the chat is marked and before
-   * the result is returned; when it throws, the result is withheld, so a
-   * write is never checked against a record that lacks it. Without it
-   * nothing is kept.
+   * a content result carried. Awaited last, once the result has passed every
+   * admission that could withhold it (review F5); when it throws, the result
+   * is withheld, so a write is never checked against a record that lacks it.
+   * It may resolve an undo: a fence that rose while the record was kept
+   * withholds the result, and the undo takes back what this commit alone
+   * added. Without it nothing is kept.
    */
-  noted?: (turn: GoogleToolsTurn, prints: GoogleNotePrints) => Promise<void>;
+  noted?: (turn: GoogleToolsTurn, prints: GoogleNotePrints) => Promise<(() => Promise<void>) | void>;
   /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads. Awaited, but
@@ -663,6 +678,15 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         // Fenced while it ran: Google's answer is withheld and nothing of it is kept.
         if (!live(flight)) return withheld();
         if (!("kind" in result)) return refusal(tool, training.recheck("release") ?? result);
+        // The note rule's record covers the chat from its first result on (#5126): kept before the mark, so a marked chat without it is a gap.
+        if (options.covered) {
+          try { await options.covered(turn); }
+          catch (error) {
+            report(() => `Gmail ${operation} result's chat not covered by the note rule, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_NOTED);
+          }
+          if (!live(flight)) return withheld();
+        }
         // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
         if (options.marked) {
           try { await options.marked(turn); }
@@ -671,15 +695,6 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
             return refusal(tool, NOT_MARKED);
           }
           // A mark written while the fence went up names a chat the owner did not review: disconnect reports it, and this result is withheld.
-          if (!live(flight)) return withheld();
-        }
-        // The note rule's record of what this result returned (#5126): kept before it returns, or nothing returns.
-        if (options.noted) {
-          try { await options.noted(turn, notePrintsOf(result)); }
-          catch (error) {
-            report(() => `Gmail ${operation} result not recorded for the note rule, result withheld: ${shown(error)}`);
-            return refusal(tool, NOT_NOTED);
-          }
           if (!live(flight)) return withheld();
         }
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.
@@ -740,6 +755,24 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         }
         // A call the fence refused or took records no audit line: the store it would land in is being emptied.
         if (!live(flight) || !result) return refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, DISCONNECTED);
+        // The note rule's record of what the result returned (#5126 review F5): committed only now, once nothing
+        // withholds it but a fence raised while it is kept, which takes the commit back with the result.
+        if (result.ok && options.noted) {
+          const delivered = result;
+          let undo: (() => Promise<void>) | void = undefined;
+          try { undo = await options.noted(turn, notePrintsOf(delivered.result)); }
+          catch (error) {
+            report(() => `Gmail ${parsed?.ok ? parsed.call.operation : delivered.tool} result not recorded for the note rule, result withheld: ${shown(error)}`);
+            result = refusal(delivered.tool, NOT_NOTED);
+          }
+          if (!live(flight)) {
+            if (undo) {
+              try { await undo(); }
+              catch (error) { report(() => `Gmail result withheld by disconnect, but its note rule record could not be taken back: ${shown(error)}`); }
+            }
+            return refusal(delivered.tool, DISCONNECTED);
+          }
+        }
         const answer = result;
         await audited(() => {
           let sessionId: string | null = null;

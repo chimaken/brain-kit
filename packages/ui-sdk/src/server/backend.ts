@@ -423,6 +423,12 @@ export interface BackendBridge {
   readBrainBase?(path: string): Promise<{ content: string; expectedBaseHash: string }>;
   applyBrain?(
     input: import("./brain-application.js").BrainApplicationInput,
+    /**
+     * The runtime-issued id of the tool call this application carries out,
+     * where the backend has one: a card the host raises for it names that
+     * call (#5126). Display correlation only, never authority.
+     */
+    sourceToolUseId?: string,
   ): Promise<import("./brain-application.js").BrainApplicationResult>;
   /**
    * Await before admitting any tool, by its name as the runtime calls it.

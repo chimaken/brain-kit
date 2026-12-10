@@ -4277,24 +4277,48 @@ brain word for word, 40 or more normalised words in a row
 whose `input` is `GoogleNoteBody`:
 
 ```ts
-{ request: "note_body", path: string | null, words: number }
+{
+  request: "note_body",
+  check: "copy" | "unverified",
+  path: string | null,
+  words: number,
+  preview: { field: string; text: string }[],
+  omitted: number,
+}
 ```
 
-`path` is where the write goes when it names a file (at most 1,024
-characters, else null), and `words` how many of its words repeat the mail
-(at least `GOOGLE_NOTE_RUN_WORDS`). The card carries no mail text; the write
-is the tool call named by its `sourceToolUseId`, and its `toolName` is that
-call's. The card's `toolUseId` starts `google-note-`; it is `rememberable:
-false` and never auto-allowed. It is raised only on an interactive turn of the
-owner's while one of the owner's clients is connected; voice, a lapsed turn
-and a turn with no owner's client get the refusal instead, and are never
-asked.
+`check` is `copy` for a write that repeats a mail from the chat, and
+`unverified` for a write of 40 or more words in a chat whose record of its
+mail is missing or damaged, which the host cannot check. `path` is where the
+write goes when it names a file (at most 1,024 characters, else null), and
+`words` how many of its words repeat the mail or, unverified, how many words
+it adds (at least `GOOGLE_NOTE_RUN_WORDS`). `preview` is the write itself, as
+plain text, field by field as the tool names them (`content`, `new_string`,
+`summary`, `tags`, `edits[0].new_string`, `files[1].content` and so on) and
+in the order the rule checks them: 1 to 64 parts, field names of at most 256
+characters, at most 32,768 characters in all. `omitted` counts the
+characters the preview leaves out past that bound; zero when it is whole. A
+client shows the preview as text, never as markup, and the owner reads what
+they allow. It holds what the write would put into the brain, which may be
+mail text already in the chat's transcript; it is a pending card's display
+data, never provider history.
+
+The card's `sourceToolUseId` names the call that would write: a backend's own
+write, or, on the server application route, the tool call the backend names
+in `applyBrain`'s second argument; a route call that names none gets an id of
+its own. Its `toolName` is that call's. The card's `toolUseId` starts
+`google-note-`; it is `rememberable: false` and never auto-allowed. It is
+raised only on an interactive turn of the owner's while one of the owner's
+clients is connected; voice, a lapsed turn and a turn with no owner's client
+get the refusal instead, and are never asked.
 
 Only a current Google owner answers it. Write it once is a `tool_approval`
 whose `updatedInput` is exactly `{ choice: "WRITE_ONCE" }`
 (`GOOGLE_NOTE_BODY_ANSWER_SCHEMA`), with no `forSession` and no `always`; Don't
 write is a `tool_denial`. Any other reply, and any voice-attributed grant,
 leaves the card pending, returns a resolution when supported and redelivers
-it. Write it once lets that one call run with the input it was asked about; a
-later write asks again. Nothing here enters provider history: the model sees
-only the call's result or its refusal.
+it. Write it once lets that one call run with the input it was asked about:
+asked again for the same call with that input, the host lets it go on without
+a second card, and a different input for it is a different write, asked about
+on its own. A later write asks again. Nothing here enters provider history:
+the model sees only the call's result or its refusal.

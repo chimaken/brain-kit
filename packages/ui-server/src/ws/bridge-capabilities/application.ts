@@ -49,10 +49,11 @@ export function createApplication(ctx: BridgeContext, self: () => BackendBridge,
       return readBrainApplicationBase(root, path, maskGuard ? { guard: maskGuard, tool: toolName("brain_read_base") } : undefined);
     },
     // The application waits for holds itself, so its refusals are recorded.
-    applyBrain: input => afterHolds(async () => {
+    applyBrain: (input, sourceToolUseId) => afterHolds(async () => {
       // The Google note rule (#5126), on the text this application would put into the brain, before anything else runs.
+      // Its card names the tool call the application carries out, where the backend names one (review F6).
       const operation = (input as { operation?: unknown }).operation;
-      const note = await self().googleNoteRule?.({ toolUseId: `application-${crypto.randomUUID()}`,
+      const note = await self().googleNoteRule?.({ toolUseId: sourceToolUseId || `application-${crypto.randomUUID()}`,
         toolName: typeof operation === "string" && operation in operationTools ? operationTools[operation as keyof typeof operationTools] : "brain_application", input });
       if (note) {
         const refused: BrainApplicationResult = { ok: false, code: "google_note_rule", message: note, changes: [] };

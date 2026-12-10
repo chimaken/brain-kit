@@ -756,7 +756,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
   // (`tool_approval` with exactly `{ choice: "WRITE_ONCE" }`) or Don't write (`tool_denial`), from the transcript
   // and the step's drill-in alike, and the transcript's card settles to one line saying which.
   test("Brain's note card answers Write it once or Don't write, and settles to one line (#5126)", () => {
-    const NOTE = { request: "note_body", path: "notes/voyage-to-pylos.md", words: 112 };
+    const LETTER = "Telemachus, the ship is provisioned and the crew will be at the harbour at first light.";
+    const NOTE = { request: "note_body", check: "copy", path: "notes/voyage-to-pylos.md", words: 112, preview: [{ field: "content", text: `# Voyage\n\n${LETTER}` }], omitted: 0 };
     const NOTE_ID = "google-note-loom";
     for (const [name, frame, line] of [
       ["Write it once: this whole mail goes into the note", { type: "tool_approval", toolUseId: NOTE_ID, turnId: "turn-ithaca", updatedInput: { choice: "WRITE_ONCE" }, channel: "card" },
@@ -768,6 +769,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       try {
         card.raise(NOTE_ID, "step-loom", NOTE);
         expect(card.view.container.querySelectorAll("[data-google-note-card]"), `NOTE_CARD_DRAWN ${location}`).toHaveLength(1);
+        // The card shows the exact write it asks about (review F6), wherever it is drawn.
+        expect(card.view.container.querySelector("[data-google-note-preview] [data-google-note-part-text]")?.textContent, `NOTE_PREVIEW_DRAWN ${location}`).toBe(`# Voyage\n\n${LETTER}`);
         expect(card.view.container.querySelectorAll("[data-google-read-approval], [data-google-training-warning]"), "it is not drawn as another Google card").toHaveLength(0);
         fireEvent.click(card.view.getByRole("button", { name }));
         expect(card.sent(), `NOTE_FRAME ${location} ${name}`).toEqual([frame]);
@@ -777,6 +780,13 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     // The Actions pane builds the same frame, and nothing for a value the note card does not offer.
     const tool = { id: NOTE_ID, name: "Write", input: NOTE, inputJson: JSON.stringify(NOTE), status: "pending_approval",
       approvalKind: "google", approvalTurnId: "turn-ithaca" } as unknown as ToolCall;
+    // The Actions pane draws the same card, the write included.
+    const pane = render(<ApprovalCard tool={tool} origin="this conversation" keys onDecide={() => {}} />);
+    try {
+      expect(pane.container.querySelector("[data-google-note-card] [data-google-note-preview] [data-google-note-part-text]")?.textContent, "NOTE_PREVIEW_DRAWN actions")
+        .toBe(`# Voyage\n\n${LETTER}`);
+      expect(pane.container.querySelector("[data-google-note-preview]")?.getAttribute("tabindex"), "NOTE_PREVIEW_KEYBOARD_REACHABLE actions").toBe("0");
+    } finally { pane.unmount(); }
     expect(approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "WRITE_ONCE" }).frame, "NOTE_ACTIONS_FRAME")
       .toEqual({ type: "tool_approval", toolUseId: NOTE_ID, updatedInput: { choice: "WRITE_ONCE" }, turnId: "turn-ithaca", channel: "card" });
     expect(approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "PROCEED" }).frame, "NOTE_ACTIONS_REFUSES_OTHER_VALUES").toBeNull();

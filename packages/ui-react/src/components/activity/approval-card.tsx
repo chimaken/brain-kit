@@ -195,11 +195,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
         <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
       </div>
     );
-    // Brain's note card (#5126): the transcript's card, Write it once or Don't write; no single-key answers.
+    // Brain's note card (#5126): the transcript's card, the write it shows included; Write it once or Don't write; no single-key answers.
     const note = GOOGLE_NOTE_BODY_SCHEMA.safeParse(p.tool.input);
     if (note.success) return (
       <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
-        <GoogleNoteBodyCard path={note.data.path} words={note.data.words}
+        <GoogleNoteBodyCard check={note.data.check} path={note.data.path} words={note.data.words} preview={note.data.preview} omitted={note.data.omitted}
           onAnswer={sending ? undefined : (answer) => decide(cardOf(), answer === "write", undefined, undefined,
             { choice: answer === "write" ? GOOGLE_NOTE_BODY_ALLOW : GOOGLE_NOTE_DONT_WRITE })} />
         <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>

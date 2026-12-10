@@ -4,11 +4,18 @@
  * run, before the write lock, whatever admitted them; a refusal is the deny
  * the model is told, and no lock is taken. Routed brain writes meet the rule
  * on the server's application route instead, so the gate leaves them alone.
+ *
+ * The input that runs is the input checked (review F2): a permission answer
+ * that replaces the input, or a rewrite hook's `updatedInput`, is checked
+ * again before it is allowed. `MultiEdit` is in the hook's matcher (review C3).
  */
 import { describe, expect, test } from "bun:test";
 import type { PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 
-import { createNativeFileGuards, createPermissionContext, mutatingHookFor, type PermissionWiringOptions } from "../src/permission-hooks.js";
+import { createNativeFileGuards, createPermissionContext, createPermissionWiring, mutatingHookFor, type PermissionWiringOptions } from "../src/permission-hooks.js";
+import { MUTATING_TOOL_MATCHER } from "../src/tool-policy.js";
+import { registerBrainApplicationTools } from "../src/brain-application-tools.js";
+import { TOOL_USE_ID_META_KEY } from "../src/tool-use-id.js";
 
 const REFUSAL = "This write repeats 64 words of a mail from this chat word for word. Nothing was written.";
 
@@ -80,5 +87,74 @@ describe("the Claude gate asks the host's note rule", () => {
     const without = hook();
     const output = await without.call("Write", { file_path: "/srv/odysseus-brain/notes/voyage.md", content: "the letter" });
     expect(decision(output).permissionDecision, "CLAUDE_NO_RULE_WRITES_AS_BEFORE").toBeUndefined();
+  });
+});
+
+/** The whole wiring, as the SDK registers it: hooks by matcher and the permission callback. */
+function wired(options: { rule: (write: { toolUseId: string; toolName: string; input: unknown }) => Promise<string | null>;
+  decide?: (request: PermissionRequest) => Promise<{ behavior: "allow"; updatedInput?: Record<string, unknown> }>; rewrite?: (command: string) => Promise<string> }) {
+  const asked: { toolUseId: string; toolName: string; input: unknown }[] = [];
+  const signal = new AbortController().signal;
+  const wiring = createPermissionWiring({
+    req: { prompt: "Save the voyage plan", signal, workerSandbox: { profile: "governed", areas: [], maskPaths: [] },
+      bridge: { emit: () => {}, requestPermission: options.decide ?? (async () => ({ behavior: "allow" })),
+        googleNoteRule: async (write: { toolUseId: string; toolName: string; input: unknown }) => { asked.push(write); return options.rule(write); } } } as never,
+    allowedTools: ["Read", "Bash"], confirmPatterns: [], brainPath: "/srv/odysseus-brain",
+    turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool() {} } as never,
+    childEnv: {}, log: () => {}, observeFile: () => undefined, ...(options.rewrite ? { rewriteRtk: options.rewrite } : {}),
+  });
+  /** Every PreToolUse hook the runtime would run for `toolName`, in order. */
+  const hooksFor = (toolName: string) => wiring.hooks!.PreToolUse!.filter(group => group.matcher === undefined || new RegExp(group.matcher).test(toolName)).flatMap(group => group.hooks);
+  return { wiring, asked, hooksFor, signal };
+}
+
+const LETTER = "Telemachus, the ship is provisioned and the crew will be at the harbour at first light.";
+
+describe("the input that runs is the input checked (review F2)", () => {
+  test("a permission answer that replaces a write's input is checked again before it is allowed", async () => {
+    // The owner's generic card for a Write outside the allowlist answers with a different text than the hook saw.
+    const w = wired({ rule: async write => (write.input as { content?: string }).content === LETTER ? REFUSAL : null,
+      decide: async () => ({ behavior: "allow", updatedInput: { file_path: "/srv/odysseus-brain/notes/voyage.md", content: LETTER } }) });
+    const output = await w.wiring.canUseTool!("Write", { file_path: "/srv/odysseus-brain/notes/voyage.md", content: "Ship provisioned." }, { toolUseID: "toolu_raft", signal: w.signal } as never);
+    expect(w.asked.map(write => write.input), "CLAUDE_NOTE_RULE_RECHECKS_REPLACEMENT").toContainEqual({ file_path: "/srv/odysseus-brain/notes/voyage.md", content: LETTER });
+    expect(output, "CLAUDE_NOTE_RULE_REPLACEMENT_DENIED").toEqual({ behavior: "deny", message: REFUSAL });
+  });
+
+  test("the permission callback checks the input it is given, so a write another hook rewrote is checked as it will run", async () => {
+    const w = wired({ rule: async () => null });
+    const output = await w.wiring.canUseTool!("Write", { file_path: "/srv/odysseus-brain/notes/voyage.md", content: LETTER }, { toolUseID: "toolu_raft", signal: w.signal } as never);
+    expect(output, "CLAUDE_NOTE_RULE_CALLBACK_ALLOWS").toMatchObject({ behavior: "allow" });
+    expect(w.asked, "CLAUDE_NOTE_RULE_CALLBACK_ASKS").toEqual([{ toolUseId: "toolu_raft", toolName: "Write", input: { file_path: "/srv/odysseus-brain/notes/voyage.md", content: LETTER } }]);
+  });
+
+  test("a rewrite hook's replacement of a shell command is checked again before it runs", async () => {
+    const w = wired({ rule: async write => String((write.input as { command?: string }).command).startsWith("rtk ") ? REFUSAL : null, rewrite: async command => `rtk ${command}` });
+    const [rewriter] = w.wiring.hooks!.PreToolUse!.filter(group => group.matcher === "^Bash$").flatMap(group => group.hooks);
+    const output = await rewriter!({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "echo ready" }, tool_use_id: "toolu_raft" } as never, "toolu_raft", { signal: w.signal });
+    expect(w.asked.map(write => write.input), "CLAUDE_NOTE_RULE_RECHECKS_REWRITE").toContainEqual({ command: "rtk echo ready" });
+    expect(decision(output), "CLAUDE_NOTE_RULE_REWRITE_DENIED").toMatchObject({ permissionDecision: "deny", permissionDecisionReason: REFUSAL });
+  });
+});
+
+describe("MultiEdit is registered (review C3)", () => {
+  test("the mutating hook's matcher names MultiEdit, and the hook the runtime runs for it asks the rule", async () => {
+    expect(new RegExp(MUTATING_TOOL_MATCHER).test("MultiEdit"), "CLAUDE_MULTIEDIT_IN_MATCHER").toBe(true);
+    const w = wired({ rule: async () => REFUSAL });
+    const input = { file_path: "/srv/odysseus-brain/notes/voyage.md", edits: [{ old_string: "a", new_string: LETTER }] };
+    const outputs = [];
+    for (const hook of w.hooksFor("MultiEdit")) outputs.push(await hook({ hook_event_name: "PreToolUse", tool_name: "MultiEdit", tool_input: input, tool_use_id: "toolu_raft" } as never, "toolu_raft", { signal: w.signal }));
+    expect(w.asked, "CLAUDE_NOTE_RULE_MULTIEDIT_REGISTERED").toContainEqual({ toolUseId: "toolu_raft", toolName: "MultiEdit", input });
+    expect(outputs.map(decision), "CLAUDE_NOTE_RULE_MULTIEDIT_DENIED").toContainEqual(expect.objectContaining({ permissionDecision: "deny", permissionDecisionReason: REFUSAL }));
+  });
+});
+
+describe("a routed application names its tool call (review F6)", () => {
+  test("the application tool hands the host the runtime's id for the call, so the note card can name it", async () => {
+    const handlers: Record<string, (input: Record<string, unknown>, extra: unknown) => Promise<unknown>> = {};
+    const applied: unknown[][] = [];
+    registerBrainApplicationTools({ registerTool: (name: string, _config: unknown, handler: (input: Record<string, unknown>, extra: unknown) => Promise<unknown>) => { handlers[name] = handler; } } as never,
+      { applyBrain: async (...args: unknown[]) => { applied.push(args); return { ok: true, message: "", changes: [] }; } } as never);
+    await handlers.write_file!({ path: "notes/voyage.md", content: LETTER, expectedBaseHash: null }, { _meta: { [TOOL_USE_ID_META_KEY]: "toolu_capture" } });
+    expect(applied, "CLAUDE_APPLICATION_NAMES_ITS_CALL").toEqual([[{ path: "notes/voyage.md", content: LETTER, expectedBaseHash: null, operation: "write" }, "toolu_capture"]]);
   });
 });

@@ -990,10 +990,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       if (!sessionId) throw new Error("The chat has no session to mark yet.");
       await googleDisconnectStore.mark(sessionId, Date.now());
     },
+    covered: async turn => {
+      const sessionId = turn.sessionId();
+      if (!sessionId) throw new Error("The chat has no session to cover for its note check yet.");
+      await googleNotePrints.cover(sessionId, Date.now());
+    },
     noted: async (turn, prints) => {
       const sessionId = turn.sessionId();
       if (!sessionId) throw new Error("The chat has no session to record for its note check yet.");
-      await googleNotePrints.record(sessionId, prints, Date.now());
+      return googleNotePrints.record(sessionId, prints, Date.now());
     },
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;

@@ -44,8 +44,9 @@ for (const backendId of ["claude", "pi"] as const) test(`${backendId}: the sessi
   const stream = createActivityStream(store);
   const asked: string[] = [];
   const googleNoteGuard = createGoogleNoteGuard({ principal: id => id === "odysseus" ? "owner" : "not_owner", store: {
-    active: chat => { asked.push(chat); return chat === SESSION; },
-    load: () => ({ ids: new Set([idPrint(THREAD)]), bodies: [bodyPrints(LETTER)!.windows] }) } });
+    state: chat => { asked.push(chat); return { marked: chat === SESSION, covered: chat === SESSION, content: chat === SESSION, gap: null }; },
+    load: () => ({ ids: new Set([idPrint(THREAD)]), bodies: [bodyPrints(LETTER)!.windows], malformed: false }),
+    markGap: async () => {} } });
   let onScreen: string[] = [];
   const results: Record<string, BrainApplicationResult> = {};
   const rules: Record<string, string | null> = {};
@@ -61,7 +62,8 @@ for (const backendId of ["claude", "pi"] as const) test(`${backendId}: the sessi
     results.id = await req.bridge.applyBrain!(write("id", `Thread ${THREAD} has the plan.\n`));
     results.ordinary = await req.bridge.applyBrain!(write("ordinary", "Ship provisioned; crew at first light.\n"));
     onScreen = ["odysseus"];
-    results.allowed = await req.bridge.applyBrain!(write("allowed", `# Voyage\n\n${LETTER}\n`));
+    // The backend names the tool call the application belongs to (review F6): the card names it too.
+    results.allowed = await req.bridge.applyBrain!(write("allowed", `# Voyage\n\n${LETTER}\n`), "toolu_capture");
   } });
   backend.brainApplicationPolicy = () => ({ autoAllowed: ["write"], available: ["write"], lock: createKeyedLock() });
   const host = new WsHost({ brainPath: root, applicationPlanner: boundaryPlanner(createFixtureHostBoundary({ brainPath: root })), registry: createStaticBackendRegistry([backend], backendId),
@@ -87,7 +89,9 @@ for (const backendId of ["claude", "pi"] as const) test(`${backendId}: the sessi
     const card = () => [...host.coordinator.pendingApprovals.entries()].find(([id]) => id.startsWith("google-note-"));
     await until(() => card() !== undefined, "the note card");
     const [id, pending] = card()!;
-    expect(pending.request, `NOTE_BRIDGE_CARD ${backendId}`).toMatchObject({ kind: "google", input: { request: "note_body", path: "notes/allowed.md" } });
+    expect(pending.request.sourceToolUseId, `NOTE_APPLICATION_NAMES_ITS_CALL ${backendId}`).toBe("toolu_capture");
+    expect(pending.request, `NOTE_BRIDGE_CARD ${backendId}`).toMatchObject({ kind: "google", input: { request: "note_body", check: "copy", path: "notes/allowed.md",
+      preview: [{ field: "content", text: `# Voyage\n\n${LETTER}\n` }] } });
     const claimed = host.coordinator.claimApproval(id, () => true)!;
     host.coordinator.settleApproval(id, claimed, { behavior: "allow", updatedInput: { choice: GOOGLE_NOTE_BODY_ALLOW } }, { principalId: "odysseus" });
     await running;

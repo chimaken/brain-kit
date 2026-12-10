@@ -496,21 +496,45 @@ export const GOOGLE_NOTE_RUN_WORDS = 40;
  */
 export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
 
-/** Bounds of the note card's own fields. */
-export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024 });
+/**
+ * Bounds of the note card's own fields. The preview holds at most one mail
+ * body's worth of text, as the model sees one (32,768 characters), in at most
+ * 64 named fields; a longer write shows its start and says how much it leaves
+ * out.
+ */
+export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024, previewChars: 32_768, previewParts: 64, fieldChars: 256 });
+
+/**
+ * What the note card asks about. `copy`: the write repeats a mail from this
+ * chat word for word, {@link GOOGLE_NOTE_RUN_WORDS} or more words in a row.
+ * `unverified`: the chat holds Google data but its record of the mail it read
+ * is missing or damaged, so a write of that many words cannot be checked.
+ */
+export const GOOGLE_NOTE_CHECKS = ["copy", "unverified"] as const;
 
 /**
  * Brain's note card (#5126): a `google` permission request with
  * `request: "note_body"`. A write would put text into the brain that repeats
  * a mail from this chat word for word, at least {@link GOOGLE_NOTE_RUN_WORDS}
- * words in a row. `path` is where it would go, when the write names one;
- * `words` is how many of its words repeat that mail. Content-free: the card
- * carries no mail text, and the write itself is the tool call it belongs to.
+ * words in a row (`check: "copy"`), or that Brain cannot check (`check:
+ * "unverified"`). `path` is where it would go, when the write names one;
+ * `words` is how many of its words repeat that mail, or, unverified, how many
+ * words it adds. `preview` is the write itself, field by field as the tool
+ * names them and in the order they are written, as plain text: what the
+ * owner allows is what the card shows. `omitted` counts the characters the
+ * preview leaves out once it reaches its bound; zero when it is whole.
  */
 export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
   request: z.literal("note_body"),
+  check: z.enum(GOOGLE_NOTE_CHECKS),
   path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
   words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
+  preview: z.array(z.strictObject({
+    field: z.string().min(1).max(GOOGLE_NOTE_LIMITS.fieldChars),
+    text: z.string().max(GOOGLE_NOTE_LIMITS.previewChars),
+  })).min(1).max(GOOGLE_NOTE_LIMITS.previewParts)
+    .refine(parts => parts.reduce((total, part) => total + part.text.length, 0) <= GOOGLE_NOTE_LIMITS.previewChars, "The preview holds more than its bound."),
+  omitted: z.number().int().nonnegative(),
 });
 export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
 

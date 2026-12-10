@@ -1935,11 +1935,21 @@ signatures (every public export and the types it is made of)
     export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps): import("react").JSX.Element;
   GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
     export interface GoogleNoteBodyCardProps {
+        check: GoogleNoteCheck;
         path: string | null;
         words: number;
+        preview: readonly GoogleNotePreviewPart[];
+        omitted: number;
         answer?: GoogleNoteBodyAnswer;
         closed?: GoogleReadClosure;
         onAnswer?: (answer: GoogleNoteBodyAnswer) => void;
+    }
+  GoogleNoteCheck (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteCheck = "copy" | "unverified";
+  GoogleNotePreviewPart (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNotePreviewPart {
+        field: string;
+        text: string;
     }
   GoogleReadAnswer (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export interface GoogleReadAnswer {

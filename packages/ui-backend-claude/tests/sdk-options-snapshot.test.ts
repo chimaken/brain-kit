@@ -56,6 +56,8 @@ afterEach(() => { testHome?.dispose(); testHome = undefined; });
  * `approval_denied`. Rosters, allowlists and autonomous modes stay byte-identical.
  * #5126 re-records only that Gmail bullet again in the same four modes: the note's
  * source line and that Gmail ids go only there. Everything else stays byte-identical.
+ * #5126's review adds `MultiEdit` to the mutating PreToolUse hook's matcher in
+ * every mode that registers it; nothing the provider is sent changes.
  * Regenerate it only for a reviewed, intended change to
  * the roster, allowlist or system prompt, and say so in the PR.
  */

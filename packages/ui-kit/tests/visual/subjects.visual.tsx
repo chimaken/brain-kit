@@ -766,16 +766,21 @@ const GOOGLE_TRAINING: [story: unknown, name: string, width: 320 | 760 | 1280, h
   [gTraining.ConfirmedOpenNarrow, "google-training-confirmed-open-phone", 320, 760],
 ];
 // Brain's note card (#5126), on the same matrix: the pending card for a named
-// note and for a deep path that must wrap at 320px, and the answered line for
-// each answer. These catch a fact that lost its caption, a path that escaped
-// the card or a line that grew a second row.
+// note, for an update spread over several fields and for a deep path that
+// must wrap at 320px, the unchecked write, and the answered line for each
+// answer. These catch a fact that lost its caption, a path that escaped the
+// card, a preview that grew the card instead of scrolling, or a line that
+// grew a second row.
 const GOOGLE_NOTE: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
-  [gNote.Pending, "google-note-pending", 760, 480],
-  [gNote.PendingNarrow, "google-note-pending-phone", 320, 640],
-  [gNote.DeepPathNarrow, "google-note-deep-path-phone", 320, 700],
+  [gNote.Pending, "google-note-pending", 760, 820],
+  [gNote.PendingNarrow, "google-note-pending-phone", 320, 1040],
+  [gNote.FieldsNarrow, "google-note-fields-phone", 320, 1040],
+  [gNote.DeepPathNarrow, "google-note-deep-path-phone", 320, 1100],
+  [gNote.Unverified, "google-note-unverified", 760, 760],
+  [gNote.UnverifiedNarrow, "google-note-unverified-phone", 320, 980],
   [gNote.Written, "google-note-written", 760, 120],
   [gNote.NotWrittenNarrow, "google-note-not-written-phone", 320, 120],
-  [gNote.WrittenOpenNarrow, "google-note-written-open-phone", 320, 700],
+  [gNote.WrittenOpenNarrow, "google-note-written-open-phone", 320, 1100],
 ];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {

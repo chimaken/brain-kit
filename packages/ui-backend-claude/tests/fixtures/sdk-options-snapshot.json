@@ -156,7 +156,7 @@
     "hooks": {
       "PreToolUse": [
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {
@@ -379,7 +379,7 @@
           "hooks": 1
         },
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {
@@ -573,7 +573,7 @@
     "hooks": {
       "PreToolUse": [
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {
@@ -805,7 +805,7 @@
     "hooks": {
       "PreToolUse": [
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {
@@ -965,7 +965,7 @@
           "hooks": 1
         },
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {
@@ -1062,7 +1062,7 @@
           "hooks": 1
         },
         {
-          "matcher": "^(Bash|Edit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
+          "matcher": "^(Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__brain-ui__brain_add|mcp__brain-ui__brain_update|mcp__brain-ui__brain_archive|mcp__brain__brain_add|mcp__brain__brain_update|mcp__brain__brain_archive|mcp__brain__.*)$",
           "hooks": 1
         },
         {

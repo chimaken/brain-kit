@@ -281,7 +281,8 @@ describe("always-allow grants over the ws bridge", () => {
     for (const final of ["write", "deny"] as const) {
       const { backend, controls } = permissionBackend(); setBackendForTests(backend);
       const { host, client } = await startTurn(controls);
-      const request = { toolName: "Write", kind: "google" as const, input: { request: "note_body", path: "notes/voyage.md", words: 64 } };
+      const request = { toolName: "Write", kind: "google" as const, input: { request: "note_body", check: "copy", path: "notes/voyage.md", words: 64,
+        preview: [{ field: "content", text: "Telemachus, the ship is provisioned and the crew will be at the harbour at first light." }], omitted: 0 } };
       let decision: PermissionDecision | null = null;
       const pending = controls[0]!.request(request, "google-note").then(value => { decision = value; });
       try {

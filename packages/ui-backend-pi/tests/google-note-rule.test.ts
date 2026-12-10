@@ -4,7 +4,8 @@
  * host admission the governed worker's RPC and the in-process binding share;
  * a refusal is the deny the model is told. Routed brain writes meet the rule
  * on the server's application route instead, so the in-process gate leaves
- * them to it.
+ * them to it. The input that runs is the input checked (review F2): an
+ * approval that edits the call is checked as edited.
  */
 import { describe, expect, test } from "bun:test";
 import { createPermissionGate, decidePiToolPermission } from "../src/permission-gate.js";
@@ -41,6 +42,14 @@ describe("the pi gate asks the host's note rule", () => {
     const without = turnWith();
     expect(await decidePiToolPermission(options(without.turn), "write_file", { path: "notes/voyage.md", content: "the letter" }, "toolu_raft"), "PI_NO_RULE_WRITES_AS_BEFORE")
       .toEqual({ behavior: "allow" });
+  });
+
+  test("an approval that edits the call: the rule sees the edited input, which is the input that runs", async () => {
+    const { turn, asked } = turnWith(async write => String((write.input as { command?: string }).command).includes("letter") ? REFUSAL : null, {
+      requestPermission: async () => ({ behavior: "allow", updatedInput: { command: "ls notes/the-letter.md" } }) });
+    const decision = await decidePiToolPermission({ ...options(turn), confirmPatterns: [/^rm /] }, "bash", { command: "rm notes/voyage.md" }, "toolu_raft");
+    expect(asked.map(write => write.input), "PI_NOTE_RULE_SEES_EDIT").toEqual([{ command: "ls notes/the-letter.md" }]);
+    expect(decision, "PI_NOTE_RULE_EDIT_DENIED").toEqual({ behavior: "deny", message: REFUSAL });
   });
 
   test("the in-process gate leaves a routed brain write to the server's application route", async () => {

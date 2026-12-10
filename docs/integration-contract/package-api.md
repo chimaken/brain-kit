@@ -1201,10 +1201,15 @@ is a training warning draws `GoogleTrainingWarningCard`, and
   asked.
 - `GOOGLE_NOTE_SOURCE_LINE`: the source line's format, as the fixed system
   brief states it.
-- `GOOGLE_NOTE_LIMITS` (`{ pathChars: 1024 }`).
+- `GOOGLE_NOTE_LIMITS` (`{ pathChars: 1024, previewChars: 32768,
+  previewParts: 64, fieldChars: 256 }`): the path, and the preview's
+  characters, fields and field names.
+- `GOOGLE_NOTE_CHECKS` (`["copy", "unverified"]`): what the card asks about.
 - `GoogleNoteBody` (`GOOGLE_NOTE_BODY_SCHEMA`): strict `{ request:
-  "note_body", path: string | null, words }`, `words` an integer of at least
-  `GOOGLE_NOTE_RUN_WORDS`.
+  "note_body", check, path: string | null, words, preview, omitted }`.
+  `words` is an integer of at least `GOOGLE_NOTE_RUN_WORDS`; `preview` is 1
+  to 64 `{ field, text }` parts holding together at most 32,768 characters;
+  `omitted` a non-negative integer.
 - The answer: `GOOGLE_NOTE_BODY_ALLOW` (`"WRITE_ONCE"`) and
   `GOOGLE_NOTE_BODY_ANSWER_SCHEMA`, strict `{ choice: "WRITE_ONCE" }`.
 
@@ -1213,18 +1218,32 @@ is a training warning draws `GoogleTrainingWarningCard`, and
 On the backend seam (`BackendBridge`, `packages/ui-sdk/src/server/backend.ts`),
 the optional `googleNoteRule(write: { toolUseId, toolName, input })` resolves
 null when the write may go on as given, or the refusal the model is told. A
-backend asks it before a native write, an edit or a shell command runs; a host
-without it leaves every write as before.
+backend asks it before a native write, an edit or a shell command runs, and
+again on the input that will run whenever a permission answer or a rewrite
+hook replaced it; a host without it leaves every write as before.
+`applyBrain(input, sourceToolUseId?)` gains an optional second argument: the
+runtime-issued id of the tool call the application carries out, which a card
+the host raises for it names. Display correlation only, never authority; a
+backend that leaves it out still applies.
+
+`@schlessera/brain-ui-sdk/internal` adds `decodeCharacterReferences(text)`
+(`packages/ui-sdk/src/server/character-references.ts`), first-party sharing
+under the internal entry's classification: every HTML character reference
+decoded once, closed or not.
 
 `@schlessera/brain-ui-kit` exports `GoogleNoteBodyCard`
 (`GoogleNoteBodyCardProps`, `packages/ui-kit/src/google/GoogleNoteBodyCard.tsx`):
-a required `path` (string or null) and `words`, and optional `answer`
-(`GoogleNoteBodyAnswer`, `"write" | "decline"`), `closed`
-(`GoogleReadClosure`) and `onAnswer(answer)`.
+a required `check` (`GoogleNoteCheck`, `"copy" | "unverified"`), `path`
+(string or null), `words`, `preview` (`GoogleNotePreviewPart[]`, `{ field,
+text }`) and `omitted`, and optional `answer` (`GoogleNoteBodyAnswer`,
+`"write" | "decline"`), `closed` (`GoogleReadClosure`) and `onAnswer(answer)`.
+A `GoogleNoteBody` without its `request` is its props.
 
 `@schlessera/brain-ui-react` adds no export name. A `google` card whose input
-is a note card draws `GoogleNoteBodyCard`, and `ToolCall.googleAnswer.choice`
-(display only) is then `"WRITE_ONCE"` or `"DONT_WRITE"`, which is never sent.
+is a note card draws `GoogleNoteBodyCard`, the write it shows included, in the
+transcript, a step's drill-in and the Actions pane, and
+`ToolCall.googleAnswer.choice` (display only) is then `"WRITE_ONCE"` or
+`"DONT_WRITE"`, which is never sent.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 

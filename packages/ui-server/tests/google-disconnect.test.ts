@@ -166,6 +166,7 @@ async function fixture(options: FixtureOptions = {}) {
     // As app.ts records it: one google_call governance event per call.
     audit: async (scope, event) => { await governance.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null }); },
     withdrawCard: toolUseId => { withdrawn.push(toolUseId); return true; },
+    covered: turn => notes.cover(turn.sessionId()!, Date.parse("2026-07-12T09:05:00Z")),
     noted: (turn, prints) => notes.record(turn.sessionId()!, prints, Date.parse("2026-07-12T09:05:00Z")),
     ...(marked === false ? {} : { marked: (turn: GoogleToolsTurn) => marked ? marked(turn, () => mark(turn)) : mark(turn) }) });
   const removals: SessionHistoryRemovalRequest[] = [];
@@ -282,8 +283,9 @@ describe("the chat marker", () => {
     const retired = await f.deletion.delete({ operationId: "delete-voyage", principalId: f.owner, target: { sessionId: "voyage" }, expected: { backendId: "claude", generation: 1 } });
     expect(retired.status, "GOOGLE_CHAT_RETIRED").toBe("retired");
     expect(await f.store.mark("voyage", Date.now()).then(() => "marked", (error: Error) => error.name), "GOOGLE_RETIRED_CHAT_REFUSES_A_MARK").toBe("ChatRetiredError");
+    // The note rule's cover of the chat (#5126) is kept just before its mark, so the retired chat refuses that first.
     expect(await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RETIRED_CHAT_GETS_NO_RESULT")
-      .toMatchObject({ ok: false, error: { reason: "chat_not_marked" } });
+      .toMatchObject({ ok: false, error: { code: "recording_unavailable", reason: "note_record_unavailable" } });
   });
 
   test("google marker: chat deletion removes the mark with the chat", async () => {
@@ -327,6 +329,10 @@ describe("the chat marker", () => {
     cleanups.push(() => after.close());
     expect(after.query("SELECT session_id, marked_at FROM google_chat_markers ORDER BY session_id").all(), "GOOGLE_MARKERS_BACKFILLED").toEqual([
       { session_id: "ithaca", marked_at: 3000 }, { session_id: "ogygia", marked_at: 1000 }, { session_id: "scheria", marked_at: 2000 }, { session_id: "voyage", marked_at: 1000 }]);
+    // Each backfilled chat received Google results before the note rule's record began (#5126 review F4): its coverage is a gap, never "no mail".
+    expect(after.query("SELECT session_id, kind, key, recorded_at FROM google_note_prints ORDER BY session_id").all(), "NOTE_HISTORICAL_GAPS_MARKED").toEqual([
+      { session_id: "ithaca", kind: "gap", key: "predates_record", recorded_at: 3000 }, { session_id: "ogygia", kind: "gap", key: "predates_record", recorded_at: 1000 },
+      { session_id: "scheria", kind: "gap", key: "predates_record", recorded_at: 2000 }, { session_id: "voyage", kind: "gap", key: "predates_record", recorded_at: 1000 }]);
   });
 });
 

@@ -951,8 +951,9 @@ it returned and, for a `content` result, a content mark and the hash of every
 run of 40 consecutive normalised words of each message body. No text is kept.
 In a chat with a content mark, every write that would put text into the brain
 is checked on both backends: a native write, edit or notebook edit, a brain
-write tool, a server application and a shell command. A chat with no content
-result writes as before.
+write tool, a server application and a shell command, each on every text it
+persists (the path, the body, and every frontmatter field) and on the input
+that will actually run. A chat with no Google data writes as before.
 
 - **The threshold is 40 normalised words in a row** shared with one result's
   body (`GOOGLE_NOTE_RUN_WORDS`). An English sentence runs 15 to 20 words, so
@@ -963,14 +964,28 @@ result writes as before.
   as a copy of that mail too. A mail shorter than 40 words can be copied
   whole: it is no longer than a short quote.
 - **Over it**, the owner's card asks on an interactive turn while one of the
-  owner's screens is connected; allowing writes that one call as it is, and a
-  later write asks again. Declined or unanswered, voice, a turn no owner can
-  see and a shell command (which a card cannot show) refuse with the
-  guidance: facts, a summary, quotes under 40 words, and the source line.
+  owner's screens is connected, and shows the exact write as plain text.
+  Allowing writes that one call with the input the card showed: asked again
+  for the same input it goes on, any other input is asked about on its own,
+  and a later write asks again. Declined or unanswered, voice, a turn no
+  owner can see and a shell command (which a card cannot show) refuse with
+  the guidance: facts, a summary, quotes under 40 words, and the source line.
+- **Only a delivered result counts.** A chat is covered by its record before
+  it is first marked as holding Google data, and a result's hashes are
+  committed once nothing can withhold it: a result withheld for its taint,
+  the training release or a disconnect keeps nothing, and earlier results'
+  hashes stay.
+- **Unknown coverage is never "no mail".** A marked chat whose record is
+  missing, a record with a damaged row, and a chat that held Google results
+  before the record began (migration 109 marks these) cannot be checked. The
+  cause is recorded on the chat and logged once, and there every write of 40
+  or more words asks the owner, with the card saying Brain cannot check it;
+  voice, an unseen turn and a shell command refuse.
 - **Never in a note, even on request:** raw message headers, Gmail's metadata
-  fields by name (`labelIds`, `historyId`, `internalDate`, `attachmentIds`),
-  user label ids, and a Gmail id from the chat's results anywhere but the
-  source line. These refuse with no card.
+  fields (`labelIds`, `historyId`, `internalDate`, `attachmentIds`) where they
+  appear as a field (a `key: value` line, a JSON or YAML key; prose that names
+  one is the owner's), user label ids, and a Gmail id from the chat's results
+  anywhere but the source line. These refuse with no card.
 - **The source line**, at the end of the note:
   `Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>`,
   each field but the thread optional, and Gmail's web link after it. A web
@@ -978,20 +993,27 @@ result writes as before.
   address in place of the display name. The host's Gmail payloads carry no
   `viewUrl` today, so the model can fill that field only once a result
   carries one.
-- **Normalisation** decodes JSON escapes, HTML character references and tags
-  and percent-encoding, folds compatibility forms, drops invisible
-  characters and case, and splits words on everything else, so the obvious
+- **Normalisation** decodes JSON escapes, every HTML character reference
+  (named, decimal and hex, closed or not, doubly encoded) and tags and
+  percent-encoding, folds compatibility forms, drops invisible characters,
+  list syntax (numbered, lettered and roman markers, nested or bracketed,
+  task boxes) and case, and splits words on everything else, so the obvious
   re-encodings of a copy still match.
 - **Residual risks.** The check sees one write at a time, its fields in
-  order (a capture's title and content, a multi-edit's edits, a staged
-  change's files), so a copy split across them still counts. It misses a copy
-  split over several writes or edits, each under 40 words in a row; a copy
-  with a word slipped in every 39 words or fewer; a paraphrase or a
-  translation; base64, hex, rot13, quoted-printable or look-alike letters; a
-  Gmail id shorter than eight hex digits or split apart; and a shell command
-  that assembles the text at run time (a script it wrote earlier, a file
-  outside the brain). Each needs the model to work around a rule it was told,
-  and each still leaves the note in the owner's brain, where they can see it.
+  order (paths, then frontmatter with the title and summary last, then the
+  body), so a copy split across them still counts unless another field is
+  put between two of its parts. It misses a copy split over several writes
+  or edits, each under 40 words in a row; a copy with a word slipped in every
+  39 words or fewer; a paraphrase or a translation; base64, hex, rot13,
+  quoted-printable or look-alike letters; a Gmail id shorter than eight hex
+  digits or split apart; a shell command that assembles the text at run time
+  (a script it wrote earlier, a file outside the brain); and, on Claude, an
+  auto-allowed call whose input a hook from the brain's own project settings
+  rewrites, which the backend's hooks never see. List syntax falls away on
+  both sides, so a lone letter or number before a full stop does too, and a
+  copy that changes such a full stop to a comma breaks its run there. Each
+  needs the model to work around a rule it was told, and each still leaves
+  the note in the owner's brain, where they can see it.
 
 ## 11. Testing
 

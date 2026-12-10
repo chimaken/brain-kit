@@ -14,17 +14,19 @@
  * - **Id hashes** of every Gmail thread, message and draft id a result of
  *   either view returned (`idPrints`).
  * - **A content mark**: the chat received a content result. Only such a chat
- *   is checked; any other writes exactly as before.
+ *   is checked for a copy; any other writes exactly as before.
  *
- * What a write is checked for (`judgeNoteWrite`), on the text it would put
- * into the brain (`noteWriteTexts`): a new file's content, an edit's new
- * text, a capture's content and title, an update's appended text and summary,
- * a shell command's text.
+ * What a write is checked for (`judgeNoteWrite`), on every text it would put
+ * into the brain (`noteWriteTexts`): the path it names, and each field it
+ * persists, in the order the document holds them: a new file's content, an
+ * edit's new text, a capture's title, type, tags and content, an update's
+ * summary, tags, dates and appended text, every other frontmatter value, a
+ * shell command's text.
  *
  * 1. **Never in a note, whatever anyone allows:** raw message headers (two or
  *    more distinct transport or MIME header lines, `RAW_HEADERS`), Gmail's
- *    metadata fields by name (`labelIds`, `historyId`, `internalDate`,
- *    `attachmentId(s)` and their snake-case spellings), a user label id
+ *    metadata fields where they appear as a field (`labelIds: …`, a JSON or
+ *    YAML key; prose that names one is the owner's), a user label id
  *    (`Label_12`), and a Gmail id from this chat's results anywhere but a
  *    source line. A line that starts `Source: Gmail` and is not a valid
  *    source line, or one that is not at the end, is refused too. Each is
@@ -34,49 +36,66 @@
  *    result's body needs the owner's card (`./note-guard.ts`).
  *
  * Normalisation (`noteWords`), applied alike to bodies and writes, so the
- * obvious re-encodings of the same text match: JSON escapes, HTML character
- * references and tags, percent-encoding, Unicode compatibility forms (NFKC),
- * invisible characters, letter case, and everything that is not a letter, a
- * mark or a digit (punctuation, Markdown, quote markers, line breaks and
- * spacing) all fall away. What it does not catch is listed in the plan as a
- * residual: a copy split across several writes or interleaved with other
- * words every fewer than forty words, translation or paraphrase, and
+ * obvious re-encodings of the same text match: JSON escapes, every HTML
+ * character reference (named, decimal and hex, closed or not, doubly
+ * encoded) and tags, percent-encoding, Unicode compatibility forms (NFKC),
+ * invisible characters, list syntax (numbered, lettered and roman markers,
+ * nested or bracketed, task boxes), letter case, and everything that is not
+ * a letter, a mark or a digit (punctuation, Markdown, quote markers, line
+ * breaks and spacing) all fall away. What it does not catch is listed in the
+ * plan as a residual: a copy split across several writes or interleaved with
+ * other words every fewer than forty words, translation or paraphrase, and
  * encodings such as base64, hex, rot13, quoted-printable or look-alike
  * letters.
  */
 import { createHash } from "node:crypto";
 import { brainApplicationInput } from "@schlessera/brain-ui-sdk/server";
-import { GOOGLE_NOTE_RUN_WORDS, GOOGLE_NOTE_SOURCE_LINE, type GmailContentMessagePayload, type GmailReadPayload, type GmailSearchPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { decodeCharacterReferences } from "@schlessera/brain-ui-sdk/internal";
+import { GOOGLE_NOTE_LIMITS, GOOGLE_NOTE_RUN_WORDS, GOOGLE_NOTE_SOURCE_LINE, type GmailContentMessagePayload, type GmailReadPayload, type GmailSearchPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 export { GOOGLE_NOTE_RUN_WORDS };
 
 /** Bytes kept of each window's hash: 64 bits, so an unrelated match is not a practical concern. */
 const PRINT_BYTES = 8;
 
-const NAMED_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
-
 function codePoint(value: number, raw: string): string {
   return Number.isInteger(value) && value > 0 && value <= 0x10ffff && (value < 0xd800 || value > 0xdfff) ? String.fromCodePoint(value) : raw;
 }
 
+/** How often references are decoded again: a doubly or triply encoded one still decodes, and a text cannot make the loop run on. */
+const REFERENCE_PASSES = 4;
+
 /**
- * The words of `text` as the rule compares them: escapes and markup decoded,
- * compatibility forms folded, invisible characters dropped, lower case, and
- * split on everything that is not a letter, a combining mark or a digit.
+ * List syntax standing alone before a space: a numbered, lettered or roman
+ * marker (`1.`, `1)`, `1.2.`, `a)`, `B.`, `iv.`), a bracketed one (`(3)`,
+ * `(c)`) or a task box (`[ ]`, `[x]`). It falls away wherever it stands, not
+ * only at a line's start, so a list rewrapped into prose and prose split
+ * into a list still match; a lone letter or number before a full stop goes
+ * with it, on both sides alike.
+ */
+const LIST_MARKER = /(^|\s)(?:(?:\d{1,3}(?:\.\d{1,3}){0,3}|[A-Za-z]|[ivxIVX]{2,6})[.)]|\((?:\d{1,3}|[A-Za-z]|[ivxIVX]{2,6})\)|\[[ xX]\])(?=\s|$)/g;
+
+/**
+ * The words of `text` as the rule compares them: escapes, references and
+ * markup decoded, compatibility forms folded, invisible characters and list
+ * syntax dropped, lower case, and split on everything that is not a letter, a
+ * combining mark or a digit.
  */
 export function noteWords(text: string): string[] {
-  const decoded = text
+  let decoded = text
     // JSON and JavaScript string escapes.
     .replace(/\\u([0-9a-fA-F]{4})/g, (raw, hex: string) => codePoint(parseInt(hex, 16), raw))
     .replace(/\\[nrt]/g, " ")
     // Percent-encoding, a run at a time, where it is valid UTF-8.
-    .replace(/(?:%[0-9a-fA-F]{2})+/g, run => { try { return decodeURIComponent(run); } catch { return run; } })
-    // HTML character references, then tags (including the ones the references spelled).
-    .replace(/&#(\d{1,7});?/g, (raw, digits: string) => codePoint(Number(digits), raw))
-    .replace(/&#[xX]([0-9a-fA-F]{1,6});?/g, (raw, hex: string) => codePoint(parseInt(hex, 16), raw))
-    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (_raw, name: string) => NAMED_REFERENCES[name.toLowerCase()]!)
-    .replace(/<\/?[A-Za-z][^<>]{0,200}>/g, " ");
-  return decoded.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    .replace(/(?:%[0-9a-fA-F]{2})+/g, run => { try { return decodeURIComponent(run); } catch { return run; } });
+  // Every HTML character reference, until none is left to decode, then tags (including the ones the references spelled).
+  for (let pass = 0; pass < REFERENCE_PASSES; pass++) {
+    const next = decodeCharacterReferences(decoded);
+    if (next === decoded) break;
+    decoded = next;
+  }
+  const folded = decoded.replace(/<\/?[A-Za-z][^<>]{0,200}>/g, " ").normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+  return folded.replace(LIST_MARKER, "$1").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 }
 
 /** The hash a window of words is kept and looked up under. */
@@ -127,51 +146,133 @@ export function notePrintsOf(result: GmailSearchPayload | GmailReadPayload): Goo
 
 // ------------------------------------------------------------ what a write writes
 
-/** What a write would put into the brain, as the rule checks it. `card`: whether the owner may allow it on a card. */
-interface NoteWriteTexts { texts: string[]; path: string | null; card: boolean }
+/** One field of a write, as the tool names it, and the text it would put into the brain. */
+interface NotePart { field: string; text: string }
+
+/**
+ * What a write would put into the brain, as the rule checks it: `texts` is
+ * every text checked, the path first; `parts` the fields the write persists,
+ * in the order its document holds them, which the card shows. `card`:
+ * whether the owner may allow it on a card.
+ */
+interface NoteWrite { texts: string[]; parts: NotePart[]; path: string | null; card: boolean }
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const field = (input: Record<string, unknown>, key: string): string | null => text(input[key]) ? input[key] as string : null;
-const texts = (...values: (string | null)[]): string[] => values.filter((value): value is string => value !== null);
+
+/** A brain write's keys that put nothing into the brain: which operation, the base it was read at, the text an edit replaces, a dry run. */
+const CONTROL_KEYS = new Set(["operation", "expectedBaseHash", "old_string", "dry_run"]);
+/**
+ * The order a brain write's fields are checked and shown in: frontmatter
+ * first, then anything else, then the body. The title and the summary, the
+ * free-text frontmatter, come last before the body, so a mail split between
+ * a title or summary and the body still reads as one run.
+ */
+const FRONTMATTER_ORDER = ["type", "status", "relevance", "tags", "deadline", "next_review", "title", "summary"];
+const BODY_ORDER = ["content", "new_string", "append_content", "files", "edits"];
+const placeOf = (key: string) => FRONTMATTER_ORDER.includes(key) ? FRONTMATTER_ORDER.indexOf(key)
+  : BODY_ORDER.includes(key) ? 100 + BODY_ORDER.indexOf(key) : 50;
+/** Deeper than any write tool's schema: nothing a tool accepts nests further. */
+const MAX_DEPTH = 8;
 
 /**
- * The text a write would put into the brain, by its tool, on both backends:
- * a server application's operation (`brainApplicationInput`), Claude's
- * native `Write`, `Edit`, `MultiEdit` and `NotebookEdit` and its in-worker
- * brain tools, pi's `write_file` and `edit_file` and its brain tools, and
- * either backend's shell (`Bash`, `bash`), whose command may write anywhere
- * and so is refused rather than asked about. Null for a tool that writes
- * nothing the rule reads.
+ * Every text field `value` would persist, named as the tool names it: a
+ * string as itself, a list of strings as one field (one per line), an object
+ * field by field and a list of objects item by item. `skip` names the keys
+ * left out at the top (the path, checked on its own).
  */
-export function noteWriteTexts(toolName: string, input: unknown): NoteWriteTexts | null {
+function persisted(value: unknown, name: string, out: NotePart[], skip: ReadonlySet<string> = new Set(), depth = 0): NotePart[] {
+  if (depth > MAX_DEPTH) return out;
+  if (typeof value === "string") { if (value) out.push({ field: name, text: value }); return out; }
+  if (Array.isArray(value)) {
+    if (value.every(item => typeof item === "string")) {
+      const joined = (value as string[]).filter(Boolean).join("\n");
+      if (joined) out.push({ field: name, text: joined });
+    } else value.forEach((item, at) => persisted(item, `${name}[${at}]`, out, undefined, depth + 1));
+    return out;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).filter(([key]) => !CONTROL_KEYS.has(key) && !skip.has(key)).sort(([a], [b]) => placeOf(a) - placeOf(b));
+    for (const [key, inner] of entries) persisted(inner, name ? `${name}.${key}` : key, out, undefined, depth + 1);
+  }
+  return out;
+}
+
+const PATH_KEYS = new Set(["path", "target"]);
+/** A field that names a file rather than holding its text: checked first, so it never sits between two parts of a copy. */
+const namesFile = (part: NotePart) => /(?:^|\.)(?:path|target)$/.test(part.field);
+const write = (parts: NotePart[], path: string | null, card = true): NoteWrite => ({
+  texts: [...(path ? [path] : []), ...parts.filter(namesFile).map(part => part.text), ...parts.filter(part => !namesFile(part)).map(part => part.text)],
+  parts, path, card,
+});
+/** A brain write: every field it persists, whatever the tool calls it, so a frontmatter field added later is checked too. */
+const brainWrite = (input: Record<string, unknown>, path: string | null) => write(persisted(input, "", [], PATH_KEYS), path);
+/** A native writer's fields, by name. */
+const native = (input: Record<string, unknown>, pathKey: string, keys: string[]) =>
+  write(keys.flatMap(key => text(input[key]) ? [{ field: key, text: input[key] as string }] : []), field(input, pathKey));
+
+/**
+ * What a write would put into the brain, by its tool, on both backends: a
+ * server application's operation (`brainApplicationInput`), Claude's native
+ * `Write`, `Edit`, `MultiEdit` and `NotebookEdit` and its in-worker brain
+ * tools, pi's `write_file` and `edit_file` and its brain tools, and either
+ * backend's shell (`Bash`, `bash`), whose command may write anywhere and so is
+ * refused rather than asked about. A brain write's every persisted field
+ * counts (review F1), not a list of the ones known today. Null for a tool
+ * that writes nothing the rule reads.
+ */
+export function noteWriteTexts(toolName: string, input: unknown): NoteWrite | null {
   if (!input || typeof input !== "object") return null;
   const value = input as Record<string, unknown>;
   const application = brainApplicationInput.safeParse(value);
   if (application.success) {
-    const write = application.data;
-    switch (write.operation) {
-      case "write": return { texts: texts(write.content), path: write.path, card: true };
-      case "edit": return { texts: texts(write.new_string), path: write.path, card: true };
-      case "staged": return { texts: write.files.map(file => file.content), path: write.files.length === 1 ? write.files[0]!.path : null, card: true };
-      case "add": return { texts: texts(write.title ?? null, write.content), path: write.target ?? null, card: true };
-      case "update": return { texts: texts(write.summary ?? null, write.append_content ?? null), path: write.path, card: true };
-      case "archive": return null;
-    }
+    const operation = application.data;
+    if (operation.operation === "archive") return null;
+    const path = operation.operation === "add" ? operation.target ?? null : operation.operation === "staged" ? null : operation.path;
+    return brainWrite(operation as Record<string, unknown>, path);
   }
   const name = toolName.replace(/^mcp__brain(?:-ui)?__/, "");
   switch (name) {
-    case "Write": return { texts: texts(field(value, "content")), path: field(value, "file_path"), card: true };
-    case "Edit": return { texts: texts(field(value, "new_string")), path: field(value, "file_path"), card: true };
-    case "MultiEdit": return { texts: Array.isArray(value.edits) ? value.edits.flatMap(edit => edit && typeof edit === "object" ? texts(field(edit as Record<string, unknown>, "new_string")) : []) : [],
-      path: field(value, "file_path"), card: true };
-    case "NotebookEdit": return { texts: texts(field(value, "new_source")), path: field(value, "notebook_path"), card: true };
-    case "write_file": return { texts: texts(field(value, "content")), path: field(value, "path"), card: true };
-    case "edit_file": return { texts: texts(field(value, "new_string")), path: field(value, "path"), card: true };
-    case "brain_add": return { texts: texts(field(value, "title"), field(value, "content")), path: field(value, "target"), card: true };
-    case "brain_update": return { texts: texts(field(value, "summary"), field(value, "append_content")), path: field(value, "path"), card: true };
-    case "Bash": case "bash": return { texts: texts(field(value, "command")), path: null, card: false };
+    case "Write": return native(value, "file_path", ["content"]);
+    case "Edit": return native(value, "file_path", ["new_string"]);
+    case "MultiEdit": return write(Array.isArray(value.edits) ? value.edits.flatMap((edit, at) =>
+      edit && typeof edit === "object" && text((edit as Record<string, unknown>).new_string) ? [{ field: `edits[${at}].new_string`, text: (edit as Record<string, string>).new_string }] : []) : [],
+      field(value, "file_path"));
+    case "NotebookEdit": return native(value, "notebook_path", ["new_source"]);
+    case "write_file": return native(value, "path", ["content"]);
+    case "edit_file": return native(value, "path", ["new_string"]);
+    case "brain_add": case "brain_update": return brainWrite(value, field(value, "path") ?? field(value, "target"));
+    case "brain_archive": return null;
+    case "Bash": case "bash": return write(text(value.command) ? [{ field: "command", text: value.command }] : [], null, false);
     default: return null;
   }
+}
+
+/** A text cut to `chars` UTF-16 units, never between the halves of a surrogate pair. */
+function cut(value: string, chars: number): string {
+  if (value.length <= chars) return value;
+  const end = chars > 0 && /[\uD800-\uDBFF]/.test(value[chars - 1]!) ? chars - 1 : chars;
+  return value.slice(0, end);
+}
+
+/**
+ * The card's preview of a write (review F6): its fields as written, in
+ * order, up to `GOOGLE_NOTE_LIMITS` (characters and fields); `omitted`
+ * counts the characters past the bound. A write with no field of its own
+ * (only a path) shows the path.
+ */
+export function notePreview(write: Pick<NoteWrite, "parts" | "path">): { preview: NotePart[]; omitted: number } {
+  const parts = write.parts.length ? write.parts : write.path ? [{ field: "path", text: write.path }] : [];
+  const preview: NotePart[] = [];
+  let room: number = GOOGLE_NOTE_LIMITS.previewChars, omitted = 0;
+  for (const part of parts) {
+    if (preview.length >= GOOGLE_NOTE_LIMITS.previewParts || room === 0) { omitted += part.text.length; continue; }
+    const shown = cut(part.text, room);
+    omitted += part.text.length - shown.length;
+    room -= shown.length;
+    preview.push({ field: cut(part.field, GOOGLE_NOTE_LIMITS.fieldChars) || "text", text: shown });
+  }
+  return { preview, omitted };
 }
 
 // ------------------------------------------------------------ the source line
@@ -230,7 +331,14 @@ const RAW_HEADERS = ["mime-version", "content-type", "content-transfer-encoding"
   "x-gm-message-state", "x-google-smtp-source", "x-gm-features"];
 const HEADER_LINE = /^\s*([A-Za-z][A-Za-z0-9-]{1,40}):[ \t]/;
 /** Gmail's metadata fields by name, as the API and this host's payloads spell them. */
-const METADATA_FIELD = /(?<![A-Za-z0-9_])(?:labelIds|historyId|internalDate|attachmentIds?|label_ids|history_id|internal_date|attachment_ids?)(?![A-Za-z0-9_])/;
+const METADATA_NAMES = "labelIds|historyId|internalDate|attachmentIds?|label_ids|history_id|internal_date|attachment_ids?";
+/**
+ * One of them as a field (review F7): a `key: value` or `key = value` line,
+ * also indented, quoted or in a list; a quoted JSON or YAML key anywhere; an
+ * object's key after `{` or `,`. Prose that names one is the owner's.
+ */
+const METADATA_FIELD = new RegExp(`^[ \\t]*(?:>[ \\t]*)*(?:[-*+][ \\t]+)?["']?(?:${METADATA_NAMES})["']?[ \\t]*[:=]`
+  + `|["'](?:${METADATA_NAMES})["'][ \\t]*:|[{,][ \\t]*(?:${METADATA_NAMES})[ \\t]*:`, "im");
 /** A Gmail user label id. */
 const USER_LABEL_ID = /(?<![A-Za-z0-9_])Label_[0-9]{1,24}(?![A-Za-z0-9_])/;
 /** Tokens shaped like a Gmail thread or message id (eight or more hex digits), or a draft id. */
@@ -265,7 +373,7 @@ export const GOOGLE_NOTE_GUIDANCE = `Save facts, a summary in your own words and
 const NOTHING = "Nothing was written.";
 const REFUSALS = {
   headers: `This write carries raw message headers, which never enter a note. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
-  metadata: `This write carries Gmail metadata (label ids, history ids, internal dates or attachment ids), which never enters a note. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  metadata: `This write carries Gmail metadata (a label id, or a history id, internal date or attachment id field), which never enters a note. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
   id: `This write carries a Gmail id from this chat outside a source line. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
   format: `This write has a Gmail source line Brain cannot read. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
   address: `This write has a Gmail source line holding an address; the display name and the web link must hold none, so leave such a link out. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
