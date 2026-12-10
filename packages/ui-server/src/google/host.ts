@@ -262,7 +262,7 @@ const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGL
 
 /** A refusal in the result envelope, bounded. A real miss reads exactly as a hidden target does. */
 function refusal(tool: GmailToolName, error: GoogleError): GoogleToolResult {
-  if (error.code === "not_found") return { ok: false, tool, error: NOT_FOUND };
+  if (error.code === "not_found") return { ok: false, tool, error: { ...NOT_FOUND } };
   return { ok: false, tool, error: { code: error.code, reason: error.reason === null ? null : error.reason.slice(0, 64), message: error.message.slice(0, 500) } };
 }
 
@@ -674,7 +674,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const targets = await targetLabels(opened.transport, policy!, message.value.labelIds ?? [], message.value.threadId ?? null);
         if (!Array.isArray(targets)) return { ok: false, error: targets };
         const decision = finalDecision(policy!, "gmail.message.get", input, facts, targets);
-        if (decision.outcome !== "admitted") return { ok: false, error: decision.outcome === "refused" ? (decision.error.code === "not_found" ? NOT_FOUND : decision.error) : SHAPE };
+        if (decision.outcome !== "admitted") return { ok: false, error: { ...(decision.outcome === "refused" ? (decision.error.code === "not_found" ? NOT_FOUND : decision.error) : SHAPE) } };
         return { ok: true, body: messageBodyOf(message.value) };
       } catch (error) {
         report(() => `Gmail message body failed: ${shown(error)}`);

@@ -242,6 +242,16 @@ test("a draft create's undo refuses and says Gmail cannot delete a draft, readin
   expect(f.fake.requests.length, "UNDO_DRAFT_CREATE_SENDS_NOTHING").toBe(before);
 });
 
+test("each refusal is its own copy: a caller that changes one does not change the next", async () => {
+  const f = fixture();
+  await f.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+  const id = latest(f.db);
+  const first = await f.run(id) as { ok: false; error: GoogleError };
+  expect(first.error.reason, "UNDO_REFUSAL_FIRST").toBe("draft_cannot_be_deleted");
+  Object.assign(first.error, { reason: "changed by a caller", message: "changed by a caller" });
+  expect(await f.run(id), "UNDO_REFUSAL_OWN_COPY").toMatchObject({ ok: false, error: { reason: "draft_cannot_be_deleted", message: expect.stringContaining("no way to delete a draft") } });
+});
+
 test("two concurrent undos of one inverse: exactly one runs, even when both read it live before either claims it", async () => {
   // The claim goes through the writer, as in production: both requests read the inverse confirmed first.
   const f = fixture("allow", policy => policy, undefined, state => ({ ...state,

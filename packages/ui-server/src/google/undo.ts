@@ -509,8 +509,9 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
     reads: GoogleUndoReads = googleUndoReads()): Promise<GoogleUndoResult> {
     const callId = randomUUID();
     Object.assign(audit, { callId, effect: "reversible", target: null });
+    // Each refusal is its own copy: the shared constants above never reach a caller that could change them.
     const refuse = (error: GoogleError, extra: Pick<Extract<GoogleUndoResult, { ok: false }>, "partial" | "mayHaveChanged"> = {}): GoogleUndoResult =>
-      ({ ok: false, inverseId, error, ...extra });
+      ({ ok: false, inverseId, error: { ...error }, ...extra });
     let principal: GooglePrincipalKind = "none";
     try { principal = options.principal(principalId); } catch { /* Unknown is nobody. */ }
     // 1. Owner authority, before anything is read.
