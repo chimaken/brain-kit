@@ -765,6 +765,9 @@ export type GmailUndoOutcome =
   | { ok: true; restored: string[] }
   | { ok: false; error: GoogleError; state: "unchanged" | "partial" | "unknown"; restored: string[]; unchanged: string[]; unknown: string[] };
 
+/** One write request an undo sends: the tool and its arguments, exactly as they go to Google. */
+export interface GmailUndoRequest { tool: "update_message_labels" | "update_draft"; arguments: Readonly<Record<string, unknown>> }
+
 /** A prepared undo: the call the policy decides, the facts its reads gave, and how it runs. */
 export interface GmailPreparedUndo {
   facts: { items: number; target_label_ids: string[] };
@@ -773,6 +776,8 @@ export interface GmailPreparedUndo {
   targets: string[];
   /** One write call per target, each with its own final admission. */
   dispatches: number;
+  /** Its write requests, in the order `execute` sends them, one per dispatch: what Google's confirmation of each must name (#4217). */
+  requests: readonly GmailUndoRequest[];
   execute(hooks: McpWriteHooks): Promise<GmailUndoOutcome>;
 }
 
@@ -794,9 +799,13 @@ export function gmailUndoCall(target: GmailUndoTarget): { operation: "gmail.modi
 
 const UNDO_UNCONFIRMED: GoogleError = { code: "outcome_unknown", reason: "undo_unconfirmed",
   message: "The undo may have run, but its result could not be confirmed. Check Gmail before trying anything else." };
-/** Google asked to confirm an undo: there is no card to answer it from, so it is declined. */
+/**
+ * Google asked to confirm a write that is not exactly the undo's own request,
+ * or offered no Allow once: declined. The owner's Undo click confirms only its
+ * own request, once (#4217).
+ */
 export const GMAIL_UNDO_CONFIRMATION_DECLINED: GoogleError = { code: "approval_denied", reason: "undo_confirmation_declined",
-  message: "Google asked to confirm this undo, and Brain answers Google's confirmations only from an approval card, which an undo has none of. Nothing was changed." };
+  message: "Google asked to confirm a change Brain cannot confirm for this undo: it confirms only the undo's own change, with Allow once. Nothing was changed." };
 
 /** Words for one label a message holds again, or lost, since the change an undo would reverse. */
 function drift(label: string, present: boolean): string {
@@ -856,9 +865,10 @@ export async function prepareGmailUndo(ctx: GmailWriteContext, target: GmailUndo
   const gone = (what: string): never => fail("not_found", "undo_target_missing", `${what} is no longer in Gmail, or the policy hides it now. Nothing was changed.`);
   /**
    * A target's read: a miss, or a hidden target, reads as gone. A read Google
-   * asked approval for is declined, as no card stands behind an undo; any
-   * other failure of the target's own says it could not be read. A failure of
-   * the credential or the transport keeps its own error.
+   * asked approval for that was not approved (the caller approves only its
+   * own targets' reads, once each) refuses; any other failure of the target's
+   * own says it could not be read. A failure of the credential or the
+   * transport keeps its own error.
    */
   const readTarget = async <T>(what: string, work: () => Promise<T>): Promise<T> => {
     try { return await work(); }
@@ -866,7 +876,7 @@ export async function prepareGmailUndo(ctx: GmailWriteContext, target: GmailUndo
       if (!(error instanceof GooglePreparationError) || isTargetIndependentFailure(error.error)) throw error;
       if (error.error.code === "not_found") return gone(what);
       if (error.error.code === "approval_denied") return fail("approval_denied", "undo_read_not_approved",
-        `Google asked to approve reading ${what.toLowerCase()} before the undo, and an undo has no card to answer it from. Nothing was changed.`);
+        `Google asked to approve reading ${what.toLowerCase()} before the undo, and that read was not approved. Nothing was changed.`);
       return fail(error.error.code, "undo_target_unreadable", `${what} could not be read in Gmail: it may be gone, or Gmail refused the read. Nothing was changed.`);
     }
   };
@@ -889,15 +899,16 @@ export async function prepareGmailUndo(ctx: GmailWriteContext, target: GmailUndo
     if (restoredAlready === changes.length) fail("invalid_input", "already_restored",
       "These messages already hold the labels this undo would restore. Nothing was changed.");
     if (drifted.length) fail("invalid_input", "precondition_failed", explainDrift(drifted));
+    const inputs = changes.map(change => ({ messageId: change.message_id,
+      ...(change.add_label_ids.length ? { addLabelIds: [...change.add_label_ids] } : {}),
+      ...(change.remove_label_ids.length ? { removeLabelIds: [...change.remove_label_ids] } : {}) }));
     return {
       facts: { items: changes.length, target_label_ids: sorted(labels) }, classificationFacts: {}, targets: changes.map(change => change.message_id),
-      dispatches: changes.length,
+      dispatches: changes.length, requests: inputs.map(input => ({ tool: "update_message_labels", arguments: structuredClone(input) })),
       async execute(hooks) {
         const restored: string[] = [];
-        for (const change of changes) {
-          const answer = await ctx.client.write("update_message_labels", { messageId: change.message_id,
-            ...(change.add_label_ids.length ? { addLabelIds: [...change.add_label_ids] } : {}),
-            ...(change.remove_label_ids.length ? { removeLabelIds: [...change.remove_label_ids] } : {}) }, ctx.signal, hooks);
+        for (const [index, change] of changes.entries()) {
+          const answer = await ctx.client.write("update_message_labels", structuredClone(inputs[index]!), ctx.signal, hooks);
           const now = answer.ok ? answer.value.labelIds ?? [] : [];
           if (answer.ok && answer.value.messageId === change.message_id && change.add_label_ids.every(id => now.includes(id))
             && !change.remove_label_ids.some(id => now.includes(id))) {
@@ -937,10 +948,11 @@ export async function prepareGmailUndo(ctx: GmailWriteContext, target: GmailUndo
   }
   return {
     facts: { items: 1, target_label_ids: sorted(labels) }, targets: [draftId], dispatches: 1,
+    requests: [{ tool: "update_draft", arguments: structuredClone(outbound.data!) }],
     classificationFacts: { gmail: { draft: { draft_id: draftId, created_by_brain_kit: target.created_by_brain_kit, current_fingerprint: fingerprint,
       recorded_fingerprint: target.fingerprint, snapshot_restorable: true } } },
     async execute(hooks) {
-      const answer = await ctx.client.write("update_draft", outbound.data!, ctx.signal, hooks);
+      const answer = await ctx.client.write("update_draft", structuredClone(outbound.data!), ctx.signal, hooks);
       const unknown = { ok: false as const, error: UNDO_UNCONFIRMED, state: "unknown" as const, restored: [], unchanged: [], unknown: [draftId] };
       if (!answer.ok) return answer.dispatched && !definite(answer.error)
         ? { ...unknown, error: answer.error.code === "outcome_unknown" ? answer.error : UNDO_UNCONFIRMED }

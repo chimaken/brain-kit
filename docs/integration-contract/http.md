@@ -1961,11 +1961,22 @@ policy's refusal cause, `precondition_failed`, `already_restored`,
 `undo_target_missing`, `undo_target_unreadable`, `undo_read_not_approved`),
 and its `message` says what changed and that nothing was changed.
 
-An undo is an owner action: no approval card, no training gate, and Google's
-own confirmation of its write is declined (`undo_confirmation_declined`). An
-undo that sent nothing that can have run leaves the inverse offered as it
-was. One Google confirmed is recorded used (`undone`; a partial one keeps
+An undo is an owner action: no approval card and no training gate. The
+owner's Undo click is the consent for exactly that undo. When Google asks to
+confirm the undo's own write (the same tool and arguments the undo sent for
+that request), the host answers Allow once, once for that request; any other
+confirmation, or one that offers no Allow once, is declined
+(`undo_confirmation_declined`) and the write does not run. When Google asks to
+approve a precondition read of the undo's own targets (each message the
+inverse names, the updated draft, and, while the policy hides labels, a
+target's own thread as that target's read names it), the host answers Allow
+once, once each, while the undo reads its precondition; any other read Google
+asks about during the undo, the draft's read-back after the write included, is
+declined (a precondition read so declined refuses `undo_read_not_approved`).
+Nothing read this way reaches a model. An undo that sent nothing that can have
+run leaves the inverse offered as it was. One Google confirmed is recorded used (`undone`; a partial one keeps
 which targets were restored), without its snapshot. One whose request may have
 run but whose answer was lost is recorded `unknown`, never done, and listed
 with what may have changed. Each request records a `google_call` audit event
-(`tool` `gmail_undo`).
+(`tool` `gmail_undo`), whose `confirmations` and `approvals` entries record each
+answer the Undo click gave (`answeredBy` `undo`).

@@ -3,9 +3,13 @@
  *
  * The owner asks, on screen, to run one recorded inverse. Undo is an owner
  * action, not a model's: nothing it reads or writes returns to a model, so it
- * raises no approval card and passes no training gate, and Google's own
- * confirmation of an undo's write is declined (Brain answers those only from
- * an approval card). It passes, in order:
+ * raises no approval card and passes no training gate. The owner's Undo click
+ * is the consent for exactly that undo: when Google asks to confirm the
+ * undo's own write (the same tool and arguments the undo sends), Allow once
+ * answers it, once (`googleUndoConfirmations`); when Google asks to approve a
+ * precondition read of the undo's own targets, Allow once answers it, once
+ * each (`answerUndoRead`). Anything else Google asks during the undo is
+ * declined. It passes, in order:
  *
  * 1. Owner authority: the same owner check as every Google owner route.
  * 2. The inverse: in this chat and brain, `confirmed`, unexpired and unused.
@@ -42,10 +46,12 @@ import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { GMAIL_UNDO_CONFIRMATION_DECLINED, gmailHiddenLabels, gmailUndoCall, prepareGmailUndo, type GmailPreparedUndo, type GmailUndoTarget,
-  type GoogleMcpClient, type McpWriteHooks } from "@schlessera/brain-common/internal/google-mcp";
+  type GoogleMcpClient, type McpApproval, type McpInput, type McpReadOperation, type McpWriteConfirmation,
+  type McpWriteHooks } from "@schlessera/brain-common/internal/google-mcp";
 import { decideGoogleCall, decideGoogleCallBeforePreReads, GooglePreparationError, type GoogleDecisionFacts, type GoogleError, type GooglePolicy,
   type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
 import type { GoogleCallAudit } from "./host.js";
+import type { GoogleReadApprovalAudit } from "./read-approvals.js";
 import type { createGoogleStateWrites, GoogleUndoSettlement } from "./state-writes.js";
 
 /** Why an inverse offers no Undo now. */
@@ -236,6 +242,158 @@ const hash = (value: unknown) => createHash("sha256").update(canonical(value)).d
 
 /** One confirmation Google asked for an undo's write, as the audit keeps it. */
 type ConfirmationAudit = NonNullable<GoogleCallAudit["confirmations"]>[number];
+/** One write request of an undo, as it sends it. */
+type UndoRequest = GmailPreparedUndo["requests"][number];
+/** At most this many confirmations are kept with one undo's audit: one per call of a modify's 25, and one asked again. */
+const CONFIRMATIONS_AUDITED = 26;
+const NO_PENDING_CONFIRMATION = refusal("missing_confirmation", "No allowed confirmation is waiting for its answer. Nothing was changed.");
+
+/**
+ * Google's confirmation of an undo's writes (#4217): the owner's Undo click is
+ * the consent for exactly the undo's own requests. Allow once goes only for
+ * the request in flight, when Google names the same tool and the same
+ * arguments the undo sent for it, at most once for that request, and only
+ * while the live checks pass, again immediately before the answer leaves.
+ * Anything else is declined, and the write does not run. Every request is
+ * kept with the audit as metadata: `answeredBy: "undo"` once Allow once was
+ * sent, otherwise `none` with why.
+ */
+export function googleUndoConfirmations(options: {
+  /** The undo's own request in flight, by its dispatch, or null when none is. */
+  current(): { index: number; request: UndoRequest } | null;
+  /** The live checks; null lets the answer go. */
+  live(): GoogleError | null;
+  /** Where each confirmation is kept, at most 26. */
+  audit: ConfirmationAudit[];
+}): Pick<McpWriteHooks, "confirm" | "answer" | "unanswered" | "unsent"> {
+  let pending: ConfirmationAudit | null = null;
+  /** The dispatches an Allow once was decided for: each request is confirmed at most once. */
+  const allowed = new Set<number>();
+  const entry = (request: Pick<McpWriteConfirmation, "tool" | "choices">): ConfirmationAudit => {
+    const item: ConfirmationAudit = { tool: request.tool, choices: request.choices.slice(0, 16).map(choice => choice.slice(0, 128)),
+      answeredBy: "none", choice: null, reason: null };
+    if (options.audit.length < CONFIRMATIONS_AUDITED) options.audit.push(item);
+    return item;
+  };
+  const live = (): GoogleError | null => { try { return options.live(); } catch { return STATE_UNAVAILABLE; } };
+  return {
+    confirm: request => {
+      pending = null;
+      const item = entry(request);
+      const own = options.current();
+      if (!own || allowed.has(own.index) || request.tool !== own.request.tool || canonical(request.arguments) !== canonical(own.request.arguments)) {
+        item.reason = "not_undo_request";
+        return GMAIL_UNDO_CONFIRMATION_DECLINED;
+      }
+      if (!request.choices.includes("ALLOW_ONCE")) { item.reason = "allow_once_not_offered"; return GMAIL_UNDO_CONFIRMATION_DECLINED; }
+      const failure = live();
+      if (failure) { item.reason = failure.reason ?? failure.code; return failure; }
+      // Decided, not yet sent: recorded as answered only once its last check passes.
+      allowed.add(own.index);
+      pending = item;
+      return null;
+    },
+    answer: () => {
+      const item = pending;
+      pending = null;
+      if (!item) return NO_PENDING_CONFIRMATION;
+      const failure = live();
+      if (failure) { item.reason = failure.reason ?? failure.code; return failure; }
+      item.answeredBy = "undo"; item.choice = "ALLOW_ONCE";
+      return null;
+    },
+    unanswered: request => { entry(request).reason = request.reason; },
+    // An allowed answer that failed before it left keeps the failure's reason; nothing was sent.
+    unsent: failure => {
+      const item = pending;
+      pending = null;
+      if (item) item.reason = failure.reason ?? failure.code;
+    },
+  };
+}
+
+/**
+ * One undo's own reads (#4217): while it reads its precondition, the owner's
+ * Undo click approves the precondition read of each of the undo's own targets
+ * (the messages or the draft its inverse names, and a target's own thread,
+ * which the precondition reads while the policy hides labels), once each.
+ * Before and after, and for anything else, Google's approval is declined.
+ * Nothing read this way reaches a model.
+ */
+export interface GoogleUndoReads {
+  /** Open while the precondition is read: each read still approvable by its key, with how many times, and the live checks. */
+  open: { remaining: Map<string, number>; live(): GoogleError | null } | null;
+}
+export const googleUndoReads = (): GoogleUndoReads => ({ open: null });
+
+/** A read's identity as Google's approval names it: its operation, tool and every argument, key order aside. */
+const readKey = (operation: string, tool: string, args: Readonly<Record<string, unknown>>) => canonical([operation, tool, args]);
+const count = (remaining: Map<string, number>, key: string) => { remaining.set(key, (remaining.get(key) ?? 0) + 1); };
+
+/**
+ * Google's approval of one of an undo's reads (#4217): Allow once for a
+ * precondition read of the undo's own target that is still approvable, while
+ * the live checks pass; null declines. Each answer is kept in the undo's audit
+ * line (`answeredBy: "undo"`, the owner by the Undo click).
+ */
+export function answerUndoRead(reads: GoogleUndoReads, request: McpApproval, audit: GoogleReadApprovalAudit[]): string | null {
+  const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
+  audit.push(entry);
+  const decline = (reason: string) => { entry.reason = reason; return null; };
+  const open = reads.open;
+  if (!open) return decline("undo_reads_closed");
+  const key = readKey(request.operation, request.tool, request.arguments);
+  const left = open.remaining.get(key) ?? 0;
+  if (left < 1) return decline("not_undo_target");
+  if (!request.choices.includes("ALLOW_ONCE")) return decline("allow_once_not_offered");
+  let failure: GoogleError | null;
+  try { failure = open.live(); } catch { failure = STATE_UNAVAILABLE; }
+  if (failure) return decline(failure.reason ?? failure.code);
+  if (left === 1) open.remaining.delete(key); else open.remaining.set(key, left - 1);
+  entry.answeredBy = "undo"; entry.choice = "ALLOW_ONCE";
+  return "ALLOW_ONCE";
+}
+
+/**
+ * Opens an undo's reads for its precondition: the reads it makes of its own
+ * targets, as `prepareGmailUndo` sends them, each approvable once: each
+ * changed message (`MINIMAL`), or the updated draft (`FULL_CONTENT`). A
+ * target's thread becomes approvable only once that target's own read names
+ * it (`namingTargetThreads`).
+ */
+export function openUndoReads(reads: GoogleUndoReads, target: GmailUndoTarget, live: () => GoogleError | null): void {
+  const remaining = new Map<string, number>();
+  if (target.kind === "gmail.modify") {
+    for (const change of target.changes) count(remaining, readKey("gmail.message.get", "get_message", { messageId: change.message_id, messageFormat: "MINIMAL" }));
+  } else count(remaining, readKey("gmail.draft.get", "get_draft", { draftId: target.draft_id, messageFormat: "FULL_CONTENT" }));
+  reads.open = { remaining, live };
+}
+
+/**
+ * The undo's client: while labels are hidden, a target's own read names the
+ * thread the precondition reads next, which becomes approvable once for that
+ * read. Everything else passes through unchanged.
+ */
+function namingTargetThreads(client: GoogleMcpClient, reads: GoogleUndoReads, target: GmailUndoTarget, hidden: boolean): GoogleMcpClient {
+  const isTarget = (operation: McpReadOperation, input: unknown): boolean => {
+    const args = input as Record<string, unknown>;
+    return target.kind === "gmail.modify"
+      ? operation === "gmail.message.get" && target.changes.some(change => change.message_id === args.messageId)
+      : operation === "gmail.draft.get" && args.draftId === target.draft_id;
+  };
+  return {
+    start: signal => client.start(signal),
+    write: (tool, input, signal, hooks) => client.write(tool, input, signal, hooks),
+    async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[],
+      hooks?: Parameters<GoogleMcpClient["execute"]>[4]) {
+      const answer = await client.execute(operation, input, signal, hiddenLabels, hooks);
+      const threadId = answer.ok ? (answer.value as { threadId?: unknown }).threadId : undefined;
+      if (hidden && reads.open && typeof threadId === "string" && isTarget(operation, input))
+        count(reads.open.remaining, readKey("gmail.thread.get", "get_thread", { threadId, messageFormat: "MINIMAL" }));
+      return answer;
+    },
+  };
+}
 
 interface GoogleUndoOptions {
   brainId: string;
@@ -289,9 +447,13 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
 
   /**
    * Runs one inverse for its owner. `audit` collects the audit line's
-   * fields; the host records it whatever the answer.
+   * fields; the host records it whatever the answer. `reads` is this undo's
+   * own (`googleUndoReads`): the host answers Google's read approvals within
+   * the undo with it (`answerUndoRead`), and the undo opens it only while it
+   * reads its precondition.
    */
-  async function undo(principalId: string, sessionId: string, inverseId: string, audit: Partial<GoogleCallAudit>): Promise<GoogleUndoResult> {
+  async function undo(principalId: string, sessionId: string, inverseId: string, audit: Partial<GoogleCallAudit>,
+    reads: GoogleUndoReads = googleUndoReads()): Promise<GoogleUndoResult> {
     const callId = randomUUID();
     Object.assign(audit, { callId, effect: "reversible", target: null });
     const refuse = (error: GoogleError, extra: Pick<Extract<GoogleUndoResult, { ok: false }>, "partial" | "mayHaveChanged"> = {}): GoogleUndoResult =>
@@ -364,13 +526,18 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
       if (failure) { await free(); return refuse(failure); }
       const opened = await options.transport(alias);
       if (!opened.ok) { await free(); return refuse(opened.error); }
+      const hiddenLabels = gmailHiddenLabels(policy!);
       let prepared: GmailPreparedUndo;
-      try { prepared = await prepareGmailUndo({ client: opened.client, account: identity.value, hiddenLabels: gmailHiddenLabels(policy!), signal: controller.signal }, target); }
-      catch (cause) {
+      // The owner's Undo click approves its own targets' precondition reads, once each, only while they are read.
+      openUndoReads(reads, target, live);
+      try {
+        prepared = await prepareGmailUndo({ client: namingTargetThreads(opened.client, reads, target, hiddenLabels.length > 0), account: identity.value,
+          hiddenLabels, signal: controller.signal }, target);
+      } catch (cause) {
         if (!(cause instanceof GooglePreparationError)) throw cause;
         await free();
         return refuse(cause.error);
-      }
+      } finally { reads.open = null; }
       // The final decision, with the labels the reads found.
       const decision = decideGoogleCall(policy, { operation: call.operation, input: call.input, facts: prepared.classificationFacts },
         { ...facts, items: prepared.facts.items, target_label_ids: prepared.facts.target_label_ids });
@@ -383,9 +550,6 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
       dispatching = true;
       let dispatches = 0;
       const confirmations: ConfirmationAudit[] = [];
-      const declined = (tool: string, choices: readonly string[], reason: string) => {
-        if (confirmations.length < 26) confirmations.push({ tool, choices: choices.slice(0, 16).map(choice => choice.slice(0, 128)), answeredBy: "none", choice: null, reason });
-      };
       const hooks: McpWriteHooks = {
         admit: () => {
           if (settled) return ADMISSION_CLOSED;
@@ -395,11 +559,11 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
           dispatches++;
           return null;
         },
-        // No card stands behind an undo, so Google's confirmation of its write is declined: the write does not run.
-        confirm: request => { declined(request.tool, request.choices, "undo_no_card"); return GMAIL_UNDO_CONFIRMATION_DECLINED; },
-        answer: () => GMAIL_UNDO_CONFIRMATION_DECLINED,
-        unanswered: request => declined(request.tool, [], request.reason),
-        unsent: () => {},
+        // The owner's Undo click confirms exactly the request in flight, once: the one this dispatch sent.
+        ...googleUndoConfirmations({ live, audit: confirmations, current: () => {
+          const request = settled || dispatches < 1 ? undefined : prepared.requests[dispatches - 1];
+          return request ? { index: dispatches - 1, request } : null;
+        } }),
       };
       let outcome: Awaited<ReturnType<GmailPreparedUndo["execute"]>>;
       try { outcome = await prepared.execute(hooks); }

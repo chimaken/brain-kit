@@ -2095,11 +2095,14 @@ fetched to name it, and nothing of it enters a result
 `google_call` ([governance events](../http-api.md)) with the tool, the
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
-(`card`, `grant`, `search`, `write` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
-most 26, record Google's confirmations of the call's writes, metadata only:
-`tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
-was sent, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
+(`card`, `grant`, `search`, `write`, `undo` or `none`; `undo`, additively since
+#4217, is a precondition read of the owner's undo's own target, approved by the
+Undo click), `choice` (the value sent or null) and a host-owned `reason` (or
+null). Optional `confirmations` entries (#4213), at most 26, record Google's
+confirmations of the call's writes, metadata only: `tool`, the `choices` Google
+offered, `answeredBy` (`card` only once Allow once was sent for the call's own
+card, `undo`, additively since #4217, only once it was sent for the owner's
+undo's own request, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
 `reason` (or null): why it was declined or withheld, the failure that kept an
 allowed answer from being sent (`cancelled`, or the credential's reason), or
 the transport's own `confirmation_unreadable` (no choices kept) or

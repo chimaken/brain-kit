@@ -155,7 +155,7 @@ export function googleWriteConfirmations(options: {
   audit: Partial<GoogleCallAudit>;
 }): Pick<GoogleWriteHooks, "confirm" | "answer" | "unanswered" | "unsent"> {
   let pending: ConfirmationAudit | null = null;
-  const entry = (request: McpWriteConfirmation): ConfirmationAudit => {
+  const entry = (request: Pick<McpWriteConfirmation, "tool" | "choices">): ConfirmationAudit => {
     const item: ConfirmationAudit = { tool: request.tool, choices: request.choices.slice(0, 16).map(choice => choice.slice(0, 128)),
       answeredBy: "none", choice: null, reason: null };
     const kept = options.audit.confirmations ??= [];

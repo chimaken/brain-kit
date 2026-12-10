@@ -539,7 +539,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         .array(
           z.strictObject({
             tool: z.string().min(1).max(64),
-            answeredBy: z.enum(["card", "grant", "search", "write", "none"]),
+            answeredBy: z.enum(["card", "grant", "search", "write", "undo", "none"]),
             choice: z.string().max(128).nullable(),
             reason: z.string().max(64).nullable(),
           }),
@@ -551,7 +551,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
           z.strictObject({
             tool: z.string().min(1).max(64),
             choices: z.array(z.string().min(1).max(128)).max(16),
-            answeredBy: z.enum(["card", "none"]),
+            answeredBy: z.enum(["card", "undo", "none"]),
             choice: z.string().max(128).nullable(),
             reason: z.string().max(64).nullable(),
           }),

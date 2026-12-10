@@ -182,7 +182,9 @@ test("a modify's undo whose precondition fails refuses, says what changed, write
     ["all restored by hand", (f: Fixture) => { for (const id of [HALL, LOOM]) f.mailbox.messages.get(id)!.labelIds!.push("INBOX"); }, "already_restored", "already hold"],
     // The fake answers a miss as Google's tool error, which is not proof of a miss: it says it could not read it.
     ["gone", (f: Fixture) => { f.mailbox.messages.delete(LOOM); }, "undo_target_unreadable", `Message ${LOOM} could not be read in Gmail`],
-    ["read not approved", (f: Fixture) => { f.mailbox.script(`get_message ${HALL}`, { result: prompt() }); }, "undo_read_not_approved", "an undo has no card"],
+    // The owner's Undo approves a target's read only with Allow once: one Google offers without it is declined.
+    ["read not approved", (f: Fixture) => { f.mailbox.script(`get_message ${HALL}`, { result: prompt(["ALLOW_TOOL_ALWAYS", "DENY_ONCE"]) }); },
+      "undo_read_not_approved", "that read was not approved"],
   ] as const) {
     const f = fixture();
     const id = await archive(f, [HALL, LOOM]);
@@ -302,15 +304,15 @@ test("an undo stopped by a definite refusal after a restore is used and partial;
   expect(await g.run(first), "UNDO_REFUSED_FIRST_RUNS_LATER").toMatchObject({ ok: true });
 });
 
-test("Google's confirmation of an undo's write is declined: nothing runs, the inverse stays offered, and the audit says why", async () => {
+test("Google's confirmation of an undo's write without Allow once is declined: nothing runs, the inverse stays offered, and the audit says why", async () => {
   const f = fixture();
   const id = await archive(f, [HALL]);
-  f.mailbox.script(`update_message_labels ${HALL}`, { result: prompt() });
+  f.mailbox.script(`update_message_labels ${HALL}`, { result: prompt(["ALLOW_TOOL_ALWAYS", "DENY_ONCE"]) });
   expect(await f.run(id), "UNDO_CONFIRMATION_DECLINED").toMatchObject({ ok: false, error: { reason: "undo_confirmation_declined" } });
   expect(f.mailbox.messages.get(HALL)!.labelIds, "UNDO_CONFIRMATION_NOTHING_RAN").not.toContain("INBOX");
   expect(inverses(f.db)[0]!.state, "UNDO_CONFIRMATION_STAYS_LIVE").toBe("confirmed");
-  expect(f.audits.at(-1)!.confirmations, "UNDO_CONFIRMATION_AUDITED").toEqual([{ tool: "update_message_labels", choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
-    answeredBy: "none", choice: null, reason: "undo_no_card" }]);
+  expect(f.audits.at(-1)!.confirmations, "UNDO_CONFIRMATION_DECLINE_AUDITED").toEqual([{ tool: "update_message_labels", choices: ["ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+    answeredBy: "none", choice: null, reason: "allow_once_not_offered" }]);
 });
 
 test("undo guards in order: the owner, the credential with its write scope, the inverse's account, the policy's write scope", async () => {
@@ -414,4 +416,73 @@ test("an undo killed at its request leaves, after restart, an unknown undo that 
   cleanup.unshift(() => startup.close());
   expect(inverses(db).map(row => [row.state, row.inverse.undo?.outcome, row.inverse.undo?.interrupted, row.snapshot]), "UNDO_KILLED_AT_REQUEST_UNKNOWN")
     .toEqual([["unknown", "unknown", true, null]]);
+});
+
+// ------------------------------------------------------------------ the owner's Undo answers Google for its own requests (#4217 Q1, Q3)
+
+/** Every answer the host sent Google for an approval or a confirmation: the tool, the id it named, and the choice. */
+const answered = (f: Fixture) => f.fake.requests.filter(request => request.params.inputResponses !== undefined).map(request => {
+  const args = request.params.arguments ?? {};
+  return [request.params.name, args.messageId ?? args.threadId ?? args.draftId,
+    (request.params.inputResponses as { approval_choice: { content: { approval_choice: string } } }).approval_choice.content.approval_choice];
+});
+const hiding = (policy: GooglePolicy): GooglePolicy => ({ ...policy, gmail: { ...policy.gmail, hidden_labels: ["Label_13"] } });
+
+test("Google's confirmation of an undo's own write is answered Allow once, for each request with exactly its own input, and the undo runs", async () => {
+  const f = fixture();
+  const id = await archive(f, [HALL, LOOM]);
+  const before = answered(f).length;
+  for (const message of [HALL, LOOM]) f.mailbox.script(`update_message_labels ${message}`, { result: prompt() });
+  expect(await f.run(id), "UNDO_CONFIRMATION_ALLOWED").toEqual({ ok: true, inverseId: id, operation: "gmail.modify", restored: [HALL, LOOM] });
+  expect(answered(f).slice(before), "UNDO_CONFIRMATION_ALLOW_ONCE_SENT")
+    .toEqual([["update_message_labels", HALL, "ALLOW_ONCE"], ["update_message_labels", LOOM, "ALLOW_ONCE"]]);
+  expect([HALL, LOOM].map(message => f.mailbox.messages.get(message)!.labelIds!.includes("INBOX")), "UNDO_CONFIRMATION_RAN").toEqual([true, true]);
+  const audit = f.audits.at(-1)!;
+  expect(audit.confirmations, "UNDO_CONFIRMATION_AUDITED").toEqual([HALL, LOOM].map(() => ({ tool: "update_message_labels",
+    choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "undo", choice: "ALLOW_ONCE", reason: null })));
+  expect(GOVERNANCE_EVENT_SCHEMAS.google_call.payload.safeParse(audit).success, "UNDO_CONFIRMATION_AUDIT_SCHEMA").toBe(true);
+  // A draft update's undo: its confirmation names the snapshot it sends back.
+  const g = fixture();
+  const { draftId, inverseId } = await updatedDraft(g);
+  g.mailbox.script(`update_draft ${draftId}`, { result: prompt() });
+  expect(await g.run(inverseId), "UNDO_DRAFT_CONFIRMATION_ALLOWED").toMatchObject({ ok: true, restored: [draftId] });
+  expect(g.mailbox.drafts.get(draftId)!.plaintextBody, "UNDO_DRAFT_CONFIRMATION_RAN").toBe("The ship is ready.");
+  expect(g.audits.at(-1)!.confirmations?.map(item => [item.tool, item.answeredBy, item.choice]), "UNDO_DRAFT_CONFIRMATION_AUDITED")
+    .toEqual([["update_draft", "undo", "ALLOW_ONCE"]]);
+});
+
+test("the owner's Undo approves each precondition read of its own targets once, a target's thread included while labels are hidden, and the undo runs", async () => {
+  const f = fixture("allow", hiding);
+  const id = await archive(f, [HALL, LOOM]);
+  const before = answered(f).length, audits = f.audits.length;
+  for (const key of [`get_message ${HALL}`, `get_message ${LOOM}`, `get_thread ${HALL}`, `get_thread ${LOOM}`]) f.mailbox.script(key, { result: prompt() });
+  expect(await f.run(id), "UNDO_READ_APPROVED_RUNS").toEqual({ ok: true, inverseId: id, operation: "gmail.modify", restored: [HALL, LOOM] });
+  expect(answered(f).slice(before), "UNDO_READ_ALLOW_ONCE_SENT").toEqual([["get_message", HALL, "ALLOW_ONCE"], ["get_thread", HALL, "ALLOW_ONCE"],
+    ["get_message", LOOM, "ALLOW_ONCE"], ["get_thread", LOOM, "ALLOW_ONCE"]]);
+  const [audit] = f.audits.slice(audits);
+  expect(audit!.approvals, "UNDO_READ_AUDITED").toEqual(["get_message", "get_thread", "get_message", "get_thread"].map(tool =>
+    ({ tool, answeredBy: "undo", choice: "ALLOW_ONCE", reason: null })));
+  expect(GOVERNANCE_EVENT_SCHEMAS.google_call.payload.safeParse(audit).success, "UNDO_READ_AUDIT_SCHEMA").toBe(true);
+  // An undo raises no card, and nothing it read reaches a model: no read grant, no answered line.
+  expect(f.cards, "UNDO_READ_RAISES_NO_CARD").toEqual([]);
+  // The draft an update overwrote: its read is approved once, and the undo restores it.
+  const g = fixture();
+  const { draftId, inverseId } = await updatedDraft(g);
+  g.mailbox.script(`get_draft ${draftId}`, { result: prompt() });
+  expect(await g.run(inverseId), "UNDO_DRAFT_READ_APPROVED_RUNS").toMatchObject({ ok: true, restored: [draftId] });
+  expect(g.audits.at(-1)!.approvals, "UNDO_DRAFT_READ_AUDITED").toEqual([{ tool: "get_draft", answeredBy: "undo", choice: "ALLOW_ONCE", reason: null }]);
+});
+
+test("a read Google asks about outside the undo's precondition is declined: the draft's read-back leaves the undo unknown, never done", async () => {
+  let readBack = "";
+  // Google asks for the precondition read, then again for the read-back once the undo's write went.
+  const f = fixture("allow", policy => policy, name => { if (readBack && name === "update_draft") f.mailbox.script(readBack, { result: prompt() }); });
+  const { draftId, inverseId } = await updatedDraft(f);
+  readBack = `get_draft ${draftId}`;
+  f.mailbox.script(readBack, { result: prompt() });
+  const result = await f.run(inverseId);
+  expect(result, "UNDO_READBACK_DECLINED_UNKNOWN").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "undo_outcome_unknown" } });
+  expect(f.audits.at(-1)!.approvals, "UNDO_READBACK_DECLINED_AUDITED").toEqual([{ tool: "get_draft", answeredBy: "undo", choice: "ALLOW_ONCE", reason: null },
+    { tool: "get_draft", answeredBy: "none", choice: null, reason: "undo_reads_closed" }]);
+  expect(inverses(f.db).at(-1)!.state, "UNDO_READBACK_DECLINED_NOT_DONE").toBe("unknown");
 });

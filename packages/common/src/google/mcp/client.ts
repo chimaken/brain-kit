@@ -39,12 +39,15 @@ export type McpResult<T> = {
   omitted?: McpOmission[];
 } | { ok: false; error: GoogleError };
 /**
- * Google's confirmation of one write (#4211 scope 6): the tool and the
- * machine choices Google offered. Google's dialog text (its message, question
- * and choice labels) is dropped here: nothing shows it, and no model sees it.
+ * Google's confirmation of one write (#4211 scope 6): the tool, the
+ * arguments of the request Google asks about as this client sent them (#4217:
+ * a caller may allow exactly its own request), and the machine choices Google
+ * offered. Google's dialog text (its message, question and choice labels) is
+ * dropped here: nothing shows it, and no model sees it.
  */
 export interface McpWriteConfirmation {
   tool: McpWriteTool;
+  arguments: Readonly<Record<string, unknown>>;
   choices: readonly string[];
 }
 /**
@@ -53,7 +56,7 @@ export interface McpWriteConfirmation {
  * after Allow once went. Metadata only: an unreadable request's choices are
  * not trusted, so none are kept.
  */
-export interface McpUnansweredConfirmation extends McpWriteConfirmation {
+export interface McpUnansweredConfirmation extends Pick<McpWriteConfirmation, "tool" | "choices"> {
   reason: "confirmation_unreadable" | "confirmation_repeated";
 }
 /** The caller's decision on one read (#5563), as a write's {@link McpWriteHooks.admit}. */
@@ -262,7 +265,8 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         throw new AdmissionRefusal(unreadable);
       }
       const choices = offered(form.data);
-      const refusal = hooks.confirm({ tool, choices });
+      // A copy: the answer resends these arguments, which nothing the caller does may change.
+      const refusal = hooks.confirm({ tool, arguments: structuredClone(args), choices });
       if (refusal || !choices.includes("ALLOW_ONCE")) throw new AdmissionRefusal(refusal ?? unreadable);
       let reached = false;
       try {

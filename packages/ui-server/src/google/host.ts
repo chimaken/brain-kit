@@ -65,7 +65,8 @@
  * the model searches again.
  */
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
-import { createGoogleUndo, type GoogleInverseReader, type GoogleUndoListing, type GoogleUndoResult } from "./undo.js";
+import { answerUndoRead, createGoogleUndo, googleUndoReads, type GoogleInverseReader, type GoogleUndoListing, type GoogleUndoReads,
+  type GoogleUndoResult } from "./undo.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleWriteReads, type GoogleReadApprovalAudit,
@@ -172,9 +173,13 @@ interface GoogleToolsHostOptions {
 
 type GoogleMessageBodyResult = { ok: true; body: GmailMessageBody } | { ok: false; error: GoogleError };
 
-/** One confirmation Google asked for a write, and the host's answer: `card` for Allow once, `none` with why it declined. */
+/**
+ * One confirmation Google asked for a write, and the host's answer: `card` for
+ * Allow once on the call's own card, `undo` for Allow once on the owner's Undo
+ * of exactly that request (#4217), `none` with why it declined.
+ */
 interface GoogleWriteConfirmationAudit {
-  tool: string; choices: string[]; answeredBy: "card" | "none"; choice: string | null; reason: string | null;
+  tool: string; choices: string[]; answeredBy: "card" | "undo" | "none"; choice: string | null; reason: string | null;
 }
 
 /** Who an audit line is attributed to: a turn's call, or the owner's display route. */
@@ -299,7 +304,9 @@ const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolea
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
   /** A write call's own reads (#5517). */
-  write?: GoogleWriteReads };
+  write?: GoogleWriteReads;
+  /** The owner's undo's own reads (#4217): its precondition reads of its own targets are approved by the Undo click. */
+  undo?: GoogleUndoReads };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -476,6 +483,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
+            if (scope?.undo) return answerUndoRead(scope.undo, request, scope.audit);
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
           } }));
         cached = { generation, transport };
@@ -619,10 +627,10 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     ...(undo ? { undo: {
       list: (sessionId: string) => undo.list(sessionId),
       async run(principalId: string, sessionId: string, inverseId: string): Promise<GoogleUndoResult> {
-        // No turn: a read Google asks approval for raises no card and is declined, as the display route's are.
-        const approvalAudit: GoogleReadApprovalAudit[] = [], audit: Partial<GoogleCallAudit> = {};
+        // No turn and no card: the owner's Undo click approves only the undo's own precondition reads, once each; any other read is declined.
+        const approvalAudit: GoogleReadApprovalAudit[] = [], audit: Partial<GoogleCallAudit> = {}, reads = googleUndoReads();
         let result: GoogleUndoResult;
-        try { result = await approvalScope.run({ audit: approvalAudit }, () => undo.undo(principalId, sessionId, inverseId, audit)); }
+        try { result = await approvalScope.run({ audit: approvalAudit, undo: reads }, () => undo.undo(principalId, sessionId, inverseId, audit, reads)); }
         catch (error) {
           report(() => `Gmail undo failed: ${shown(error)}`);
           result = { ok: false, inverseId, error: { code: "unavailable", reason: "state_unavailable", message: "The undo could not be checked, so it did not run." } };

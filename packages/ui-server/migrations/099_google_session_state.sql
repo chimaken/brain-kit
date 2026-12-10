@@ -24,7 +24,7 @@ CREATE TABLE google_inverses (
   operation TEXT NOT NULL,
   decision_event_id INTEGER NOT NULL,
   state TEXT NOT NULL
-    CHECK (state IN ('prepared', 'confirmed', 'unknown', 'undoing', 'undone')),
+    CHECK (state IN ('prepared', 'confirmed', 'unknown')),
   inverse_json TEXT NOT NULL
     CHECK (json_valid(inverse_json) AND json_type(inverse_json) = 'object'),
   precondition_json TEXT NOT NULL
