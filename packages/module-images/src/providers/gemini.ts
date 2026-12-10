@@ -128,6 +128,55 @@ export function estimateGeminiCost(
   return PRICE[model]?.[resolution ?? "1K"] ?? PRICE[model]?.["1K"];
 }
 
+/**
+ * Per-million-token rates, from Google's pricing page (read 2026-12-10): input
+ * (text, image and video), text and thinking output, and image output. Only
+ * Nano Banana 3 is listed, because only its answers come in several images.
+ */
+const TOKEN_RATES: Record<string, { input: number; textOut: number; imageOut: number }> = {
+  "gemini-nano-banana-3": { input: 1.5, textOut: 7.5, imageOut: 30 },
+};
+
+interface ModalityTokens {
+  modality?: unknown;
+  tokens?: unknown;
+}
+
+/**
+ * What a call cost, from the token counts the response reported and the
+ * published token rates (#5782). `undefined` when a count the price needs is
+ * missing, or the model has no rate here: an unknown cost stays unknown, never
+ * a per-image guess. List price, before any cached-input discount, so it errs
+ * high.
+ */
+export function geminiCostFromUsage(model: string, usage: unknown): number | undefined {
+  const rates = TOKEN_RATES[model];
+  if (!rates || typeof usage !== "object" || usage === null) return undefined;
+  const u = usage as {
+    total_input_tokens?: unknown;
+    total_output_tokens?: unknown;
+    total_thought_tokens?: unknown;
+    output_tokens_by_modality?: unknown;
+  };
+  const input = u.total_input_tokens;
+  const output = u.total_output_tokens;
+  const byModality = u.output_tokens_by_modality;
+  if (typeof input !== "number" || typeof output !== "number" || !Array.isArray(byModality)) {
+    return undefined;
+  }
+  let imageOut = 0;
+  for (const entry of byModality as ModalityTokens[]) {
+    if (entry?.modality !== "image") continue;
+    if (typeof entry.tokens !== "number") return undefined;
+    imageOut += entry.tokens;
+  }
+  // Thinking tokens are counted apart from `total_output_tokens` and billed
+  // at the text output rate; a model that did not think reports none.
+  const thought = typeof u.total_thought_tokens === "number" ? u.total_thought_tokens : 0;
+  const textOut = output - imageOut + thought;
+  return (input * rates.input + textOut * rates.textOut + imageOut * rates.imageOut) / 1_000_000;
+}
+
 interface InteractionContent {
   type?: string;
   data?: string;
@@ -147,18 +196,24 @@ interface InteractionResponse {
 }
 
 /**
- * Pull the image and any commentary out of a response.
+ * Pull the images and any commentary out of a response.
  *
  * The API reference documents a flat `output_image`, but the live endpoint
- * returns the bytes as an `image` content part inside the `model_output` step
+ * returns the bytes as `image` content parts inside the `model_output` steps
  * instead, alongside a `thought` step whose `signature` runs to hundreds of
  * kilobytes. Both shapes are handled — the documented one first, in case it
  * ever starts appearing, then the one that actually arrives.
+ *
+ * Layer decomposition, segmentation, upscale and layered SVG answer with
+ * several image parts, in z-order; every one is kept, in order (#5782). A
+ * `thought` step may carry draft images too, and those are never kept.
  */
-function extract(body: InteractionResponse): { image?: InteractionContent; text?: string } {
+type ImagePart = InteractionContent & { data: string };
+
+function extract(body: InteractionResponse): { images: ImagePart[]; text?: string } {
   if (body.output_image?.data) {
     return {
-      image: { data: body.output_image.data, mime_type: body.output_image.mime_type },
+      images: [{ data: body.output_image.data, mime_type: body.output_image.mime_type }],
       text: body.output_text,
     };
   }
@@ -172,7 +227,10 @@ function extract(body: InteractionResponse): { image?: InteractionContent; text?
       .map((c) => c.text)
       .join(" ") ||
     undefined;
-  return { image: parts.find((c) => c.type === "image" && c.data), text };
+  return {
+    images: parts.filter((c): c is ImagePart => c.type === "image" && Boolean(c.data)),
+    text,
+  };
 }
 
 export const geminiProvider: Provider = {
@@ -253,11 +311,11 @@ export const geminiProvider: Provider = {
     }
 
     const body = jsonBody(res) as InteractionResponse;
-    const { image, text } = extract(body);
+    const { images, text } = extract(body);
 
     // A refusal comes back as HTTP 200 with no image part, so a status-code
     // check alone silently yields nothing.
-    if (!image?.data) {
+    if (images.length === 0) {
       const why = body.errors
         ?.map((e) => e.message ?? e.code)
         .filter(Boolean)
@@ -270,15 +328,18 @@ export const geminiProvider: Provider = {
     }
 
     return {
-      images: [
-        {
-          data: Uint8Array.from(Buffer.from(image.data, "base64")),
-          mime: image.mime_type ?? "image/jpeg",
-        },
-      ],
+      images: images.map((image) => ({
+        data: Uint8Array.from(Buffer.from(image.data, "base64")),
+        mime: image.mime_type ?? "image/jpeg",
+      })),
       provider: "gemini",
       model,
-      costUsd: estimateGeminiCost(model, req.resolution),
+      // One image is one image at the published per-image price; several
+      // (layers, an SVG and its preview) are priced from the reported tokens.
+      costUsd:
+        images.length === 1
+          ? estimateGeminiCost(model, req.resolution)
+          : geminiCostFromUsage(model, body.usage),
       costIsEstimate: true,
       usage: body.usage,
       note: text,

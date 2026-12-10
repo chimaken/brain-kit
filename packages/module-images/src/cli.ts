@@ -561,8 +561,10 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       relative(ctx.root, resolve(ctx.root, rel)).split(sep).join("/");
     if (!write(finalRel, first.data)) return 1;
     const written = [repoRelative(finalRel)];
+    // Each sibling is named for its own bytes: an SVG's PNG preview is a .png
+    // (#5782).
     for (const [i, extra] of rest.entries()) {
-      const alt = finalRel.replace(/(\.[^.]+)$/, `-${i + 2}$1`);
+      const alt = finalRel.replace(/\.[^./\\]+$/, `-${i + 2}.${mimeExtension(extra.mime)}`);
       if (!write(alt, extra.data)) return 1;
       written.push(repoRelative(alt));
     }

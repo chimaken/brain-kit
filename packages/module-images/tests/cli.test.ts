@@ -900,3 +900,59 @@ describe("brain image — Nano Banana 3 is the default (#5779)", () => {
     expect(out.join("\n")).toContain("--quality is an OpenAI GPT Image setting");
   });
 });
+
+describe("brain image — every image an interaction returns (#5782)", () => {
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  let answer: unknown;
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify(answer), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+  });
+  const images = (...parts: [string, string][]) => ({
+    steps: [
+      { type: "thought", content: [{ type: "image", data: b64("draft"), mime_type: "image/png" }] },
+      {
+        type: "model_output",
+        content: parts.map(([text, mime]) => ({ type: "image", data: b64(text), mime_type: mime })),
+      },
+    ],
+  });
+  const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+
+  test("three images are written in order as siblings, and outputs lists all three", async () => {
+    answer = images(["one", "image/png"], ["two", "image/png"], ["three", "image/png"]);
+    expect(await run(["the loom's layers", "--out", "loom.png"])).toBe(0);
+    const r = report();
+    expect(r.outputs, "IMAGE_MULTI_OUTPUTS").toEqual(["loom.png", "loom-2.png", "loom-3.png"]);
+    expect(r.output).toBe("loom.png");
+    expect(r.outputs.map(read), "IMAGE_MULTI_ORDER").toEqual(["one", "two", "three"]);
+    // The thought step's draft is never written.
+    expect(existsSync(join(root, "loom-4.png")), "IMAGE_MULTI_NO_THOUGHT").toBe(false);
+    // No usage reported: the cost is unknown, not three per-image prices.
+    expect(r.costUsd, "IMAGE_MULTI_COST_UNKNOWN").toBeNull();
+  });
+
+  test("an SVG and its PNG preview are a .svg and a .png", async () => {
+    answer = images(["<svg/>", "image/svg+xml"], ["preview", "image/png"]);
+    expect(await run(["the Ithaca crest", "--out", "crest.svg"])).toBe(0);
+    expect(report().outputs, "IMAGE_MULTI_EXTENSIONS").toEqual(["crest.svg", "crest-2.png"]);
+    expect(read("crest.svg")).toBe("<svg/>");
+    expect(read("crest-2.png")).toBe("preview");
+  });
+
+  test("a single image keeps its name, its outputs and its per-image price", async () => {
+    answer = images(["only", "image/png"]);
+    expect(await run(["the Ithaca harbour", "--out", "harbour.png"])).toBe(0);
+    expect(report(), "IMAGE_SINGLE_UNCHANGED").toMatchObject({
+      output: "harbour.png",
+      outputs: ["harbour.png"],
+      costUsd: 0.0336,
+      renamed: null,
+    });
+  });
+});
