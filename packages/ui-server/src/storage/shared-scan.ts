@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { constants } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { processStart, SELF } from "../brain/writer-gate.js";
+import { processStart, SELF } from "../brain/process-identity.js";
 import type { Source } from "./history-model.js";
 import { storageBrainKey } from "./history-store.js";
 import { STORAGE_SERVER_LIMITS, type StorageCollection } from "./collect.js";

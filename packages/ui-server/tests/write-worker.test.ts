@@ -678,3 +678,28 @@ for (const late of [false, true])
       await f.close();
     }
   });
+
+test("queued channel registrations prefetch modules while preserving arrival order and failure isolation", async () => {
+  const f = fixture();
+  try {
+    const first = f.writer.channel(probe, { table: "odysseus_log" });
+    const missing = f.writer.channel(
+      {
+        url: new URL("./fixtures/nonexistent-write-worker-module.js", import.meta.url).href,
+        setup: () => ({}),
+      },
+      undefined,
+    );
+    const second = f.writer.channel(probe, { table: "odysseus_log" });
+    const firstWrite = first.call("log", "Ithaca-first");
+    const secondWrite = second.call("log", "Ithaca-second");
+    await expectRejection(missing.ready, /cannot find|enoent|module/i);
+    await Promise.all([first.ready, second.ready, firstWrite, secondWrite]);
+    expect(f.log(), "PREFETCHED_CHANNELS_KEEP_ARRIVAL_ORDER").toEqual([
+      "Ithaca-first",
+      "Ithaca-second",
+    ]);
+  } finally {
+    await f.close();
+  }
+});

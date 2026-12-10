@@ -38,6 +38,16 @@
       "bun": "./src/internal.ts",
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
+    },
+    "./internal/native-brain-error": {
+      "bun": "./src/server/native-brain-manager-error.ts",
+      "types": "./dist/server/native-brain-manager-error.d.ts",
+      "default": "./dist/server/native-brain-manager-error.js"
+    },
+    "./internal/egress-host": {
+      "bun": "./src/server/egress-host.ts",
+      "types": "./dist/server/egress-host.d.ts",
+      "default": "./dist/server/egress-host.js"
     }
   },
   "files": [

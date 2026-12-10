@@ -36,7 +36,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { isEnvName, protectedPaths } from "@schlessera/brain-ui-sdk/internal";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import {
   url as GOVERNED_TURN_WRITES,

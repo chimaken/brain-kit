@@ -1,12 +1,12 @@
 /** Real FULL SQLite writers, loopback transport and backend permission bindings. */
 import { GOOGLE_CARD } from "./helpers/google-write-fixture.js";
-import { expect, test } from "bun:test";
+import { expect, test as bunTest } from "bun:test";
 import { watchdogMs } from "../../../scripts/test-deadlines";
 import { holdSiblingEvidence } from "./helpers/pending-sibling-evidence";
 import * as pendingWriter from "./fixtures/pending-safety-writer";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import type {
@@ -70,6 +70,80 @@ import { getAutoAllowedTools } from "../src/db/settings";
 import { retireChat, resolveChat } from "../src/ws/chat-lifecycle";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture";
 import { createTurnJournal } from "../src/brain/turn-journal";
+
+const MAX_CONCURRENT_TESTS = Math.min(8, Math.max(2, availableParallelism()));
+let activeTests = 0;
+let exclusiveActive = false;
+const testWaiters: Array<() => void> = [];
+const exclusiveWaiters: Array<() => void> = [];
+
+function pumpTestSlots() {
+  if (exclusiveActive) return;
+  if (activeTests === 0 && exclusiveWaiters.length > 0) {
+    exclusiveActive = true;
+    exclusiveWaiters.shift()!();
+    return;
+  }
+  while (
+    exclusiveWaiters.length === 0 &&
+    activeTests < MAX_CONCURRENT_TESTS &&
+    testWaiters.length > 0
+  ) {
+    activeTests++;
+    testWaiters.shift()!();
+  }
+}
+
+async function acquireTestSlot(): Promise<void> {
+  if (exclusiveActive || exclusiveWaiters.length > 0 || activeTests >= MAX_CONCURRENT_TESTS) {
+    await new Promise<void>((resolve) => testWaiters.push(resolve));
+  } else {
+    activeTests++;
+  }
+}
+
+function releaseTestSlot(): void {
+  activeTests--;
+  pumpTestSlots();
+}
+
+async function withTestSlot<T>(body: () => Promise<T> | T): Promise<T> {
+  await acquireTestSlot();
+  try {
+    return await body();
+  } finally {
+    releaseTestSlot();
+  }
+}
+
+function test(name: string, fn: () => Promise<unknown> | unknown, timeout?: number) {
+  return bunTest.concurrent(name, () => withTestSlot(fn), timeout);
+}
+
+async function withTestPath<T>(bin: string, body: () => Promise<T>): Promise<T> {
+  // Drain every other concurrent test out of its slot before mutating
+  // process-wide process.env.PATH so no sibling subprocess observes the override.
+  activeTests--;
+  if (exclusiveActive || activeTests > 0) {
+    await new Promise<void>((resolve) => {
+      exclusiveWaiters.push(resolve);
+      pumpTestSlots();
+    });
+  } else {
+    exclusiveActive = true;
+  }
+  const saved = Object.getOwnPropertyDescriptor(process.env, "PATH");
+  process.env.PATH = `${bin}:/usr/bin:/bin`;
+  try {
+    return await body();
+  } finally {
+    if (saved) Object.defineProperty(process.env, "PATH", saved);
+    else delete process.env.PATH;
+    exclusiveActive = false;
+    pumpTestSlots();
+    await acquireTestSlot();
+  }
+}
 
 async function fixture(shellProxied = true, restricted = false) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-live-safety-")),
@@ -364,15 +438,10 @@ async function execute(
   });
   const before = existsSync(marker) ? readFileSync(marker, "utf8") : "";
   if (allowed && piRun) {
-    const saved = Object.getOwnPropertyDescriptor(process.env, "PATH");
-    process.env.PATH = `${bin}:/usr/bin:/bin`;
     try {
-      await piRun();
+      await withTestPath(bin, piRun);
     } catch {
       allowed = false;
-    } finally {
-      if (saved) Object.defineProperty(process.env, "PATH", saved);
-      else delete process.env.PATH;
     }
   } else if (allowed) {
     const child = Bun.spawn(["/bin/sh", "-c", command], {
@@ -402,8 +471,6 @@ for (const mode of ["in-process-lock", "rpc-lock", "rpc-final"] as const)
       writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf 'Ithaca\\n' >> '${marker}'\n`, {
         mode: 0o755,
       });
-      const saved = Object.getOwnPropertyDescriptor(process.env, "PATH");
-      process.env.PATH = `${bin}:/usr/bin:/bin`;
       const bridge: BackendBridge = {
         emit() {},
         admissionSafety: f.safety,
@@ -448,7 +515,9 @@ for (const mode of ["in-process-lock", "rpc-lock", "rpc-final"] as const)
             }),
           );
           try {
-            await tool.execute(id, input, f.controller.signal, undefined, {} as never);
+            await withTestPath(bin, () =>
+              tool.execute(id, input, f.controller.signal, undefined, {} as never),
+            );
           } catch (error) {
             refused = error;
           }
@@ -514,8 +583,6 @@ for (const mode of ["in-process-lock", "rpc-lock", "rpc-final"] as const)
           "STALE_UNUSED_BASH_TICKET_IS_NOT_A_LOST_RESULT",
         ).toEqual({ n: 0 });
       } finally {
-        if (saved) Object.defineProperty(process.env, "PATH", saved);
-        else delete process.env.PATH;
         await f.close();
       }
     });

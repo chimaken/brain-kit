@@ -18,7 +18,7 @@ import {
   type BrainClient,
 } from "../brain/client.js";
 import type { HostBoundary } from "../brain/host-boundary.js";
-import { processAlive, SELF } from "../brain/writer-gate.js";
+import { processAlive, SELF } from "../brain/process-identity.js";
 import { ScratchPruneSuspended, type ScratchPruner } from "../cron/scratch-prune.js";
 import type { createInboxRuntime } from "../inbox/runtime.js";
 import { StorageUnavailable, type StorageCoordinator } from "./coordinator.js";

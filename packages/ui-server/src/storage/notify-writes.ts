@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import { noticeTimeZone, localHour } from "../inbox/notify.js";
-import { processAlive } from "../brain/writer-gate.js";
+import { processAlive } from "../brain/process-identity.js";
 import { readStoredHistory } from "./history-data.js";
 import type { StorageHistory } from "./history-store.js";
 import type { Receipt, StorageNoticeAttempt, StorageNoticeOutcome } from "./notify.js";

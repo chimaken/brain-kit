@@ -31,7 +31,7 @@ import {
   type NativePoolCheckpoint,
   type NativePoolRecord,
 } from "@schlessera/brain-host-runtime/internal";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { ReferenceSourceError, type ReferenceSources } from "./reference-source.js";
 import { ReferenceTransportError } from "./reference-transport.js";
 import type { ReferenceAcquisitionContext } from "./reference-acquisition.js";

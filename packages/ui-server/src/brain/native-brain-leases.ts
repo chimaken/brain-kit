@@ -22,7 +22,7 @@ import {
   type createNativeBrainManagerClient,
   type NativePoolRecord,
 } from "@schlessera/brain-host-runtime/internal";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { openSqliteWriter, type SqliteWriter } from "../db/write-worker.js";
 import * as nativeLeaseStore from "./native-lease-store.js";
 

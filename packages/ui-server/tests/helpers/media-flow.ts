@@ -219,9 +219,30 @@ export function createMediaFlow(
     });
     return { code: r.exitCode ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
   }
+  async function cliRunAsync(args: string[]) {
+    const proc = Bun.spawn(asApp([process.execPath, "--preload", PRELOAD, CORE_CLI, ...args]), {
+      cwd: root,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { code, stdout, stderr };
+  }
   /** The real offline CLI; exits 0 and 1 carry JSON. */
   function cli(...args: string[]): any {
     const r = cliRun(args);
+    if (![0, 1].includes(r.code))
+      throw new Error(`brain ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
+    return JSON.parse(r.stdout);
+  }
+  async function cliAsync(...args: string[]): Promise<any> {
+    const r = await cliRunAsync(args);
     if (![0, 1].includes(r.code))
       throw new Error(`brain ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
     return JSON.parse(r.stdout);
@@ -399,21 +420,24 @@ export function createMediaFlow(
   async function parity(options: { sync?: boolean; eligibility?: boolean } = {}): Promise<Parity> {
     const r = await read();
     const deferred = (r.review.deferred ?? []) as Array<{ findingId: string; fingerprint: string }>;
-    const next = cli(
+    const nextArgs = [
       "hygiene",
       "--json",
       "next",
       ...(deferred.length
         ? ["--defer", deferred.map((d) => `${d.findingId}=${d.fingerprint}`).join(",")]
         : []),
-    );
-    const synced = options.sync === false ? null : sync();
+    ];
     const finding = r.action?.status === "pending" ? r.action.hygiene.finding : null;
-    // Only a card an Undo did not replace needs it: one more CLI read.
-    const selected =
+    const selectedArgs =
       finding && options.eligibility
-        ? cli("hygiene", "--json", "next", "--finding", finding.id, "--dry-run")
+        ? ["hygiene", "--json", "next", "--finding", finding.id, "--dry-run"]
         : null;
+    // Reconcile hygiene logs sequentially before reading eligibility so
+    // `hygiene next` never races `hygiene next --finding --dry-run`.
+    const next = await cliAsync(...nextArgs);
+    const synced = options.sync === false ? null : await cliAsync("sync", "--json");
+    const selected = selectedArgs ? await cliAsync(...selectedArgs) : null;
     return {
       eligible: selected
         ? selected.finding?.id === finding.id &&

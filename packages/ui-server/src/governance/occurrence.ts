@@ -1,6 +1,6 @@
 /** Host collection metadata. No trust matching or human verdict authority lives here. */
 import { z } from "zod";
-import { safetyOccurrenceAdmissionSchema } from "@schlessera/brain-ui-sdk/internal";
+import { safetyOccurrenceAdmissionSchema } from "@schlessera/brain-ui-sdk/internal/safety";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export const OccurrenceSchema = safetyOccurrenceAdmissionSchema

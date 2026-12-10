@@ -1,6 +1,7 @@
 import { createNativeAppFixture } from "./native-app-fixture.js";
 import { spyOn } from "bun:test";
 import { Hono } from "hono";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,33 @@ import { makeFakeBackend } from "./fake-backend";
  * output, while its startup input remains frozen.
  */
 export const CLI_LOG = ".brain-fixture-cli.jsonl";
+
+const routeCapture = new AsyncLocalStorage<{ record(app: Hono): void }>();
+let routeObserverRefs = 0;
+let routeObserver: ReturnType<typeof spyOn<typeof Hono.prototype, "route">> | undefined;
+
+function acquireRouteObserver(): () => void {
+  if (routeObserverRefs++ === 0) {
+    const originalRoute = Hono.prototype.route;
+    routeObserver = spyOn(Hono.prototype, "route").mockImplementation(function (
+      this: Hono,
+      ...args
+    ) {
+      const result = Reflect.apply(originalRoute, this, args);
+      routeCapture.getStore()?.record(result);
+      return result;
+    });
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--routeObserverRefs === 0) {
+      routeObserver?.mockRestore();
+      routeObserver = undefined;
+    }
+  };
+}
 
 /** A real composition root with disposable files and no vendor discovery. */
 export async function httpContractApp(
@@ -101,15 +129,7 @@ else if (args[0] === "index") ${FAKE_INDEX_SOURCE}`,
   // real mount. Its public routes collection includes direct /ws and SPA
   // handlers as well as the routers; no production inspection seam is needed.
   let mounted: Hono | undefined;
-  const originalRoute = Hono.prototype.route;
-  const observer = spyOn(Hono.prototype, "route").mockImplementation(function (
-    this: Hono,
-    ...args
-  ) {
-    const result = Reflect.apply(originalRoute, this, args);
-    mounted = result;
-    return result;
-  });
+  const releaseRouteObserver = acquireRouteObserver();
   let app: Awaited<ReturnType<typeof createApp>>;
   try {
     const appOptions: CreateAppOptions & { speechProvider?: SpeechProvider } = {
@@ -123,17 +143,27 @@ else if (args[0] === "index") ${FAKE_INDEX_SOURCE}`,
       ...(options.staticRoot ? { staticRoot } : {}),
       ...(options.renderer ? { renderer: options.renderer } : {}),
     };
-    app = await createApp(appOptions);
-    // Mount contracts exercise an idle supported handler. Join the real boot
-    // maintenance pass so its intentionally full reservation cannot race a
-    // synchronous schedule Git query; no budget or worker guard is replaced.
-    await app.wsHost.scratchPrune?.();
+    app = await routeCapture.run(
+      {
+        record(candidate) {
+          mounted = candidate;
+        },
+      },
+      async () => {
+        const created = await createApp(appOptions);
+        // Mount contracts exercise an idle supported handler. Join the real boot
+        // maintenance pass so its intentionally full reservation cannot race a
+        // synchronous schedule Git query; no budget or worker guard is replaced.
+        await created.wsHost.scratchPrune?.();
+        return created;
+      },
+    );
   } catch (error) {
     await native.close();
     rmSync(root, { recursive: true, force: true });
     throw error;
   } finally {
-    observer.mockRestore();
+    releaseRouteObserver();
   }
   if (!mounted) {
     await app.close();

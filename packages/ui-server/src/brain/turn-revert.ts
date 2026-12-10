@@ -18,7 +18,7 @@ import { GIT_LOCK_KEY } from "@schlessera/brain-ui-sdk/internal";
 import type { TurnJournal } from "./turn-journal.js";
 import { journalStatement } from "./journal-store.js";
 import type { WriterGate } from "./writer-gate.js";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { reversibleJournalPath, restoreJournalPath, createJournalSibling } from "./revert-files.js";
 import { createGovernanceWrites, type GovernanceWrites } from "../governance/event-writes.js";
 

@@ -1,4 +1,7 @@
-import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  FIRST_PARTY_FAILURE_CLASSES,
+  SUBSCRIPTION_RELOGIN_PROCEDURE,
+} from "@schlessera/brain-ui-sdk/protocol";
 /**
  * The Claude subscription token, as the operator needs to see it (#254,
  * docs/decisions/claude-code-runtime.md, "Subscription billing and
@@ -13,10 +16,9 @@ import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
  */
 import type { Database } from "bun:sqlite";
 import type { Logger } from "@opentelemetry/api-logs";
-import {
-  SUBSCRIPTION_RELOGIN_PROCEDURE,
-  type BackendModelSourceState,
-  type SubscriptionAuthAction,
+import type {
+  BackendModelSourceState,
+  SubscriptionAuthAction,
 } from "@schlessera/brain-ui-sdk/server";
 
 import type { SettingsWrites } from "../db/settings-writes.js";

@@ -5,10 +5,10 @@
  * The lease manager keeps every read and every manager request.
  */
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { NativeBrainManagerError } from "@schlessera/brain-host-runtime/internal";
+import { NativeBrainManagerError } from "@schlessera/brain-host-runtime/internal/native-brain-error";
 
 import { registerWireError } from "../db/write-worker.js";
-import { SELF } from "./writer-gate.js";
+import { SELF } from "./process-identity.js";
 
 export const url = import.meta.url;
 

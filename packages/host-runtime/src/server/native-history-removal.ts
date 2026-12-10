@@ -21,7 +21,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
+import { BackendRequestError } from "@schlessera/brain-ui-sdk/internal/backend";
 import type {
   SessionHistoryRemovalOutcome,
   SessionHistoryRemovalRequest,

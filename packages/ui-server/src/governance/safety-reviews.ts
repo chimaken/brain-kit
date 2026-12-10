@@ -2,7 +2,7 @@
  * this module mounts no route and never infers a human from a caller body. */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { safetyReviewBodySchema as bodySchema } from "@schlessera/brain-ui-sdk/schemas";
+import { safetyReviewBodySchema as bodySchema } from "@schlessera/brain-ui-sdk/internal/safety";
 import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
 import { sameAccount } from "../middleware/account-partition.js";
 import { assertLive, ChatRetiredError } from "../ws/chat-lifecycle.js";

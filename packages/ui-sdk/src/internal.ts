@@ -9,7 +9,7 @@ export {
   activityBackendMcpInitSchema,
   hygieneReviewCountsSchema,
   turnFailureSchema,
-} from "./schemas-definitions.js";
+} from "./internal-schemas.js";
 /** First-party implementation sharing. No compatibility guarantee; use the same lockstep version. */
 export {
   BRAIN_INTERACTION_GUIDANCE,

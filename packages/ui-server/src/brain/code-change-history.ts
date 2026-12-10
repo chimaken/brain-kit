@@ -15,7 +15,7 @@ import type { WriterGate } from "./writer-gate.js";
 import type { TurnJournal } from "./turn-journal.js";
 import type { ReferenceWorktrees } from "./reference-worktrees.js";
 import { journalStatement } from "./journal-store.js";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { CODE_CHANGE_PROGRAM } from "./code-change-program.js";
 import { CODE_CHECKOUT_BYTES } from "./code-change-worker.js";
 

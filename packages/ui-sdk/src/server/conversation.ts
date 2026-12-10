@@ -33,7 +33,7 @@ import {
   conversationCapabilitiesSchema,
   conversationDisclosureSchema,
   conversationVoiceSchema,
-} from "../schemas-definitions.js";
+} from "../internal-schemas.js";
 
 /** @experimental Part of the `LiveConversationProvider` seam. */
 export interface ConversationScope {

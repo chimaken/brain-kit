@@ -47,7 +47,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
-import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
+import { BackendRequestError } from "@schlessera/brain-ui-sdk/internal/backend";
 import { createWorkerFreezer } from "./worker-freezer.js";
 import { readProcStat } from "./proc-identity.js";
 import { createWorkerFileObserver, type ObservedWorkerFile } from "./worker-file-observer.js";

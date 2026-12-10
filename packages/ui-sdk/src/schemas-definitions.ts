@@ -51,7 +51,28 @@ import { attachmentFileSchema, sharedFileMetaSchema } from "./track-schemas.js";
 // ============================================================
 
 import { z } from "zod";
-import { isMcpTimingServerName } from "./protocol-helpers.js";
+import {
+  activityBackendMcpInitSchema,
+  conversationAudioFormatSchema,
+  conversationCapabilitiesSchema,
+  conversationDisclosureSchema,
+  conversationEvidenceSchema,
+  conversationSampleRateSchema,
+  conversationVoiceSchema,
+  hygieneReviewCountsSchema,
+  turnFailureSchema,
+} from "./internal-schemas.js";
+export {
+  activityBackendMcpInitSchema,
+  conversationAudioFormatSchema,
+  conversationCapabilitiesSchema,
+  conversationDisclosureSchema,
+  conversationEvidenceSchema,
+  conversationSampleRateSchema,
+  conversationVoiceSchema,
+  hygieneReviewCountsSchema,
+  turnFailureSchema,
+};
 import {
   CONVERSATION_LIMITS,
   HOST_STOP_CAUSES,
@@ -87,7 +108,6 @@ import type {
   LiveDefault,
   ServerLiveSettings,
   VoiceLiveSettings,
-  ConversationVoice,
   LivePersona,
   LivePersonaListResponse,
   LivePersonaProviderStatus,
@@ -96,9 +116,6 @@ import type {
   ServerLivePersona,
   VoiceSettingsResponse,
   ClientConversationStop,
-  ConversationAudioFormat,
-  ConversationCapabilities,
-  ConversationDisclosure,
   ConversationInterval,
   ConversationLimits,
   ConversationOutputRecord,
@@ -221,7 +238,6 @@ import type {
   ServerActivitySnapshot,
   ServerActivityDelta,
   ModelUsage,
-  TurnFailure,
   TurnRetry,
   TurnUsage,
   Draft,
@@ -1177,15 +1193,6 @@ export const hygieneActionSchema = z.strictObject({
   finding: z.record(z.string(), z.unknown()),
   outcome: hygieneOutcomeSchema.optional(),
 }) satisfies z.ZodType<HygieneAction>;
-export const hygieneReviewCountsSchema = z.strictObject({
-  eligibleRemaining: inboxSeq,
-  fixed: inboxSeq,
-  dismissed: inboxSeq,
-  snoozed: inboxSeq,
-  nextSnoozeDueAt: z.string().nullable(),
-  informationalNotShown: inboxSeq,
-  kept: inboxSeq.default(0),
-});
 export const hygieneReviewStateSchema = z.strictObject({
   version: z.literal(1),
   status: z.enum(["idle", "active", "paused", "complete", "blocked"]),
@@ -1393,8 +1400,6 @@ const conversationPcmSchema = z
     message: "pcm must hold whole 16-bit samples",
   });
 
-/** Sample rates a conversation accepts; providers declare which one they use. */
-export const conversationSampleRateSchema = z.number().int().min(8_000).max(48_000);
 const conversationSequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const conversationEpoch = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const conversationPlaybackSchema = z.enum(["played", "discarded", "unknown"]);
@@ -1667,21 +1672,6 @@ const localAnswerSchema = z.looseObject({
   command: z.string().max(MAX_ID_CHARS),
   answer: z.unknown(),
 }) satisfies z.ZodType<LocalAnswer>;
-
-/**
- * A turn's provider failure (#575). Where it rides a frame it is caught to
- * `undefined` when unreadable: the frame is a turn's terminal, and dropping
- * it over an additive field would leave the turn hanging.
- */
-export const turnFailureSchema = z.looseObject({
-  errorClass: z.string().max(MAX_ID_CHARS),
-  status: z.number().int().optional(),
-  message: z.string(),
-  authAction: z.enum(["relogin", "check_account", "check_config"]).optional().catch(undefined),
-  attempts: z.number().int().min(1).optional().catch(undefined),
-  resetsAt: z.number().int().min(0).optional().catch(undefined),
-  budgetScope: z.enum(["turn", "session", "day"]).optional().catch(undefined),
-}) satisfies z.ZodType<TurnFailure>;
 
 const turnRetrySchema = z.looseObject({
   attempt: z.number().int().min(1),
@@ -2378,30 +2368,6 @@ const activitySpanEventSchema = z.looseObject({
   truncated: z.boolean().optional(),
 }) satisfies z.ZodType<ActivitySpanEvent>;
 
-export const activityBackendMcpInitSchema = z
-  .array(
-    z
-      .object({
-        name: z.string().max(48),
-        status: z.enum(["connected", "failed", "needs-auth", "pending", "disabled", "other"]),
-        source: z.enum([
-          "sdk",
-          "plugin",
-          "user",
-          "project",
-          "local",
-          "dynamic",
-          "managed",
-          "enterprise",
-          "claudeai",
-          "agent",
-          "other",
-        ]),
-      })
-      .refine((entry) => isMcpTimingServerName(entry.name, entry.source)),
-  )
-  .max(8);
-
 const activityTurnLifecycleSchema = z.looseObject({
   stoppedTime: z
     .object({
@@ -2761,29 +2727,6 @@ export const inboxDeltaSchema = z.looseObject({
 
 // --- Live conversation and tool resolution (additive, #957) ---
 
-export const conversationEvidenceSchema = z.enum(["supported", "unsupported", "unproven"]);
-
-export const conversationCapabilitiesSchema = z.looseObject({
-  contextualTasks: conversationEvidenceSchema.optional(),
-  nonblockingWork: conversationEvidenceSchema,
-  manualEndpoint: conversationEvidenceSchema,
-  finalTranscript: conversationEvidenceSchema,
-  remoteOutputCancelAck: conversationEvidenceSchema,
-  exactPermissionSpeech: conversationEvidenceSchema,
-  echoIsolatedInput: conversationEvidenceSchema,
-  outputWordAlignment: conversationEvidenceSchema,
-}) satisfies z.ZodType<ConversationCapabilities>;
-
-export const conversationDisclosureSchema = z.looseObject({
-  voiceService: z.string().min(1).max(500),
-  destinations: z.array(z.string().min(1).max(500)).min(1).max(16),
-}) satisfies z.ZodType<ConversationDisclosure>;
-
-export const conversationVoiceSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
-  label: z.string().min(1).max(64),
-}) satisfies z.ZodType<ConversationVoice>;
-
 export const conversationProfileSchema = z.object({
   providerId: id,
   capabilities: conversationCapabilitiesSchema,
@@ -2892,12 +2835,6 @@ export const serverLivePersonaSchema = z.looseObject({
   type: z.literal("live_persona"),
   livePersona: livePersonaStatusSchema,
 }) satisfies z.ZodType<ServerLivePersona>;
-
-export const conversationAudioFormatSchema = z.looseObject({
-  encoding: z.literal("pcm16"),
-  sampleRate: conversationSampleRateSchema,
-  channels: z.literal(1),
-}) satisfies z.ZodType<ConversationAudioFormat>;
 
 const conversationIntervalSchema = z
   .looseObject({ startMs: z.number().min(0), endMs: z.number().min(0) })

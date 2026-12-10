@@ -1299,41 +1299,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       writer,
     );
     // Composer originals (#3153): one instance id per process, so reservations
-    // an earlier process left are discarded at boot.
+    // an earlier process left are discarded at boot. Reconciliation and sweep
+    // start after `trustSettings.snapshot()` so creating `.brain-ui/` cannot
+    // race the boot policy-ancestry fence.
     const attachmentInstanceId = crypto.randomUUID();
-    const attachmentLog = observability.logger("attachments");
-    const attachmentsReady = reconcileAttachments(
-      config.brainPath,
-      drafts,
-      attachmentInstanceId,
-      attachmentLog,
-    )
-      .then(() => sweepAttachments(config.brainPath, drafts, attachmentLog))
-      .catch((error) =>
-        attachmentLog.emit({
-          severityText: "ERROR",
-          body: "attachment reconciliation failed; nothing was deleted",
-          attributes: { error: error instanceof Error ? error.message : String(error) },
-        }),
-      );
-    let attachmentSweepRun: Promise<unknown> = attachmentsReady;
-    const attachmentSweep = setInterval(() => {
-      attachmentSweepRun = attachmentSweepRun
-        .then(() => sweepAttachments(config.brainPath, drafts, attachmentLog))
-        .catch((error) =>
-          attachmentLog.emit({
-            severityText: "ERROR",
-            body: "attachment sweep failed; nothing was deleted",
-            attributes: { error: error instanceof Error ? error.message : String(error) },
-          }),
-        );
-    }, ATTACHMENT_SWEEP_INTERVAL_MS);
-    attachmentSweep.unref?.();
-    const stopAttachmentSweep = async () => {
-      clearInterval(attachmentSweep);
-      await attachmentSweepRun;
-    };
-    disposal.own("attachment-sweep", stopAttachmentSweep);
     const turnMaskPaths = [
       ...operationalStateMasks({
         brainPath: config.brainPath,
@@ -3111,6 +3080,39 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       ),
     );
     await trustSettings.snapshot();
+    const attachmentLog = observability.logger("attachments");
+    const attachmentsReady = reconcileAttachments(
+      config.brainPath,
+      drafts,
+      attachmentInstanceId,
+      attachmentLog,
+    )
+      .then(() => sweepAttachments(config.brainPath, drafts, attachmentLog))
+      .catch((error) =>
+        attachmentLog.emit({
+          severityText: "ERROR",
+          body: "attachment reconciliation failed; nothing was deleted",
+          attributes: { error: error instanceof Error ? error.message : String(error) },
+        }),
+      );
+    let attachmentSweepRun: Promise<unknown> = attachmentsReady;
+    const attachmentSweep = setInterval(() => {
+      attachmentSweepRun = attachmentSweepRun
+        .then(() => sweepAttachments(config.brainPath, drafts, attachmentLog))
+        .catch((error) =>
+          attachmentLog.emit({
+            severityText: "ERROR",
+            body: "attachment sweep failed; nothing was deleted",
+            attributes: { error: error instanceof Error ? error.message : String(error) },
+          }),
+        );
+    }, ATTACHMENT_SWEEP_INTERVAL_MS);
+    attachmentSweep.unref?.();
+    const stopAttachmentSweep = async () => {
+      clearInterval(attachmentSweep);
+      await attachmentSweepRun;
+    };
+    disposal.own("attachment-sweep", stopAttachmentSweep);
     host.originTrust = trustSettings.live;
     host.safetyTrust = trustSettings.live;
     app.route(

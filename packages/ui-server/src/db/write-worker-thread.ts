@@ -67,11 +67,18 @@ function open(path: string, attach: { schema: string; path: string }[]): Databas
   return connection;
 }
 
-async function handle(message: {
-  id: number;
-  kind: string;
-  [key: string]: unknown;
-}): Promise<unknown> {
+type PrefetchedModule = Promise<
+  { ok: true; value: Record<string, unknown> } | { ok: false; error: unknown }
+>;
+
+async function handle(
+  message: {
+    id: number;
+    kind: string;
+    [key: string]: unknown;
+  },
+  prefetched?: PrefetchedModule,
+): Promise<unknown> {
   switch (message.kind) {
     case "open":
       db = open(
@@ -82,7 +89,15 @@ async function handle(message: {
     case "register": {
       try {
         if (!db) throw new Error("The SQLite write worker has no open database.");
-        const module = (await import(message.module as string)) as {
+        let loaded: Record<string, unknown>;
+        if (prefetched) {
+          const outcome = await prefetched;
+          if (!outcome.ok) throw outcome.error;
+          loaded = outcome.value;
+        } else {
+          loaded = (await import(message.module as string)) as Record<string, unknown>;
+        }
+        const module = loaded as {
           default?: WriteModule<unknown>;
         } & Partial<WriteModule<unknown>>;
         const setup = module.setup ?? module.default?.setup;
@@ -151,14 +166,22 @@ async function handle(message: {
   }
 }
 
-// One message at a time, in arrival order; a registration's import finishes
-// before any later call starts.
+// One message at a time, in arrival order; a registration's module load may
+// overlap with earlier registrations while its `setup()` and every later call
+// still execute strictly in arrival order.
 let queue: Promise<void> = Promise.resolve();
-self.onmessage = (event: MessageEvent<{ id: number; kind: string }>) => {
+self.onmessage = (event: MessageEvent<{ id: number; kind: string; module?: unknown }>) => {
   const message = event.data;
+  const prefetched: PrefetchedModule | undefined =
+    message.kind === "register" && typeof message.module === "string"
+      ? import(message.module).then(
+          (value) => ({ ok: true as const, value: value as Record<string, unknown> }),
+          (error) => ({ ok: false as const, error }),
+        )
+      : undefined;
   queue = queue.then(async () => {
     try {
-      postMessage({ id: message.id, ok: true, value: await handle(message) });
+      postMessage({ id: message.id, ok: true, value: await handle(message, prefetched) });
     } catch (error) {
       postMessage({ id: message.id, ok: false, error: encodeError(error) });
     }

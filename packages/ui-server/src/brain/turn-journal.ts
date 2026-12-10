@@ -66,7 +66,7 @@ import {
 } from "./native-journal-policy.js";
 import type { NativeJournalManager } from "./native-journal-observer.js";
 import type { PhaseTimer } from "../activity/turn-lifecycle.js";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 import { toolObservation, type ToolExecutionPath } from "./tool-observation.js";
 import {
   referenceWorktreeJournalManager,

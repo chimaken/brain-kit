@@ -34,7 +34,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 
-import { canonicalModelId } from "@schlessera/brain-ui-sdk/internal";
+import { canonicalModelId } from "@schlessera/brain-ui-sdk/internal/client";
 import { type PricingRoute } from "@schlessera/brain-ui-sdk/protocol";
 
 const LITELLM_URL =

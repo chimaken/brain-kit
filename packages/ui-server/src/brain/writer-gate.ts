@@ -23,9 +23,11 @@
  */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import type { Database } from "bun:sqlite";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { processAlive, processStart, SELF } from "./process-identity.js";
+export { processAlive, processStart, SELF };
 import {
   createGovernancePolicyReader,
   providerFolderRoots,
@@ -42,31 +44,6 @@ import {
 } from "../db/write-worker.js";
 
 export type GateMode = "shared" | "exclusive";
-
-/** The `starttime` field of `/proc/<pid>/stat`, which tells a reused pid apart from the one that wrote a row. */
-export function processStart(pid: number): string | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    // The command name is parenthesised and may hold spaces; fields follow the last ")".
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether the process that wrote a row is still the one running under its pid. */
-export function processAlive(pid: number, start: string): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
-  }
-  const now = processStart(pid);
-  // Without procfs a live pid is the best evidence there is.
-  return now === null || now === start;
-}
-
-export const SELF = { pid: process.pid, start: processStart(process.pid) ?? "" };
 
 export interface GateHold {
   readonly id: string;

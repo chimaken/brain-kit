@@ -1,7 +1,7 @@
 /** Shared scan transactions run unchanged on the FULL write connection. */
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
-import { processAlive } from "../brain/writer-gate.js";
+import { processAlive } from "../brain/process-identity.js";
 import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import { bucket, type Source } from "./history-model.js";
 export const url = import.meta.url;

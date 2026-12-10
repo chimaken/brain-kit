@@ -188,22 +188,10 @@ export const nativeManagerRequest = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("poolAccessClose"), access: nativeCheckpointId }).strict(),
 ]);
 export type NativeManagerRequest = z.infer<typeof nativeManagerRequest>;
-export type NativeManagerErrorCode =
-  | "unsupported"
-  | "capacity"
-  | "unavailable"
-  | "unknown"
-  | "released"
-  | "invalid";
-export class NativeBrainManagerError extends Error {
-  constructor(
-    readonly code: NativeManagerErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "NativeBrainManagerError";
-  }
-}
+export {
+  NativeBrainManagerError,
+  type NativeManagerErrorCode,
+} from "./native-brain-manager-error.js";
 export interface NativeCheckpoint {
   id: string;
   /** Fixed live source identity; an app lease must remain bound across service restart. */

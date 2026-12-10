@@ -101,6 +101,11 @@
       "types": "./dist/internal-client.d.ts",
       "default": "./dist/internal-client.js"
     },
+    "./internal/safety": {
+      "bun": "./src/safety.ts",
+      "types": "./dist/safety.d.ts",
+      "default": "./dist/safety.js"
+    },
     "./render": {
       "bun": "./src/render.ts",
       "types": "./dist/render.d.ts",

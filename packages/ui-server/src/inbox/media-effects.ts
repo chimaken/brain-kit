@@ -36,7 +36,8 @@ import { GIT_LOCK_KEY } from "@schlessera/brain-ui-sdk/internal";
 import { z } from "zod";
 import type { TurnJournal } from "../brain/turn-journal.js";
 import { journalCheck, journalStatement, JournalStatementRefused } from "../brain/journal-store.js";
-import { processAlive, SELF, type WriterGate } from "../brain/writer-gate.js";
+import { processAlive, SELF } from "../brain/process-identity.js";
+import type { WriterGate } from "../brain/writer-gate.js";
 import { restoreJournalPath } from "../brain/revert-files.js";
 
 type PlanFile = HygieneMediaPlan["files"][number];

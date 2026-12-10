@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import type { TurnScopeSummary } from "@schlessera/brain-ui-sdk/protocol";
 
 import { recordTurnRoadblocks } from "../governance/roadblocks.js";
-import { processAlive } from "./writer-gate.js";
+import { processAlive } from "./process-identity.js";
 
 export const url = import.meta.url;
 

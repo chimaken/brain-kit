@@ -22,7 +22,7 @@
  * catch, so none of them can pass by having nothing to observe.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
 import { stringifyDocument } from "../src/lib/frontmatter";
@@ -273,6 +273,13 @@ type Merge = (
   decisions: Map<string, PairDecision>;
 };
 
+type MergeResult = ReturnType<Merge>;
+const recordedMerges = new Map<string, MergeResult>();
+
+function mergeCacheKey(input: MergeInput, strategy: MergeStrategy): string {
+  return `${strategy}\0${input.base ?? "\x01"}\0${input.ours ?? "\x01"}\0${input.theirs ?? "\x01"}`;
+}
+
 const realMerge: Merge = (input, strategy, decide) => {
   const plan = planMerge(input, strategy);
   const decisions = new Map<string, PairDecision>();
@@ -280,7 +287,31 @@ const realMerge: Merge = (input, strategy, decide) => {
     const decision = decide(pair);
     if (decision) decisions.set(pair.id, decision);
   }
-  return { pairs: plan.pairs, outcome: plan.render(decisions), decisions };
+  const result = { pairs: plan.pairs, outcome: plan.render(decisions), decisions };
+  recordedMerges.set(mergeCacheKey(input, strategy), result);
+  return result;
+};
+
+/**
+ * Reuses the exact result `realMerge` already produced for an identical input
+ * when checking that each property catches a broken wrapper, advancing `decide`
+ * in the same pair order and falling back to a live `realMerge` if run alone.
+ */
+const reuseRealMerge: Merge = (input, strategy, decide) => {
+  const cached = recordedMerges.get(mergeCacheKey(input, strategy));
+  if (!cached) return realMerge(input, strategy, decide);
+  const decisions = new Map<string, PairDecision>();
+  for (const pair of cached.pairs) {
+    const decision = decide(pair);
+    if (decision) decisions.set(pair.id, decision);
+  }
+  if (
+    decisions.size === cached.decisions.size &&
+    [...decisions].every(([k, v]) => cached.decisions.get(k) === v)
+  ) {
+    return cached;
+  }
+  return realMerge(input, strategy, decide);
 };
 
 /** Every block of a document, as the checks compare them: tables by row. */
@@ -319,9 +350,12 @@ function propertyA(merge: Merge): Failure[] {
     }
     const out = new Set(blocks(outcome.content).map((unit) => unit.norm));
     const inBase = new Set(blocks(baseText).map((unit) => unit.norm));
-    const check = (side: "ours" | "theirs", text: string, other: string) => {
-      const inOther = new Set(blocks(other).map((unit) => unit.norm));
-      for (const unit of blocks(text)) {
+    const oursBlocks = blocks(ours);
+    const theirsBlocks = blocks(theirs);
+    const inOurs = new Set(oursBlocks.map((unit) => unit.norm));
+    const inTheirs = new Set(theirsBlocks.map((unit) => unit.norm));
+    const check = (side: "ours" | "theirs", sideBlocks: Unit[], inOther: Set<string>) => {
+      for (const unit of sideBlocks) {
         if (out.has(unit.norm)) continue;
         // A one-sided three-way change: the other side removed or rewrote a base block.
         if (inBase.has(unit.norm) && !inOther.has(unit.norm)) continue;
@@ -341,8 +375,8 @@ function propertyA(merge: Merge): Failure[] {
         return;
       }
     };
-    check("ours", ours, theirs);
-    check("theirs", theirs, ours);
+    check("ours", oursBlocks, inTheirs);
+    check("theirs", theirsBlocks, inOurs);
 
     // A field only one side changed keeps that side's value.
     const [b, o, t, m] = [baseText, ours, theirs, outcome.content].map(fields);
@@ -528,7 +562,7 @@ function propertyE(merge: Merge): Failure[] {
 
 /** Both sides changed the body: OURS wins, THEIRS' additions are lost. */
 const oursWins: Merge = (input, strategy, decide) => {
-  const real = realMerge(input, strategy, decide);
+  const real = reuseRealMerge(input, strategy, decide);
   if (
     real.outcome.status !== "resolved" ||
     input.ours === null ||
@@ -546,7 +580,7 @@ const oursWins: Merge = (input, strategy, decide) => {
 
 /** The frontmatter goes back through the serializer, so its quoting changes. */
 const reserialized: Merge = (input, strategy, decide) => {
-  const real = realMerge(input, strategy, decide);
+  const real = reuseRealMerge(input, strategy, decide);
   if (real.outcome.status !== "resolved" || real.outcome.content === null) return real;
   const parsed = parseFrontmatter(real.outcome.content);
   return {
@@ -557,7 +591,7 @@ const reserialized: Merge = (input, strategy, decide) => {
 
 /** The frontmatter's closing fence is lost when both sides changed it. */
 const unclosed: Merge = (input, strategy, decide) => {
-  const real = realMerge(input, strategy, decide);
+  const real = reuseRealMerge(input, strategy, decide);
   if (real.outcome.status !== "resolved" || real.outcome.content === null) return real;
   if (input.ours === input.theirs || input.ours === input.base || input.theirs === input.base)
     return real;
@@ -577,7 +611,7 @@ const walksAliases: Merge = (input, strategy, decide) => {
       if (e instanceof TypeError) throw e;
     }
   }
-  return realMerge(input, strategy, decide);
+  return reuseRealMerge(input, strategy, decide);
 };
 
 /** Failing cases (seeds), not failures: one case can fail more than one check. */
@@ -586,6 +620,10 @@ const report = (failures: Failure[]) =>
   failures.length === 0
     ? ""
     : `${failing(failures)} failing cases; first: seed ${failures[0]!.seed}: ${failures[0]!.why}`;
+
+afterAll(() => {
+  recordedMerges.clear();
+});
 
 describe("sync merge properties", () => {
   test("(a) no block or one-sided field change is dropped without a three-way rule or a decision", () => {

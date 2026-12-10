@@ -6,7 +6,7 @@
  * Managed acquisitions (`managedReference: true`) never create or match grants.
  */
 import type { NetworkGrantView } from "@schlessera/brain-ui-sdk/protocol";
-import { canonicalEgressHost } from "@schlessera/brain-host-runtime/internal";
+import { canonicalEgressHost } from "@schlessera/brain-host-runtime/internal/egress-host";
 import type { Database } from "bun:sqlite";
 import { GOVERNANCE_EVENT_SCHEMAS } from "./events.js";
 import { principalAccount } from "../middleware/account-partition.js";

@@ -1,7 +1,8 @@
 /** The exec wrapper and killer an agent worker runs, checked before launch (#5256 moved it from the SDK's exec wrapper). */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { BackendRequestError, type ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
+import { BackendRequestError } from "@schlessera/brain-ui-sdk/internal/backend";
+import type { ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
 
 /**
  * The helpers a worker runs itself, as the read-only paths its view needs

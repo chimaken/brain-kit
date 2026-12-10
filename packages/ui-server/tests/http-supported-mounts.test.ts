@@ -1128,18 +1128,87 @@ describe("immutable mount readers", () => {
   }
 });
 
-for (const [operation, check] of Object.entries(checks).filter(
-  ([operation]) => !mountLifetimes[operation]?.shared,
-)) {
-  test(`mounted supported handler: ${operation}`, async () => {
-    const { t, cookie } = await prepare(operation);
-    try {
-      await checkHandler(operation, check, t, cookie);
-    } finally {
-      await closeHttpMountFixture(t);
+// Match the process-wide 3-session output-staging budget (768 MiB / 256 MiB)
+// so concurrent boot scratchPrune / maintenance workers never contend on it,
+// using a bounded sliding-window prefetcher with sequential tests so no queued
+// mount ever burns its 30s Bun timer waiting behind a semaphore.
+const FRESH_MOUNT_CONCURRENCY = 3;
+type SettledMount =
+  | { ok: true; value: { t: HttpContractApp; cookie: string } }
+  | { ok: false; error: unknown };
+
+describe("fresh mount handlers", () => {
+  const freshEntries = Object.entries(checks).filter(
+    ([operation]) => !mountLifetimes[operation]?.shared,
+  );
+  const prefetched = new Map<string, { index: number; pending: Promise<SettledMount> }>();
+
+  function startFreshMount(index: number, operation: string): Promise<SettledMount> {
+    let entry = prefetched.get(operation);
+    if (!entry) {
+      const pending = prepare(operation).then(
+        (value): SettledMount => ({ ok: true, value }),
+        (error): SettledMount => ({ ok: false, error }),
+      );
+      entry = { index, pending };
+      prefetched.set(operation, entry);
     }
+    return entry.pending;
+  }
+
+  async function evictSkippedBefore(currentIndex: number): Promise<void> {
+    const skipped: Promise<SettledMount>[] = [];
+    for (const [operation, entry] of prefetched) {
+      if (entry.index < currentIndex) {
+        prefetched.delete(operation);
+        skipped.push(entry.pending);
+      }
+    }
+    if (skipped.length === 0) return;
+    await Promise.all(
+      skipped.map(async (pending) => {
+        const settled = await pending;
+        if (settled.ok) await closeHttpMountFixture(settled.value.t);
+      }),
+    );
+  }
+
+  afterAll(async () => {
+    const remaining = [...prefetched.values()].map((entry) => entry.pending);
+    prefetched.clear();
+    await Promise.all(
+      remaining.map(async (pending) => {
+        const settled = await pending;
+        if (settled.ok) await closeHttpMountFixture(settled.value.t);
+      }),
+    );
   });
-}
+
+  for (const [index, [operation, check]] of freshEntries.entries()) {
+    test(`mounted supported handler: ${operation}`, async () => {
+      // Under filtered runs (-t), close any skipped lookahead fixtures first so
+      // live mounts never accumulate past the 3-session output-staging budget.
+      await evictSkippedBefore(index);
+      const currentPending = startFreshMount(index, operation);
+      for (
+        let nextIndex = index + 1;
+        nextIndex < freshEntries.length && prefetched.size < FRESH_MOUNT_CONCURRENCY;
+        nextIndex++
+      ) {
+        startFreshMount(nextIndex, freshEntries[nextIndex]![0]);
+      }
+      const settled = await currentPending;
+      prefetched.delete(operation);
+      if (!settled.ok) throw settled.error;
+      const { t, cookie } = settled.value;
+      try {
+        await checkHandler(operation, check, t, cookie);
+      } finally {
+        await closeHttpMountFixture(t);
+      }
+    });
+  }
+});
 
 // These controls execute the same response oracles, never a sampled substitute.
 test("shared mount readers keep their responses in repeated and permuted order", async () => {

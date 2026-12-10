@@ -236,6 +236,13 @@ export "./internal" (./src/internal.ts)
   workerSandboxWarnings
   workerSystemPaths
 
+export "./internal/egress-host" (./src/server/egress-host.ts)
+  canonicalEgressHost
+
+export "./internal/native-brain-error" (./src/server/native-brain-manager-error.ts)
+  NativeBrainManagerError
+  type NativeManagerErrorCode
+
 export "./package.json" (./package.json) [asset]
 
 signatures (every public export and the types it is made of)

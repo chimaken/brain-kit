@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
-import { SELF } from "../brain/writer-gate.js";
+import { SELF } from "../brain/process-identity.js";
 import type { StorageHistory } from "./history-store.js";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import * as noticeWrites from "./notify-writes.js";

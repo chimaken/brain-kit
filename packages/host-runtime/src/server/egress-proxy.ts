@@ -2,6 +2,8 @@ import type { InferenceUsage } from "@schlessera/brain-ui-sdk/internal";
 import { readReceivedHead } from "./relay-response.js";
 import { chargeReceivedBytes } from "./egress-accounting.js";
 /** Concrete host-owned HTTP/CONNECT transport for one turn; no TLS interception. */
+import { canonicalEgressHost } from "./egress-host.js";
+export { canonicalEgressHost };
 import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { BlockList, connect, isIP, type Socket } from "node:net";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -492,12 +494,6 @@ export function egressAddressRefusal(
   if (NON_PUBLIC.check(value, family) && !allow?.check(value, family)) return "private_destination";
   return null;
 }
-export const canonicalEgressHost = (value: string) => {
-  const normalized = value.toLowerCase().replace(/\.$/, "");
-  const host =
-    normalized.startsWith("[") && normalized.endsWith("]") ? normalized.slice(1, -1) : normalized;
-  return isIP(host) === 6 ? new URL(`http://[${host}]`).hostname.slice(1, -1) : host;
-};
 /** The history wire schema is also the host's destination admission validator. */
 export function validatedEgressProvenance(destination: {
   method: string;

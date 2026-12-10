@@ -18,7 +18,7 @@ import {
   journalDatabasePath,
 } from "../db/journal-database.js";
 import { JournalCapacityError, type JournalObjectAccounting } from "./journal-objects.js";
-import { processAlive, SELF } from "./writer-gate.js";
+import { processAlive, SELF } from "./process-identity.js";
 
 /** The approved aggregate persistent-disk bound, shared by every retained/active turn. */
 export const JOURNAL_CAP_BYTES = 10 * 1024 ** 3;

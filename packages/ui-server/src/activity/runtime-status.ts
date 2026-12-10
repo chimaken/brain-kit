@@ -13,20 +13,20 @@
  * the auth guard on `/api/status`; the per-run half is also on each run's
  * root span.
  */
+import type {
+  BackendActivityEvent,
+  BackendRuntimeReport,
+  BillingMode,
+  SubscriptionAuthAction,
+} from "@schlessera/brain-ui-sdk/server";
+import type { WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import {
   SUBSCRIPTION_AUTH_INSTRUCTIONS,
   subscriptionAuthAction,
-  type BackendActivityEvent,
-  type BackendRuntimeReport,
-  type BillingMode,
-  type SubscriptionAuthAction,
-} from "@schlessera/brain-ui-sdk/server";
-import type { WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
-import type {
-  GovernedStatus,
-  WorkerHostCheck,
-  WorkerHostStatus,
-  WorkerLimitsStatus,
+  type GovernedStatus,
+  type WorkerHostCheck,
+  type WorkerHostStatus,
+  type WorkerLimitsStatus,
 } from "@schlessera/brain-ui-sdk/protocol";
 
 import type { Logger } from "@opentelemetry/api-logs";

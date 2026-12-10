@@ -1,4 +1,4 @@
-import { processStart } from "../brain/writer-gate.js";
+import { processStart } from "../brain/process-identity.js";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { fileURLToPath } from "node:url";
 import { dirname, sep } from "node:path";

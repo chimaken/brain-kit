@@ -554,6 +554,7 @@ test("ui-sdk /internal holds no helper that only backends import", () => {
     "@schlessera/brain-ui-sdk/internal/client",
     "@schlessera/brain-ui-sdk/internal/env",
     "@schlessera/brain-ui-sdk/internal/failure-classes",
+    "@schlessera/brain-ui-sdk/internal/safety",
   ]);
   const files = [...new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scanSync({ cwd: root })].sort();
   const { exported, violations } = toolkitBoundary({ entries, files, read });

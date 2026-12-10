@@ -1,5 +1,5 @@
 /** A session's untrusted-input state (G6), read from and written to its durable governance record. */
-import { canonicalEgressHost } from "@schlessera/brain-host-runtime/internal";
+import { canonicalEgressHost } from "@schlessera/brain-host-runtime/internal/egress-host";
 import { safetyProjection } from "./safety-store.js";
 import type { Database } from "bun:sqlite";
 import type { GovernanceEventInput, GovernanceEventPayload } from "./events.js";

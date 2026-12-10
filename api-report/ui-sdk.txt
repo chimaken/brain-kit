@@ -1772,6 +1772,58 @@ export "./internal/env" (./src/config/env.ts)
 export "./internal/failure-classes" (./src/failure-classes.ts)
   FIRST_PARTY_FAILURE_CLASSES
 
+export "./internal/safety" (./src/safety.ts)
+  type ClientSafetyRead
+  type ClientSafetySubscribe
+  type ClientSafetyUnsubscribe
+  SAFETY_READ_CAPABILITIES
+  SESSION_SAFETY_CAPABILITY
+  type SafetyCapabilities
+  type SafetyFutureCommit
+  type SafetyFuturePrepare
+  type SafetyFuturePrepared
+  type SafetyFutureResult
+  type SafetyFutureStatus
+  type SafetyHistoryProjection
+  type SafetyIdentity
+  type SafetyPage
+  type SafetyRecord
+  type SafetyReviewBody
+  type SafetyReviewReceipt
+  type SafetyReviewResponse
+  type SafetySessionKey
+  type SafetyTarget
+  type SafetyUnavailable
+  type SafetyUpdate
+  type ServerSafetyHistory
+  type ServerSafetyUnavailable
+  type ServerSafetyUpdate
+  clientSafetyReadSchema
+  clientSafetySubscribeSchema
+  clientSafetyUnsubscribeSchema
+  safetyAdmissionSchema
+  safetyCapabilitiesSchema
+  safetyFutureCommitSchema
+  safetyFuturePrepareSchema
+  safetyFuturePreparedSchema
+  safetyFutureResultSchema
+  safetyFutureStatusSchema
+  safetyIdentitySchema
+  safetyOccurrenceAdmissionSchema
+  safetyPageSchema
+  safetyProjectionSchema
+  safetyRecordSchema
+  safetyReviewBodySchema
+  safetyReviewReceiptSchema
+  safetyReviewResponseSchema
+  safetySessionKeySchema
+  safetyTargetSchema
+  safetyUnavailableSchema
+  safetyUpdateSchema
+  serverSafetyHistorySchema
+  serverSafetyUnavailableSchema
+  serverSafetyUpdateSchema
+
 export "./package.json" (./package.json) [asset]
 
 export "./protocol" (./src/protocol.ts)

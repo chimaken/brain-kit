@@ -4,7 +4,7 @@ import {
   recoverSafetyRecording,
 } from "../governance/safety-store.js";
 import { Database } from "bun:sqlite";
-import { readdirSync, readFileSync } from "fs";
+import { readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 
 import type { Logger } from "@opentelemetry/api-logs";
@@ -91,6 +91,68 @@ function recoverServerSafety(db: Database, options: CreateUiDbOptions): void {
   }
 }
 
+interface MigrationEntry {
+  readonly file: string;
+  readonly sql: string;
+  readonly journal: boolean;
+  readonly afterSplit: boolean;
+}
+
+interface MigrationBatch {
+  readonly afterSplit: boolean;
+  readonly journal: boolean;
+  readonly entries: MigrationEntry[];
+}
+
+interface LoadedMigrations {
+  readonly signature: string;
+  readonly entries: readonly MigrationEntry[];
+  readonly batches: readonly MigrationBatch[];
+}
+
+const cachedMigrations = new Map<string, LoadedMigrations>();
+
+function loadMigrations(migrationsDir: string, files: readonly string[]): LoadedMigrations {
+  const signature = files
+    .map((file) => {
+      const stats = statSync(join(migrationsDir, file));
+      return `${file}:${stats.size}:${stats.mtimeMs}`;
+    })
+    .join("\0");
+  const existing = cachedMigrations.get(migrationsDir);
+  if (existing && existing.signature === signature) return existing;
+  const entries: MigrationEntry[] = files.map((file) => ({
+    file,
+    sql: readFileSync(join(migrationsDir, file), "utf-8"),
+    journal: file.endsWith(".journal.sql"),
+    afterSplit: file.slice(0, JOURNAL_SPLIT_MIGRATION.length) > JOURNAL_SPLIT_MIGRATION,
+  }));
+  // Batch contiguous runs of same-schema migrations in strict filename order so
+  // a failing journal migration can never leave later main migrations committed
+  // and migration logs stay in exact sorted order. If a pre-split journal
+  // migration exists, disable batching so the sequential loop handles it.
+  const batches: MigrationBatch[] = [];
+  for (const entry of entries) {
+    if (!entry.afterSplit && entry.journal) {
+      batches.length = 0;
+      break;
+    }
+    const last = batches.at(-1);
+    if (last && last.afterSplit === entry.afterSplit && last.journal === entry.journal) {
+      last.entries.push(entry);
+    } else {
+      batches.push({ afterSplit: entry.afterSplit, journal: entry.journal, entries: [entry] });
+    }
+  }
+  const loaded: LoadedMigrations = {
+    signature,
+    entries,
+    batches,
+  };
+  cachedMigrations.set(migrationsDir, loaded);
+  return loaded;
+}
+
 function runMigrations(database: Database, log?: Logger) {
   // Ensure _migrations table exists
   database.exec(`
@@ -114,27 +176,82 @@ function runMigrations(database: Database, log?: Logger) {
     log?.emit({ severityText: "WARN", body: "no migrations directory; skipping migrations" });
     return;
   }
+  // Only a missing/unreadable migrations directory skips; unreadable .sql
+  // files inside an existing directory must fail closed.
+  const loaded = loadMigrations(migrationsDir, files);
 
-  const applied = new Set(
+  let applied = new Set(
     database
       .query("SELECT filename FROM _migrations")
       .all()
       .map((r: any) => r.filename),
   );
-  const journalApplied = journalMigrationReceipts(database);
+  let journalApplied = journalMigrationReceipts(database);
 
   let moved = false;
-  for (const file of files) {
+  // On a brand-new empty database, batch contiguous same-schema migrations into
+  // one transaction per contiguous main/journal run (preserving migration order,
+  // schema-isolation checks, and per-file commits while avoiding 100+ separate
+  // WAL fsyncs). On any error (such as a concurrent first-boot race), roll back
+  // the batch and fall through to per-migration recovery below.
+  if (applied.size === 0 && journalApplied.size === 0 && loaded.batches.length > 0) {
+    try {
+      const schemaVersion = database.query("PRAGMA main.schema_version");
+      const insertMain = database.query(
+        "INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)",
+      );
+      const insertJournal = database.query(
+        `INSERT INTO ${JOURNAL_MIGRATIONS_TABLE} (filename, applied_at) VALUES (?, ?)`,
+      );
+      for (const batch of loaded.batches) {
+        if (!moved && batch.afterSplit) {
+          moveJournalTables(database);
+          moved = true;
+        }
+        database.transaction(() => {
+          const insert = batch.journal ? insertJournal : insertMain;
+          for (const entry of batch.entries) {
+            log?.emit({
+              severityText: "INFO",
+              body: "applying migration",
+              attributes: { file: entry.file },
+            });
+            const uiSchema = batch.journal
+              ? (schemaVersion.get() as { schema_version: number }).schema_version
+              : 0;
+            database.exec(entry.sql);
+            if (
+              batch.journal &&
+              (schemaVersion.get() as { schema_version: number }).schema_version !== uiSchema
+            )
+              throw new Error(
+                `Journal migration ${entry.file} changed the UI database; create journal objects as journal.<name>.`,
+              );
+            insert.run(entry.file, Date.now());
+          }
+        })();
+      }
+      return;
+    } catch {
+      applied = new Set(
+        database
+          .query("SELECT filename FROM _migrations")
+          .all()
+          .map((r: any) => r.filename),
+      );
+      journalApplied = journalMigrationReceipts(database);
+    }
+  }
+
+  for (const { file, sql, journal, afterSplit } of loaded.entries) {
     if (applied.has(file) || journalApplied.has(file)) continue;
     // Later migrations find the journal tables in the journal file (#2789).
-    if (!moved && file.slice(0, JOURNAL_SPLIT_MIGRATION.length) > JOURNAL_SPLIT_MIGRATION) {
+    if (!moved && afterSplit) {
       moveJournalTables(database);
       moved = true;
     }
-    const journal = file.endsWith(".journal.sql");
 
     log?.emit({ severityText: "INFO", body: "applying migration", attributes: { file } });
-    const sql = readFileSync(join(migrationsDir, file), "utf-8");
 
     try {
       database.transaction(() => {
