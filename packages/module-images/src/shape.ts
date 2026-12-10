@@ -3,15 +3,17 @@
  *
  * The two families disagree about how you ask for a shape. OpenAI takes exact
  * pixels (`1536x1024`) on a 16-pixel grid, within a total-pixel band. Gemini
- * takes a fixed aspect ratio from a list of ten, plus a resolution bucket
- * (512px/1K/2K/4K), and rejects anything else.
+ * takes a fixed aspect ratio from its own list, plus a resolution bucket
+ * (512px/1K/2K/4K, and 8K on Nano Banana 3), and rejects anything else.
  *
  * Rather than leak that split into the CLI — where `--aspect` would silently do
  * nothing on OpenAI — a request states aspect and/or resolution, and each
  * provider gets it in its own terms.
  */
 
-/** The ten ratios Gemini accepts. Anything else is a hard API rejection. */
+import type { ImageResolution } from "./types.js";
+
+/** The ten ratios every Gemini model accepts. Anything else is a hard API rejection. */
 export const GEMINI_ASPECTS = [
   "1:1",
   "2:3",
@@ -25,7 +27,10 @@ export const GEMINI_ASPECTS = [
   "21:9",
 ] as const;
 
-export type Resolution = "512px" | "1K" | "2K" | "4K";
+/** Nano Banana 3 adds four extreme ratios to the ten (#5781). */
+export const NANO_BANANA_3_ASPECTS = [...GEMINI_ASPECTS, "1:4", "4:1", "1:8", "8:1"] as const;
+
+export type Resolution = ImageResolution;
 
 /** Target pixel counts for each bucket, used to turn a ratio into exact pixels. */
 const BUCKET_PIXELS: Record<Resolution, number> = {
@@ -33,6 +38,9 @@ const BUCKET_PIXELS: Record<Resolution, number> = {
   "1K": 1024 * 1024,
   "2K": 2048 * 2048,
   "4K": 3840 * 2160,
+  // No OpenAI model takes 8K; routing keeps it off them, and the clamp below
+  // would bring it back inside OpenAI's band anyway.
+  "8K": 8192 * 8192,
 };
 
 /**
@@ -130,8 +138,4 @@ export function nearestPresetSize(aspect: string, presets = OPENAI_PRESET_SIZES)
     }
   }
   return best;
-}
-
-export function isGeminiAspect(aspect: string): boolean {
-  return (GEMINI_ASPECTS as readonly string[]).includes(aspect.trim());
 }

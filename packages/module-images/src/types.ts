@@ -16,7 +16,7 @@ export interface ImageRequest {
   /** Gemini-style aspect ratio, e.g. "16:9". */
   aspect?: string;
   /** Gemini-style resolution bucket. */
-  resolution?: "512px" | "1K" | "2K" | "4K";
+  resolution?: ImageResolution;
   /**
    * OpenAI-style quality tier. `xhigh` and `max` are GPT Image 2.5 and 2.6
    * tiers; they are forwarded as given, never mapped down to `high`. Unset,
@@ -39,7 +39,10 @@ export interface ImageRequest {
    * is sent and the API applies its own default of 200.
    */
   frameDurationMs?: number;
-  /** Transparent background (png or webp only). Only some models support it; routing enforces that. */
+  /**
+   * Transparent background (png, or webp on OpenAI). Nano Banana 3 and the
+   * OpenAI models support it; routing enforces that.
+   */
   transparent?: boolean;
   /** Reference images for an edit or a composition. */
   references?: ImageInput[];
@@ -52,6 +55,17 @@ export interface ImageRequest {
   markup?: ImageInput;
   n?: number;
 }
+
+/**
+ * Resolution buckets `--resolution` takes. Gemini takes them directly, each
+ * model its own subset (`ModelCapabilities.resolutions`); OpenAI turns one into
+ * exact pixels (`aspectToOpenAiSize` in `shape.ts`).
+ */
+export const IMAGE_RESOLUTIONS = ["512px", "1K", "2K", "4K", "8K"] as const;
+export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number];
+
+/** The buckets every model but Nano Banana 3 takes: no 8K (#5781). */
+export const STANDARD_RESOLUTIONS: ImageResolution[] = ["512px", "1K", "2K", "4K"];
 
 /** Every quality tier the CLI accepts. Anything else is refused before routing. */
 export const IMAGE_QUALITIES = ["low", "medium", "high", "xhigh", "max", "auto"] as const;
@@ -130,6 +144,24 @@ export interface ModelCapabilities {
   markupGuidance: boolean;
   /** Takes OpenAI's `complexity` (planning effort) parameter: GPT Image 2.6. */
   complexityControl: boolean;
+  /**
+   * Takes a stated `quality` tier: the OpenAI models. A Gemini model has no
+   * quality parameter, so routing keeps a stated quality off it rather than
+   * letting the setting drop silently (#5779).
+   */
+  qualityControl: boolean;
+  /**
+   * The `--resolution` buckets the model accepts. Nano Banana 3 has no 512px
+   * (#5779) and is the only one with 8K (#5781); every other model takes
+   * 512px to 4K, OpenAI as exact pixels.
+   */
+  resolutions: ImageResolution[];
+  /**
+   * The fixed aspect ratios the model takes as-is (`aspect_ratio`). Empty for
+   * a model with `arbitraryDimensions`, which takes any ratio its size rules
+   * allow as exact pixels.
+   */
+  aspectRatios: readonly string[];
   /**
    * Arbitrary WxH rather than a fixed set, within OpenAI's published
    * custom-size rules (`OPENAI_LIMITS` in `shape.ts`).

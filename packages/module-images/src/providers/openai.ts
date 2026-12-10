@@ -26,6 +26,7 @@ import type { BoundedResponse } from "@schlessera/brain-common/internal/bounded-
 import {
   formatMime,
   ImageProviderError,
+  STANDARD_RESOLUTIONS,
   type ImageRequest,
   type ImageResult,
   type ModelCapabilities,
@@ -33,8 +34,8 @@ import {
 } from "../types.js";
 
 /**
- * The GPT Image 2.6 and 2.5 pairs. 2.6 Sunburst is the default (#3782); the
- * other three are chosen by name. All four take `background: "transparent"`
+ * The GPT Image 2.6 and 2.5 pairs. 2.6 Sunburst is the first OpenAI choice
+ * (#3782), behind Nano Banana 3 since #5779; the other three are chosen by name. All four take `background: "transparent"`
  * on png or webp, masks, custom sizes and the `xhigh`/`max` quality tiers, per
  * OpenAI's model pages and image-generation guide (2.5 checked 2026-09-29,
  * 2.6 checked 2026-11-09):
@@ -75,6 +76,11 @@ const GPT_IMAGE = {
   // Billed per token, so there is no single per-image figure to show. A dry
   // run with a quality and a size is priced by `estimateOpenAiOutputCost`.
   approxCostUsd1K: null,
+  qualityControl: true,
+  // Any bucket becomes exact pixels on the 16px grid (`aspectToOpenAiSize`).
+  resolutions: STANDARD_RESOLUTIONS,
+  // No aspect parameter: a ratio becomes exact pixels, up to 3:1.
+  aspectRatios: [],
 } satisfies Omit<ModelCapabilities, "id" | "summary" | "complexityControl">;
 
 /** The 2.6 pair adds animated GIF (#3783) and authored SVG (#3784) to the shared formats. */
@@ -88,7 +94,7 @@ const MODELS: ModelCapabilities[] = [
   {
     id: "gpt-image-2.6-sunburst",
     summary:
-      "OpenAI's most capable image model — the default; complexity control, transparency on png/webp, masks, custom sizes, xhigh/max quality, no watermark",
+      "OpenAI's most capable image model — the first OpenAI choice; complexity control, transparency on png/webp, masks, custom sizes, xhigh/max quality, no watermark",
     ...GPT_IMAGE,
     complexityControl: true,
     outputFormats: GPT_IMAGE_26_FORMATS,

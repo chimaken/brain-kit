@@ -72,7 +72,7 @@ const report = () => JSON.parse(out[out.length - 1]);
 const sentJson = () => JSON.parse(calls[0].init.body as string);
 
 describe("brain image — default and explicit model", () => {
-  test("an unpinned request sends Sunburst and reports Sunburst", async () => {
+  test("with only an OpenAI key, an unpinned request sends Sunburst and reports Sunburst", async () => {
     expect(await run(["a heat pump", "--out", "a.png"])).toBe(0);
     expect(calls).toHaveLength(1);
     expect(sentJson().model).toBe(SUNBURST);
@@ -810,5 +810,93 @@ describe("brain image — markup-guided edits (#3785)", () => {
       await edit("--ref", "photos/ithaca.png", "--markup", "photos/notes.png", "--dry-run"),
     ).toBe(1);
     expect(out.join("\n")).toMatch(/must match/);
+  });
+});
+
+describe("brain image — Nano Banana 3 is the default (#5779)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const body = String(url).endsWith("/interactions")
+        ? {
+            steps: [
+              {
+                type: "model_output",
+                content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+              },
+            ],
+          }
+        : { data: [{ b64_json: PNG_B64 }] };
+      return new Response(JSON.stringify(body), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+  });
+
+  test("an unpinned request with both keys goes to Nano Banana 3 and writes a PNG", async () => {
+    expect(await run(["the Ithaca harbour at dawn"])).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toEndWith("/v1beta/interactions");
+    expect(sentJson()).toMatchObject({
+      model: NB3,
+      response_format: { type: "image", mime_type: "image/png" },
+    });
+    const r = report();
+    expect(r).toMatchObject({ model: NB3, provider: "gemini", costUsd: 0.0336 });
+    expect(r.output).toEndWith(".png");
+    expect(existsSync(join(root, r.output))).toBe(true);
+  });
+
+  test("--transparent stays on Nano Banana 3 and sends background transparent (#5780)", async () => {
+    expect(await run(["the Ithaca crest", "--transparent", "--out", "crest.png"])).toBe(0);
+    expect(sentJson()).toMatchObject({
+      model: NB3,
+      response_format: { mime_type: "image/png", background: "transparent" },
+    });
+    expect(report()).toMatchObject({ model: NB3, output: "crest.png" });
+  });
+
+  test("a dry run prices it per resolution bucket", async () => {
+    for (const [resolution, usd] of [
+      ["1K", 0.0336],
+      ["2K", 0.0504],
+      ["4K", 0.113],
+    ] as const) {
+      expect(await run(["x", "--resolution", resolution, "--dry-run"])).toBe(0);
+      expect(report()).toMatchObject({ model: NB3, estimatedCostUsd: usd });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("8K and 1:8 dry-run on Nano Banana 3 at the 8K price (#5781)", async () => {
+    expect(await run(["x", "--resolution", "8K", "--aspect", "1:8", "--dry-run"])).toBe(0);
+    expect(report()).toMatchObject({ model: NB3, estimatedCostUsd: 0.3402 });
+  });
+
+  test("an unknown or lower-case bucket is refused before routing (#5781)", async () => {
+    for (const resolution of ["3K", "8k"]) {
+      out = [];
+      expect(await run(["x", "--resolution", resolution, "--dry-run"])).toBe(1);
+      expect(out.join("\n")).toBe(
+        `--resolution must be one of 512px, 1K, 2K, 4K, 8K (got "${resolution}")`,
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("brain image models lists it with its 1K price", async () => {
+    expect(await run(["models"])).toBe(0);
+    expect(report().models).toContainEqual(
+      expect.objectContaining({ model: NB3, provider: "gemini", approxCostUsd1K: 0.0336 }),
+    );
+  });
+
+  test("a stated --quality goes to OpenAI rather than being dropped on Gemini", async () => {
+    expect(await run(["x", "--quality", "high", "--out", "q.png"])).toBe(0);
+    expect(sentJson()).toMatchObject({ model: SUNBURST, quality: "high" });
+    expect(await run(["x", "--quality", "high", "--model", NB3])).toBe(1);
+    expect(out.join("\n")).toContain("--quality is an OpenAI GPT Image setting");
   });
 });

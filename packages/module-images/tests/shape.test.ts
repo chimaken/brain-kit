@@ -4,7 +4,7 @@ import {
   isValidOpenAiSize,
   aspectToOpenAiSize,
   GEMINI_ASPECTS,
-  isGeminiAspect,
+  NANO_BANANA_3_ASPECTS,
   parseAspect,
 } from "../src/shape";
 import { route } from "../src/routing";
@@ -113,13 +113,19 @@ describe("isValidOpenAiSize", () => {
   });
 });
 
-describe("isGeminiAspect", () => {
-  test("accepts the documented ten", () => {
+describe("Gemini aspect lists", () => {
+  test("every Gemini model takes the documented ten", () => {
     expect(GEMINI_ASPECTS).toEqual(GEMINI_RATIOS);
-    for (const a of GEMINI_RATIOS) expect(isGeminiAspect(a)).toBe(true);
+    for (const m of GEMINI_ONLY)
+      expect(m.aspectRatios).toEqual(expect.arrayContaining(GEMINI_RATIOS));
   });
-  test("rejects anything else", () => {
-    for (const a of ["7:3", "1:2", "5:1"]) expect(isGeminiAspect(a)).toBe(false);
+  test("Nano Banana 3 adds exactly 1:4, 4:1, 1:8 and 8:1 (#5781)", () => {
+    expect(NANO_BANANA_3_ASPECTS).toEqual([...GEMINI_RATIOS, "1:4", "4:1", "1:8", "8:1"]);
+  });
+  test("no list holds an off-list ratio", () => {
+    for (const a of ["7:3", "1:2", "5:1"]) {
+      expect(NANO_BANANA_3_ASPECTS as readonly string[]).not.toContain(a);
+    }
   });
 });
 
@@ -171,6 +177,6 @@ describe("routing on shape", () => {
   test("a legal ratio leaves both providers in play, and the default decides", () => {
     const d = route({ request: { prompt: "x", aspect: "16:9" }, available: ALL });
     expect(d.kind).toBe("resolved");
-    expect((d as { model: ModelCapabilities }).model.id).toBe("gpt-image-2.6-sunburst");
+    expect((d as { model: ModelCapabilities }).model.id).toBe("gemini-nano-banana-3");
   });
 });

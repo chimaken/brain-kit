@@ -20,20 +20,23 @@ brain image models        # what is available here, and what each is for
 
 **Routing is by capability, not by preference.** Some requests only one family
 can serve, and the command enforces that. When nothing in the request settles
-it, the default is `gpt-image-2.6-sunburst`. Pass `--model` or `--provider`
+it, the default is `gemini-nano-banana-3` (Nano Banana 3), or
+`gpt-image-2.6-sunburst` without a Gemini key. Pass `--model` or `--provider`
 only when the user asked for something else.
 
 | The request involves | Goes to | Because |
 |---|---|---|
 | A mask — change *this* region | OpenAI | Google's image API has no mask concept at all |
 | A markup layer — circles and notes on the image | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer |
-| A transparent background | OpenAI, on the selected model | Every GPT Image 2.6 and 2.5 model returns real alpha, on png or webp — never jpeg |
-| An exact odd pixel size | OpenAI | Gemini offers fixed ratios and 1K/2K/4K only |
-| Legible text inside the image | `gpt-image-2.6-sunburst` | The default; no text-rendering benchmark covers the 2.6 models yet |
+| A transparent background | Nano Banana 3, or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp — never jpeg. The other Gemini models document none |
+| An exact odd pixel size | OpenAI | Gemini offers fixed ratios and resolution buckets only |
+| 8K, or a ratio of 1:4, 4:1, 1:8 or 8:1 | `gemini-nano-banana-3` | Only Nano Banana 3 has them; OpenAI's exact pixels stop at 3840px and 3:1 |
+| Legible text inside the image | `gemini-nano-banana-3` | The default, by the maintainer's choice. Google's own card calls small and page-length text a weakness: if it comes out blurred, offer a retry with `--model gpt-image-2.6-sunburst` |
 | Recurring characters staying consistent | Gemini | Only models that document it — but no benchmark picks a winner, so the default decides |
-| More than 6 reference images | Gemini | Up to 10 (Flash) or 14 (Lite); OpenAI's practical ceiling is 8 |
+| More than 6 reference images | Gemini | Up to 14 (Nano Banana 3, Lite) or 10 (Flash); OpenAI's practical ceiling is 8 |
 | Output that must carry no watermark | OpenAI | Every Gemini image carries SynthID, with no documented opt-out |
-| PNG or WebP output | OpenAI | Every Gemini image model serves JPEG only — verified against the live API, the docs do not say so |
+| WebP output | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models serve JPEG only — verified against the live API, the docs do not say so |
+| A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers; Gemini has none |
 | An animated GIF | `gpt-image-2.6-sunburst` or `-flare` | Only the 2.6 models return GIF |
 | A vector SVG | `gpt-image-2.6-sunburst` or `-flare` | Only the 2.6 models author SVG, and only as a new image |
 
@@ -41,12 +44,14 @@ only when the user asked for something else.
 
 | Want | Gets | |
 |---|---|---|
-| Anything, transparency included | `gpt-image-2.6-sunburst` | the default whenever OpenAI is available |
+| Anything Nano Banana 3 can serve | `gemini-nano-banana-3` | the default whenever a Gemini key is set; PNG unless `--format jpeg` |
+| Anything it cannot | `gpt-image-2.6-sunburst` | a mask, markup, GIF, SVG, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
 | Faster generation | `gpt-image-2.6-flare` | only when asked: `--model gpt-image-2.6-flare` |
 | The previous generation | `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | only when asked by name; no `--complexity` |
 | A quick throwaway illustration | `gemini-3.1-flash-lite-image` | pass `--draft`; about $0.03 |
 
-A transparent background stays on whichever OpenAI model was selected. Everything else is fallback — reached when one of those cannot serve
+A transparent background stays on whichever model was selected: Nano Banana 3
+by default, or an OpenAI model named with `--model`. Everything else is fallback — reached when one of those cannot serve
 the request, never chosen ahead of them.
 
 `gpt-image-2` and `gpt-image-1.5` are retired. Naming either one — in
@@ -60,10 +65,10 @@ coin flip into a decision. **`--draft` is the one to reach for often**: a
 sketch to think with, a placeholder, an illustration nobody will keep. Paying
 seven times more for those is waste, and asking first is friction.
 
-When nothing in the request decides, the command takes Sunburst and says so.
-Without an OpenAI key it takes the highest-ranked Gemini model in the public
-preference arenas. If the user prefers something else, set `preferredModels`
-in the module config and it wins.
+When nothing in the request decides, the command takes Nano Banana 3 and says
+so; without a Gemini key, Sunburst. If neither fits, it takes the
+highest-ranked Gemini model in the public preference arenas. If the user
+prefers something else, set `preferredModels` in the module config and it wins.
 
 ## Shape
 
@@ -75,10 +80,12 @@ brain image "a wide banner" --aspect 16:9 --resolution 2K
 ```
 
 Gemini takes ten fixed ratios (1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9) and
-the four buckets directly. OpenAI has no aspect parameter at all — the module
-converts the ratio into exact pixels on OpenAI's 16-pixel grid, inside its
-0.65-8.3MP band. Asking for a ratio outside Gemini's ten therefore routes to
-OpenAI on its own.
+the buckets directly. Nano Banana 3 adds 1:4, 4:1, 1:8 and 8:1 and the `8K`
+bucket (~$0.34 an image; say so before asking for it), and has no `512px`, so
+that bucket routes to another model. OpenAI has no aspect parameter at all —
+the module converts the ratio into exact pixels on OpenAI's 16-pixel grid,
+inside its 0.65-8.3MP band, up to 3:1. Asking for a ratio outside the Gemini
+lists therefore routes to OpenAI on its own.
 
 `--size WxH` is the escape hatch for an exact pixel count, and is OpenAI-only:
 both edges multiples of 16, neither over 3840, no wider than 3:1, and
@@ -95,6 +102,7 @@ image at ~1K:
 
 | | |
 |---|---|
+| `gemini-nano-banana-3` | ~$0.034 (2K ~$0.050, 4K ~$0.113, 8K ~$0.340) |
 | `gemini-3.1-flash-lite-image` | ~$0.034 |
 | `gemini-3.1-flash-image` | ~$0.067 |
 | `gemini-3-pro-image` | ~$0.134 |
@@ -110,8 +118,10 @@ dry run reports the cost as unknown. After a call, the cost comes
 from the token counts the API reported, when it reports them. Never quote an
 old per-image price for them.
 
-`--quality` takes `low`, `medium`, `high`, `xhigh`, `max` or `auto`. The
-command sends it as given. **Without it, an OpenAI request is sent `max`**,
+`--quality` takes `low`, `medium`, `high`, `xhigh`, `max` or `auto`. It is an
+OpenAI setting: stating one sends the request to an OpenAI model, and a
+Gemini pin with it is refused. The command sends it as given. **Without it, an
+OpenAI request is sent `max`**,
 the highest and most expensive tier, because the user wants the best result
 unless they say otherwise. Pass a lower quality only when the user asks for
 cheaper or faster output; for a throwaway picture, `--draft` is the better

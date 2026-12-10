@@ -28,6 +28,7 @@ import {
   providerCredential,
   relayedKey,
 } from "@schlessera/brain-common/internal/provider-relay";
+import { estimateGeminiCost } from "./providers/gemini.js";
 import {
   estimateOpenAiOutputCost,
   openAiRequestQuality,
@@ -42,12 +43,14 @@ import {
   IMAGE_COMPLEXITIES,
   IMAGE_FORMATS,
   IMAGE_QUALITIES,
+  IMAGE_RESOLUTIONS,
   ImageProviderError,
   mimeExtension,
   type ImageComplexity,
   type ImageInput,
   type ImageQuality,
   type ImageRequest,
+  type ImageResolution,
 } from "./types.js";
 
 const FORMATS = IMAGE_FORMATS;
@@ -78,8 +81,8 @@ Output:
                           draft that should not become part of the brain. Never committed;
                           pruned after 7 days or past 1 GB.
   --format png|jpeg|webp|gif|svg
-                          Default: whatever the chosen model returns
-                          (every Gemini image model serves JPEG only). gif is an
+                          Default: png on Nano Banana 3 and OpenAI; the other
+                          Gemini models serve JPEG only. gif is an
                           animated GIF from GPT Image 2.6 only; it needs GIF preview
                           access on the OpenAI organization, takes no --mask or
                           --transparent, and a dry run cannot price it.
@@ -93,18 +96,21 @@ Animation (--format gif only):
   --frame-duration <ms>   20-2000 ms per frame. Default: the API's, 200
 
 Shape (--aspect and --resolution work on every model):
-  --aspect <W:H>          1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 on Gemini;
-                          any ratio on OpenAI, where it becomes exact pixels
-  --resolution <r>        512px | 1K | 2K | 4K
+  --aspect <W:H>          1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 on Gemini, plus
+                          1:4 4:1 1:8 8:1 on Nano Banana 3; any ratio up to 3:1 on
+                          OpenAI, where it becomes exact pixels
+  --resolution <r>        512px | 1K | 2K | 4K | 8K. Nano Banana 3 takes 1K-8K and is
+                          the only model with 8K; 512px goes to another model
   --size <WxH>            Exact pixels — OpenAI only (16px grid, max edge 3840,
                           0.65-8.3MP). Requesting one routes away from Gemini.
   --quality <q>           low | medium | high | xhigh | max | auto (OpenAI; sent as given).
-                          Default: max, the highest and most expensive tier
+                          Stating one routes to OpenAI. Default on OpenAI: max, the
+                          highest and most expensive tier
   --complexity <c>        low | medium | high — how much GPT Image 2.6 plans before it
                           renders (no separate fee). Default on 2.6: high. Refused on
                           any other model
-  --transparent           Transparent background, png or webp (OpenAI; stays on the
-                          selected model)
+  --transparent           Transparent background: png on Nano Banana 3, png or webp on
+                          OpenAI; stays on the selected model
 
 Editing:
   --ref <path>            Reference image; repeatable
@@ -122,11 +128,11 @@ Routing:
   --draft                     A quick throwaway illustration (gemini-3.1-flash-lite-image)
   --dry-run                   Decide and price it, write nothing
 
-Routing is by capability: a mask, a markup layer, a transparent background or
-an exact pixel size forces OpenAI; heavy reference counts and character consistency favour
-Gemini. Otherwise the default is gpt-image-2.6-sunburst when OpenAI is
-available; gpt-image-2.6-flare and the 2.5 pair are chosen by --model or
-preferredModels.
+Routing is by capability. The default is gemini-nano-banana-3 for everything
+it can serve, transparency included. A mask, a markup layer, GIF, WebP, an
+exact pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
+led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
+by --model or preferredModels.
 
 --json envelope: { output, provider, model, costUsd, costIsEstimate, bytes, reason }`;
 
@@ -273,6 +279,16 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       );
       return 1;
     }
+    const resolution = parsed.flags.resolution as string | undefined;
+    if (
+      resolution !== undefined &&
+      !(IMAGE_RESOLUTIONS as readonly string[]).includes(resolution)
+    ) {
+      console.error(
+        `--resolution must be one of ${IMAGE_RESOLUTIONS.join(", ")} (got "${resolution}")`,
+      );
+      return 1;
+    }
     const format = parsed.flags.format as string | undefined;
     if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) {
       console.error(`--format must be one of ${FORMATS.join(", ")} (got "${format}")`);
@@ -309,7 +325,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         prompt,
         size: parsed.flags.size as string | undefined,
         aspect: parsed.flags.aspect as string | undefined,
-        resolution: parsed.flags.resolution as ImageRequest["resolution"],
+        resolution: resolution as ImageResolution | undefined,
         quality: quality as ImageQuality | undefined,
         complexity: complexity as ImageComplexity | undefined,
         format: format as ImageRequest["format"],
@@ -448,7 +464,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
                 openAiRequestQuality(request),
                 openAiRequestSize(request, model.id),
               ) ?? null)
-            : model.approxCostUsd1K;
+            : (estimateGeminiCost(model.id, request.resolution) ?? model.approxCostUsd1K);
       const payload = {
         status: "dry-run",
         output: report(outAbs),

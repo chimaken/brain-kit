@@ -6,9 +6,9 @@
  * where `imageConfig.imageSize` is ignored.
  *
  * Two things here come from calling the endpoint rather than reading the docs:
- * every one of these models rejects `image/png` and serves JPEG only, and the
- * bytes arrive inside `steps[].content[]` rather than in the flat
- * `output_image` the API reference describes.
+ * the Nano Banana 2 and Pro models reject `image/png` and serve JPEG only, and
+ * the bytes arrive inside `steps[].content[]` rather than in the flat
+ * `output_image` the API reference describes. Nano Banana 3 serves PNG or JPEG.
  *
  * Auth is the `x-goog-api-key` header, not a query parameter — a key in a URL
  * ends up in logs and proxy history.
@@ -16,67 +16,96 @@
 
 import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
-import { ImageProviderError, type ModelCapabilities, type Provider } from "../types.js";
+import { GEMINI_ASPECTS, NANO_BANANA_3_ASPECTS } from "../shape.js";
+import {
+  ImageProviderError,
+  STANDARD_RESOLUTIONS,
+  type ModelCapabilities,
+  type Provider,
+} from "../types.js";
 import { jsonBody, providerCall } from "./bounded.js";
+
+/** What every Gemini image model shares: no OpenAI-only parameter, always SynthID. */
+const GEMINI_IMAGE = {
+  provider: "gemini",
+  maskInpainting: false,
+  markupGuidance: false,
+  complexityControl: false,
+  qualityControl: false,
+  arbitraryDimensions: false,
+  presetSizes: [],
+  strongTextRendering: false,
+  watermarked: true,
+} satisfies Partial<ModelCapabilities>;
 
 const MODELS: ModelCapabilities[] = [
   {
+    // The default for every request it can serve: a maintainer decision
+    // (2026-12-10, #5779), recorded in `evidence.ts`. Google's image-generation
+    // guide and pricing page, read 2026-12-10: PNG or JPEG, up to 14 reference
+    // images (at most 4 of them characters), 1K/2K/4K and no 512px.
+    id: "gemini-nano-banana-3",
+    ...GEMINI_IMAGE,
+    summary:
+      "Nano Banana 3 — the default; PNG or JPEG, real transparency, 14 references, 1K to 8K, ratios to 8:1",
+    // `response_format.background: "transparent"` returns RGBA PNG (#5780).
+    transparentBackground: true,
+    // 8K is up to 8192x8192 (~67 MP), the guide's upscale input ceiling (#5781).
+    maxEdgePx: 8192,
+    maxTotalPixels: 67_108_864,
+    maxReferenceImages: 14,
+    characterConsistency: 4,
+    resolutions: ["1K", "2K", "4K", "8K"],
+    aspectRatios: NANO_BANANA_3_ASPECTS,
+    outputFormats: ["png", "jpeg"],
+    // The API answers JPEG for an opaque image unless asked otherwise; the
+    // maintainer chose PNG as the default output (2026-12-10, #5779), so a
+    // request that states no format asks for it explicitly.
+    defaultFormat: "png",
+    approxCostUsd1K: 0.0336,
+  },
+  {
     id: "gemini-3-pro-image",
-    provider: "gemini",
+    ...GEMINI_IMAGE,
     summary:
       "Nano Banana Pro — fallback; 4K and up to 5 characters, but below Flash at twice the price",
     transparentBackground: false,
-    maskInpainting: false,
-    markupGuidance: false,
-    complexityControl: false,
-    arbitraryDimensions: false,
-    presetSizes: [],
     maxEdgePx: 3840,
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 6,
     characterConsistency: 5,
-    strongTextRendering: false,
-    watermarked: true,
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.134,
   },
   {
     id: "gemini-3.1-flash-image",
-    provider: "gemini",
-    summary: "Nano Banana 2 — the workhorse; 10 references, 4 characters, up to 4K",
+    ...GEMINI_IMAGE,
+    summary: "Nano Banana 2 — the first Gemini fallback; 10 references, 4 characters, up to 4K",
     transparentBackground: false,
-    maskInpainting: false,
-    markupGuidance: false,
-    complexityControl: false,
-    arbitraryDimensions: false,
-    presetSizes: [],
     maxEdgePx: 3840,
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 10,
     characterConsistency: 4,
-    strongTextRendering: false,
-    watermarked: true,
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.067,
   },
   {
     id: "gemini-3.1-flash-lite-image",
-    provider: "gemini",
+    ...GEMINI_IMAGE,
     summary: "Nano Banana 2 Lite — the `--draft` tier; cheapest, 1K only, 14 references",
     transparentBackground: false,
-    maskInpainting: false,
-    markupGuidance: false,
-    complexityControl: false,
-    arbitraryDimensions: false,
-    presetSizes: [],
     maxEdgePx: 1024,
     maxTotalPixels: 1024 * 1024,
     maxReferenceImages: 14,
     characterConsistency: 0,
-    strongTextRendering: false,
-    watermarked: true,
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.0336,
@@ -85,12 +114,17 @@ const MODELS: ModelCapabilities[] = [
 
 /** Per-image price by model and resolution bucket, from Google's pricing page. */
 const PRICE: Record<string, Partial<Record<string, number>>> = {
+  "gemini-nano-banana-3": { "1K": 0.0336, "2K": 0.0504, "4K": 0.113, "8K": 0.3402 },
   "gemini-3-pro-image": { "1K": 0.134, "2K": 0.134, "4K": 0.24 },
   "gemini-3.1-flash-image": { "512px": 0.045, "1K": 0.067, "2K": 0.101, "4K": 0.151 },
   "gemini-3.1-flash-lite-image": { "1K": 0.0336 },
 };
 
-function estimateGeminiCost(model: string, resolution: string | undefined): number | undefined {
+/** The per-image price of a Gemini model at a resolution bucket (1K when unstated). */
+export function estimateGeminiCost(
+  model: string,
+  resolution: string | undefined,
+): number | undefined {
   return PRICE[model]?.[resolution ?? "1K"] ?? PRICE[model]?.["1K"];
 }
 
@@ -168,8 +202,27 @@ export const geminiProvider: Provider = {
       });
     }
 
+    const caps = MODELS.find((m) => m.id === model);
+    // Routing refuses these; a direct caller must not get an opaque image, or
+    // a 400 from the API, for a transparency it asked for (#5780).
+    if (req.transparent && !caps?.transparentBackground) {
+      throw new ImageProviderError(
+        `${model} returns no transparency; use gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 model.`,
+        { retryable: false },
+      );
+    }
+    if (req.transparent && req.format === "jpeg") {
+      throw new ImageProviderError("JPEG has no alpha channel — ask for png with transparency.", {
+        retryable: false,
+      });
+    }
+
     const responseFormat: Record<string, unknown> = { type: "image" };
-    if (req.format) responseFormat.mime_type = `image/${req.format}`;
+    // A model whose default is not the API's own JPEG asks for it by name.
+    const defaultFormat = caps?.defaultFormat;
+    const format = req.format ?? (defaultFormat === "jpeg" ? undefined : defaultFormat);
+    if (format) responseFormat.mime_type = `image/${format}`;
+    if (req.transparent) responseFormat.background = "transparent";
     if (req.aspect) responseFormat.aspect_ratio = req.aspect;
     if (req.resolution) responseFormat.image_size = req.resolution;
 

@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { PROVIDER_RESPONSE_LIMITS } from "../src/providers/bounded";
-import { geminiProvider } from "../src/providers/gemini";
+import { estimateGeminiCost, geminiProvider } from "../src/providers/gemini";
 import {
   estimateOpenAiOutputCost,
   openAiCostFromUsage,
@@ -500,6 +500,141 @@ describe("gemini provider", () => {
     await expect(
       geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k"),
     ).rejects.toMatchObject({ opts: { retryable: true } });
+  });
+});
+
+describe("gemini provider — Nano Banana 3 (#5779)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const answer = {
+    steps: [
+      { type: "thought", content: [{ type: "text", text: "planning" }] },
+      { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+    ],
+  };
+
+  test("sends its model ID and asks for PNG when the request names no format", async () => {
+    const calls = stub(answer);
+    const result = await geminiProvider.generate(
+      NB3,
+      { prompt: "Penelope's loom", aspect: "16:9", resolution: "2K" },
+      "k",
+    );
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    expect(body.model).toBe(NB3);
+    expect(body.response_format).toEqual({
+      type: "image",
+      mime_type: "image/png",
+      aspect_ratio: "16:9",
+      image_size: "2K",
+    });
+    expect(result.images[0].mime).toBe("image/png");
+    expect(result.costUsd).toBe(0.0504);
+  });
+
+  test("a stated format wins over the PNG default", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(NB3, { prompt: "x", format: "jpeg" }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format.mime_type).toBe("image/jpeg");
+  });
+
+  test("the JPEG-only models still send no mime type unless asked", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format).toEqual({ type: "image" });
+  });
+
+  test("a transparent request sends background transparent and asks for PNG (#5780)", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(NB3, { prompt: "the Ithaca crest", transparent: true }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format).toEqual({
+      type: "image",
+      mime_type: "image/png",
+      background: "transparent",
+    });
+  });
+
+  test("an RGBA reference keeps its PNG mime type on a transparent edit (#5780)", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "add a laurel", transparent: true, references: [ref()] },
+      "k",
+    );
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(body.input[1]).toMatchObject({ type: "image", mime_type: "image/png" });
+    expect(body.response_format.background).toBe("transparent");
+  });
+
+  test("an opaque request sends no background, leaving the API default", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(NB3, { prompt: "x" }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format).not.toHaveProperty(
+      "background",
+    );
+  });
+
+  test("a direct caller asking transparency of a model without it is refused before fetch", async () => {
+    const calls = stub(answer);
+    await expect(
+      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x", transparent: true }, "k"),
+    ).rejects.toThrow(/returns no transparency/);
+    await expect(
+      geminiProvider.generate(NB3, { prompt: "x", transparent: true, format: "jpeg" }, "k"),
+    ).rejects.toThrow(/no alpha channel/);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("only Nano Banana 3 among the Gemini models returns transparency", () => {
+    for (const m of geminiProvider.models) {
+      expect(m.transparentBackground, m.id).toBe(m.id === NB3);
+    }
+  });
+
+  test("its capabilities: png and jpeg, 14 references, 1K-8K but no 512px, no quality tier", () => {
+    const nb3 = geminiProvider.models.find((m) => m.id === NB3)!;
+    expect(nb3.outputFormats).toEqual(["png", "jpeg"]);
+    expect(nb3.defaultFormat).toBe("png");
+    expect(nb3.maxReferenceImages).toBe(14);
+    expect(nb3.resolutions).toEqual(["1K", "2K", "4K", "8K"]);
+    expect(nb3.aspectRatios).toEqual(expect.arrayContaining(["1:4", "4:1", "1:8", "8:1", "21:9"]));
+    expect(nb3.qualityControl).toBe(false);
+    expect(nb3.approxCostUsd1K).toBe(0.0336);
+  });
+
+  test("prices follow Google's per-image table at 1K, 2K and 4K", () => {
+    expect(estimateGeminiCost(NB3, undefined)).toBe(0.0336);
+    expect(estimateGeminiCost(NB3, "1K")).toBe(0.0336);
+    expect(estimateGeminiCost(NB3, "2K")).toBe(0.0504);
+    expect(estimateGeminiCost(NB3, "4K")).toBe(0.113);
+    expect(estimateGeminiCost(NB3, "8K")).toBe(0.3402);
+  });
+
+  test("8K and an extreme ratio reach the request as given (#5781)", async () => {
+    const calls = stub(answer);
+    const result = await geminiProvider.generate(
+      NB3,
+      { prompt: "the long road to Ithaca", aspect: "1:8", resolution: "8K" },
+      "k",
+    );
+    expect(JSON.parse(calls[0].init.body as string).response_format).toMatchObject({
+      aspect_ratio: "1:8",
+      image_size: "8K",
+    });
+    expect(result.costUsd).toBe(0.3402);
+  });
+
+  test("only Nano Banana 3 offers 8K or the extreme ratios", () => {
+    for (const m of [...openaiProvider.models, ...geminiProvider.models]) {
+      expect(m.resolutions.includes("8K"), m.id).toBe(m.id === NB3);
+      expect(m.aspectRatios.includes("8:1"), m.id).toBe(m.id === NB3);
+    }
+  });
+
+  test("only the OpenAI models take a quality tier", () => {
+    for (const m of [...openaiProvider.models, ...geminiProvider.models]) {
+      expect(m.qualityControl, m.id).toBe(m.provider === "openai");
+    }
   });
 });
 

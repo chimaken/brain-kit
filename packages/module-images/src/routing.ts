@@ -15,7 +15,13 @@
 
 import { DEFAULT_PREFERENCE, DRAFT_MODEL, POLICY_PREFERENCE } from "./evidence.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
-import { isGeminiAspect, isValidOpenAiSize, OPENAI_LIMITS, parseAspect } from "./shape.js";
+import {
+  GEMINI_ASPECTS,
+  isValidOpenAiSize,
+  NANO_BANANA_3_ASPECTS,
+  OPENAI_LIMITS,
+  parseAspect,
+} from "./shape.js";
 import type { ImageRequest, ModelCapabilities, ProviderId } from "./types.js";
 
 interface RoutingInput {
@@ -209,6 +215,24 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // A quality tier is an OpenAI parameter. Gemini has none, so a stated one
+  // narrows to the models that take it rather than being dropped (#5779).
+  if (req.quality) {
+    const capable = byCapability(pool, (m) => m.qualityControl);
+    if (capable.length === 0) {
+      const named = available.filter((m) => m.qualityControl).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `--quality is an OpenAI GPT Image setting, and no model in this request takes it` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
+          `${named.length ? named.join(" or ") : "gpt-image-2.6-sunburst or gpt-image-2.6-flare (set OPENAI_API_KEY)"}, ` +
+          `or drop --quality.`,
+      };
+    }
+    pool = capable;
+  }
+
   // GPT Image 2.6 GIF output has no masks, and transparency is documented
   // for png and webp only (#3783): refuse rather than let the API decide.
   if (req.format === "gif" && req.mask) {
@@ -259,9 +283,10 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          "A transparent background needs an OpenAI GPT Image 2.6 or 2.5 model (Sunburst or Flare) — " +
-          "Gemini does not document transparency at all. Set OPENAI_API_KEY, or render on a " +
-          "solid background and cut it out afterwards.",
+          `A transparent background needs gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 ` +
+          `model${input.pinnedModel ? ` (${input.pinnedModel} returns none)` : ""} — the other ` +
+          `Gemini models document no transparency. Set GEMINI_API_KEY or OPENAI_API_KEY, or ` +
+          `render on a solid background and cut it out afterwards.`,
       };
     }
     pool = transparent;
@@ -285,9 +310,10 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          `No available model returns ${req.format.toUpperCase()}. Every Gemini image model ` +
-          `serves JPEG only; OpenAI covers png, jpeg and webp. Ask for JPEG, or set ` +
-          `OPENAI_API_KEY.`,
+          `No model in this request returns ${req.format.toUpperCase()}` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Nano Banana 3 ` +
+          `serves png and jpeg, the other Gemini models jpeg only; OpenAI covers png, jpeg ` +
+          `and webp. Ask for another format, or set OPENAI_API_KEY.`,
       };
     }
     pool = supported;
@@ -324,7 +350,7 @@ export function route(input: RoutingInput): RoutingDecision {
           kind: "impossible",
           reason:
             `No available model takes an exact ${req.size}. Gemini only offers fixed aspect ` +
-            `ratios and 1K/2K/4K buckets; OpenAI's GPT Image 2.6 and 2.5 models take custom sizes ` +
+            `ratios and resolution buckets; OpenAI's GPT Image 2.6 and 2.5 models take custom sizes ` +
             `with both edges multiples of 16, neither over 3840px, a ratio no wider than 3:1, ` +
             `and 0.65-8.3MP in total.`,
         };
@@ -333,34 +359,58 @@ export function route(input: RoutingInput): RoutingDecision {
     }
   }
 
-  // An aspect ratio outside Gemini's fixed list can only be served by a model
-  // that takes exact pixels, where the ratio becomes a width and a height.
-  if (req.aspect && !isGeminiAspect(req.aspect)) {
-    const ratio = parseAspect(req.aspect);
+  // A model takes a ratio from its own fixed list (each Gemini model) or as
+  // exact pixels within the size rules (OpenAI, up to 3:1). Nano Banana 3's
+  // list adds 1:4, 4:1, 1:8 and 8:1 (#5781).
+  if (req.aspect) {
+    const aspect = req.aspect.trim();
+    const ratio = parseAspect(aspect);
     const wide = ratio ? Math.max(ratio.w, ratio.h) / Math.min(ratio.w, ratio.h) : Infinity;
-    if (wide > OPENAI_LIMITS.maxAspectRatio) {
+    const takes = (m: ModelCapabilities) =>
+      m.aspectRatios.includes(aspect) ||
+      (m.arbitraryDimensions && wide <= OPENAI_LIMITS.maxAspectRatio);
+    const fits = byCapability(pool, takes);
+    if (fits.length === 0) {
+      const named = available.filter(takes).map((m) => m.id);
       return {
         kind: "impossible",
         reason:
-          `Aspect ratio ${req.aspect} is not one Gemini accepts, and OpenAI's custom sizes stop ` +
-          `at 3:1 (or 1:3). Pick a narrower ratio.`,
+          `Aspect ratio ${req.aspect} is not one ${input.pinnedModel ?? "any model in this request"} ` +
+          `takes. Gemini takes ${GEMINI_ASPECTS.join(" ")} (Nano Banana 3 also ` +
+          `${NANO_BANANA_3_ASPECTS.slice(GEMINI_ASPECTS.length).join(" ")}); OpenAI's custom sizes ` +
+          `stop at 3:1 (or 1:3)` +
+          `${named.length ? `. ${named.join(", ")} ${named.length === 1 ? "takes" : "take"} it` : ""}. ` +
+          `Pick another ratio${named.length ? " or model" : ""}.`,
       };
     }
-    const flexible = byCapability(pool, (m) => m.arbitraryDimensions);
-    if (flexible.length === 0) {
+    pool = fits;
+  }
+
+  if (req.resolution) {
+    // Each model takes its own buckets: Nano Banana 3 has no 512px (#5779).
+    const resolution = req.resolution;
+    const offered = byCapability(pool, (m) => m.resolutions.includes(resolution));
+    if (offered.length === 0) {
+      const named = available.filter((m) => m.resolutions.includes(resolution)).map((m) => m.id);
       return {
         kind: "impossible",
         reason:
-          `Aspect ratio ${req.aspect} is not one Gemini accepts (1:1 2:3 3:2 3:4 4:3 4:5 5:4 ` +
-          `9:16 16:9 21:9), and no model that takes exact pixels is available. Pick one of ` +
-          `those ratios, or set OPENAI_API_KEY.`,
+          `${input.pinnedModel ? `${input.pinnedModel} does not offer` : "No model in this request offers"} ` +
+          `${resolution}${named.length ? `; ${named.join(", ")} ${named.length === 1 ? "does" : "do"}` : ""}.`,
       };
     }
-    pool = flexible;
+    pool = offered;
   }
 
   if (req.resolution && req.resolution !== "512px") {
-    const needed = req.resolution === "4K" ? 3840 : req.resolution === "2K" ? 2048 : 1024;
+    const needed =
+      req.resolution === "8K"
+        ? 7680
+        : req.resolution === "4K"
+          ? 3840
+          : req.resolution === "2K"
+            ? 2048
+            : 1024;
     const fits = byCapability(pool, (m) => m.maxEdgePx >= needed);
     if (fits.length === 0) {
       return {
@@ -400,8 +450,9 @@ export function route(input: RoutingInput): RoutingDecision {
 
   // `textInImage` used to route to Gemini, reasoning from vendor documentation.
   // That was backwards: arena.ai's dedicated text-rendering board put
-  // gpt-image-2 ~130 Elo clear, its widest margin of any category. There is
-  // nothing to special-case — the default order already leads with OpenAI.
+  // gpt-image-2 ~130 Elo clear, its widest margin of any category. It is not
+  // special-cased either way: the maintainer chose Nano Banana 3 as the default
+  // for text-heavy images too (2026-12-10, #5779), so the default order decides.
 
   // A mask or a transparent background narrows the pool; it does not choose
   // within it. The preference order does, so an explicit Flare preference
@@ -425,7 +476,7 @@ export function route(input: RoutingInput): RoutingDecision {
     return {
       kind: "resolved",
       model: ordered[0],
-      reason: `a transparent background needs a model that returns alpha — ${ordered[0].id} does, on png or webp`,
+      reason: `a transparent background needs a model that returns alpha — ${ordered[0].id} does, on ${ordered[0].outputFormats.filter((f) => f === "png" || f === "webp").join(" or ")}`,
     };
   }
 
@@ -486,8 +537,8 @@ export function route(input: RoutingInput): RoutingDecision {
 
   const measured = byPreference(
     DEFAULT_PREFERENCE,
-    "no OpenAI model available — highest-ranked available model in the public preference " +
-      "arenas (as of 2026-08-17; override with `preferredModels`)",
+    "neither Nano Banana 3 nor an OpenAI model fits — highest-ranked available model in the " +
+      "public preference arenas (as of 2026-08-17; override with `preferredModels`)",
   );
   if (measured) return measured;
 
