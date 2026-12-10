@@ -58,6 +58,7 @@ import {
   type GmailContentMessagePayload,
   type GmailReadPayload,
   type GmailSearchPayload,
+  type GoogleToolResult,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 export { GOOGLE_NOTE_RUN_WORDS };
@@ -203,6 +204,42 @@ export function notePrintsOf(result: GmailSearchPayload | GmailReadPayload): Goo
     ids: [...ids],
     bodies: [...bodies].map(([key, windows]) => ({ key, windows })),
   };
+}
+
+/**
+ * The rule's record of a Gmail write's answer (#5756): every Gmail id it
+ * returned to the model, a result's or a refusal's (what a stopped modify or
+ * trash changed, a draft whose outcome is unknown). A write returns no mail
+ * text, so it holds no content mark and no body. Null when it returned no id.
+ */
+export function writeNotePrintsOf(answer: GoogleToolResult): GoogleNotePrints | null {
+  const ids = new Set<string>();
+  const add = (id: string | null | undefined) => {
+    if (id) ids.add(idPrint(id));
+  };
+  if (answer.ok) {
+    if ("kind" in answer.result) return null;
+    const result = answer.result as {
+      message_ids?: string[];
+      draft_id?: string;
+      message_id?: string;
+      thread_id?: string | null;
+    };
+    for (const id of result.message_ids ?? []) add(id);
+    add(result.draft_id);
+    add(result.message_id);
+    add(result.thread_id);
+  } else {
+    if ("partial" in answer)
+      for (const id of [
+        ...answer.partial.changed_message_ids,
+        ...answer.partial.unchanged_message_ids,
+        ...answer.partial.unknown_message_ids,
+      ])
+        add(id);
+    if ("draft_id" in answer) add(answer.draft_id);
+  }
+  return ids.size > 0 ? { content: false, ids: [...ids], bodies: [] } : null;
 }
 
 // ------------------------------------------------------------ what a write writes

@@ -54,7 +54,10 @@ import {
   type GoogleWriteFactories,
 } from "../src/google/write-engine.js";
 import { createGoogleReadGrants } from "../src/google/read-grants.js";
-import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type {
+  GoogleReadAnswered,
+  GoogleTrainingModelRecipient,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createHash } from "node:crypto";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
@@ -75,6 +78,8 @@ import {
 } from "../../common/tests/support/google-mcp-mailbox.js";
 import { accountCall } from "../../common/src/google/mcp/concurrency.js";
 import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
+import { createGoogleTrainingGate, type GoogleTrainingGate } from "../src/google/training.js";
+import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -103,6 +108,14 @@ interface FixtureOptions {
   state?: (
     base: ReturnType<typeof createGoogleStateWrites>,
   ) => ReturnType<typeof createGoogleStateWrites>;
+  /** The training gate (#5127, #5756) over the fixture's database, in place of one that admits every call. */
+  training?: (db: Database) => Pick<GoogleTrainingGate, "admit">;
+  /** The turn's own fields beyond the fixture's. */
+  turn?: Partial<GoogleToolsTurn>;
+  /** The note rule's record of what a call returned (#5126, #5756); none by default. */
+  noted?: Parameters<typeof createGoogleToolsHost>[0]["noted"];
+  /** Runs once each `google_call` audit line is recorded, before the call goes on. */
+  audited?: (event: GoogleCallAudit) => void;
 }
 /** The reads Google asks approval for in the `approvals` fixture. */
 const APPROVED_READS = new Set(["get_message", "get_thread", "get_draft"]);
@@ -213,6 +226,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
         return answer(card);
       },
     },
+    ...options.turn,
   };
   const status: GoogleAvailabilityStatus = {
     state: "available",
@@ -240,13 +254,15 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
     ...(options.noLedger ? {} : { ledger: () => ledger }),
   });
   const host = createGoogleToolsHost({
-    training: TRAINING_CONFIRMED,
+    training: options.training ? options.training(db) : TRAINING_CONFIRMED,
     fetch: fetchMcp,
     principal: () => "owner",
     untrusted: async () => {},
     audit: (_scope, event) => {
       audits.push(event);
+      options.audited?.(event);
     },
+    ...(options.noted ? { noted: options.noted } : {}),
     credential: {
       status: async () => structuredClone(status),
       accessToken: async (_signal, _account, issued) => {
@@ -3868,4 +3884,219 @@ test("host send whose execution asks for a second admission is refused already_d
     [sendRequests(f), f.mailbox.sent.length, f.ledger.sentDigest(ACCOUNT, shownDigest(f))],
     "SECOND_ADMISSION_ONE_SEND",
   ).toEqual([1, 1, "sent"]);
+});
+
+// ------------------------------------------------------------------ #5756: the training gate on writes
+
+/** The model provider the turn sends to (#5127). */
+const RECIPIENT: GoogleTrainingModelRecipient = {
+  kind: "model",
+  backend: "claude",
+  origin: "https://api.anthropic.com",
+  billing: "subscription",
+  vendor: "anthropic",
+};
+/** The real training gate over the fixture's own confirmation store, with no confirmation recorded. */
+const untrained = (db: Database) =>
+  createGoogleTrainingGate({
+    store: createGoogleTrainingConfirmations(db),
+    brainId: "brain",
+    principal: () => "owner",
+    now: () => Date.parse("2026-07-12T09:00:00Z"),
+  });
+/** One call of each Gmail write tool. */
+const WRITE_CALLS: GoogleToolCall[] = [
+  {
+    tool: "brain_google_gmail_modify",
+    input: { message_ids: [HALL], remove_label_ids: ["INBOX"] },
+  },
+  { tool: "brain_google_gmail_trash", input: { message_ids: [HALL] } },
+  {
+    tool: "brain_google_gmail_draft",
+    input: {
+      action: "create",
+      to: ["penelope@example.com"],
+      subject: "Ithaca",
+      body: "The ship is ready.",
+    },
+  },
+  { tool: "brain_google_gmail_send", input: { draft_id: "r-1234567890123456789" } },
+];
+
+// A voice turn's irreversible write needs a card voice cannot show, and the policy refuses it (`voice_posture`) before any
+// Google request whatever the training gate holds; its reversible writes run card-less here, and reach the gate.
+const UNATTENDED: [string, Partial<GoogleToolsTurn>, GoogleToolCall][] = [
+  ...WRITE_CALLS.map((call): [string, Partial<GoogleToolsTurn>, GoogleToolCall] => [
+    "no owner's client to see the warning",
+    { connectedPrincipals: () => [] },
+    call,
+  ]),
+  ...WRITE_CALLS.filter(
+    (call) => call.tool === "brain_google_gmail_modify" || call.tool === "brain_google_gmail_draft",
+  ).map((call): [string, Partial<GoogleToolsTurn>, GoogleToolCall] => [
+    "a voice turn",
+    { posture: "voice", connectedPrincipals: () => ["odysseus"] },
+    call,
+  ]),
+];
+for (const [unattended, turn, call] of UNATTENDED)
+  test(`host ${call.tool} with no training confirmation and ${unattended} refuses training_unconfirmed before any Google request (#5756)`, async () => {
+    const f = fixture("allow", {
+      training: untrained,
+      turn: {
+        trainingRecipient: () => RECIPIENT,
+        trainingGeneration: () => 1,
+        requestPermission: async () => ({ behavior: "allow", updatedInput: { choice: "PROCEED" } }),
+        ...turn,
+      },
+    });
+    const result = await f.call(call);
+    expect(f.fake.requests, `UNTRAINED_WRITE_NOTHING_SENT ${call.tool}`).toEqual([]);
+    expect(result, `UNTRAINED_WRITE_REFUSED ${call.tool}`).toMatchObject({
+      ok: false,
+      error: { code: "policy_denied", reason: "training_unconfirmed" },
+    });
+    expect(f.cards, `UNTRAINED_WRITE_NO_CARD ${call.tool}`).toEqual([]);
+    expect(f.writes(), `UNTRAINED_WRITE_NO_WRITE ${call.tool}`).toEqual([]);
+  });
+
+test("host write whose model recipient changes between its pre-read and its dispatch sends no write: the per-request recheck withholds it (#5756)", async () => {
+  // The recipient stands until Google receives the write's pre-read, and has changed by the time its write would leave.
+  let changed = false;
+  const stages: string[] = [];
+  const f = fixture("allow", {
+    training: () => ({
+      admit: async () => ({
+        ok: true,
+        recheck: (stage) => {
+          stages.push(stage);
+          return changed
+            ? {
+                code: "policy_denied",
+                reason: "training_recipient_unknown",
+                message: "The model provider changed.",
+              }
+            : null;
+        },
+      }),
+    }),
+    onCall: (name) => {
+      if (name === "get_message") changed = true;
+    },
+  });
+  const result = await f.call({
+    tool: "brain_google_gmail_modify",
+    input: { message_ids: [HALL], remove_label_ids: ["INBOX"] },
+  });
+  expect(f.fake.calls, "RECHECK_PREREAD_SENT").toContain("get_message");
+  expect(f.writes(), "RECHECK_WITHHOLDS_DISPATCH").toEqual([]);
+  expect(stages, "RECHECK_RAN_AT_DISPATCH").toContain("dispatch");
+  expect(result, "RECHECK_REFUSES_WRITE").toMatchObject({
+    ok: false,
+    error: { code: "policy_denied", reason: "training_recipient_unknown" },
+  });
+  expect(
+    (result as { error: { message: string } }).error.message,
+    "RECHECK_SAYS_NOT_SENT",
+  ).toContain("was not sent");
+  expect(f.mailbox.messages.get(HALL)!.labelIds, "RECHECK_MESSAGE_UNCHANGED").toContain("INBOX");
+});
+
+// ------------------------------------------------------------------ #5756 review F1: a refusal's Gmail ids pass the release check
+
+/** The release check's refusal once the turn's model recipient changed (#5550). */
+const RECIPIENT_CHANGED: GoogleError = {
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message: "The model provider changed.",
+};
+/** An admission whose recipient stands until `changed()` says otherwise, at every stage. */
+const admittedUntil = (changed: () => boolean) => () => ({
+  admit: async () => ({
+    ok: true as const,
+    recheck: () => (changed() ? RECIPIENT_CHANGED : null),
+  }),
+});
+
+test("host thread modify whose model recipient changes after its first message's write returns none of the ids it discovered (#5756 review F1)", async () => {
+  // The recipient stands until Google receives the thread's first write; the second write is refused before it leaves.
+  let changed = false;
+  const noted: string[][] = [];
+  const f = fixture("allow", {
+    training: admittedUntil(() => changed),
+    onCall: (name) => {
+      if (name === "update_message_labels") changed = true;
+    },
+    noted: async (_turn, prints) => {
+      noted.push(prints.ids);
+    },
+  });
+  // The model names only the thread; the write discovers the hall's message and the loom's in it.
+  f.mailbox.messages.get(LOOM)!.threadId = HALL;
+  const result = await f.call({
+    tool: "brain_google_gmail_modify",
+    input: { thread_ids: [HALL], remove_label_ids: ["INBOX"] },
+  });
+  expect(
+    f.writes().map((request) => request.params.arguments?.messageId),
+    "THREAD_RECHECK_FIRST_WRITE_ONLY",
+  ).toEqual([HALL]);
+  expect(f.mailbox.messages.get(LOOM)!.labelIds, "THREAD_RECHECK_SECOND_UNCHANGED").toContain(
+    "INBOX",
+  );
+  // The note rule records nothing the model did not receive.
+  expect(noted, "THREAD_RECHECK_NOTHING_NOTED").toEqual([]);
+  expect(result, "THREAD_RECHECK_RETURNS_NO_IDS").toEqual({
+    ok: false,
+    tool: "brain_google_gmail_modify",
+    error: {
+      code: "policy_denied",
+      reason: "training_recipient_unknown",
+      message: expect.stringContaining("was not sent"),
+    },
+  });
+  expect(JSON.stringify(result), "THREAD_RECHECK_NO_DISCOVERED_ID").not.toContain(LOOM);
+  expect(valid(result), "THREAD_RECHECK_SCHEMA").toBe(true);
+});
+
+test("host modify that stops at a failed call and whose model recipient changes while its line is written returns none of its ids, and its note record is taken back (#5756 review F1)", async () => {
+  let changed = false;
+  const noted: string[][] = [],
+    takenBack: string[][] = [];
+  const f = fixture("allow", {
+    training: admittedUntil(() => changed),
+    noted: async (_turn, prints) => {
+      noted.push(prints.ids);
+      return async () => {
+        takenBack.push(prints.ids);
+      };
+    },
+    // The recipient changes while the call's line is written.
+    audited: () => {
+      changed = true;
+    },
+  });
+  f.mailbox.script(`update_message_labels ${LOOM}`, { status: 403 });
+  const result = await f.call({
+    tool: "brain_google_gmail_modify",
+    input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] },
+  });
+  expect(
+    f.writes().map((request) => request.params.arguments?.messageId),
+    "PARTIAL_RECHECK_STOPPED",
+  ).toEqual([HALL, LOOM]);
+  // The refusal keeps its own error, which says what Google answered, and drops the ids it carried.
+  expect(result, "PARTIAL_RECHECK_RETURNS_NO_IDS").toEqual({
+    ok: false,
+    tool: "brain_google_gmail_modify",
+    error: { code: "forbidden", reason: "http_403", message: "Google refused access." },
+  });
+  expect(valid(result), "PARTIAL_RECHECK_SCHEMA").toBe(true);
+  expect(noted.length, "PARTIAL_RECHECK_NOTED_BEFORE_LINE").toBe(1);
+  expect(takenBack, "PARTIAL_RECHECK_RECORD_TAKEN_BACK").toEqual(noted);
+  // Its line named no id and still says how the call ended: it needs no correction.
+  expect(
+    f.audits.map((line) => [line.outcome, line.code, line.reason]),
+    "PARTIAL_RECHECK_ONE_LINE",
+  ).toEqual([["refused", "forbidden", "http_403"]]);
 });

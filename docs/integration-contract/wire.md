@@ -3805,7 +3805,8 @@ the transport's own cancellation of a write request still waiting for its
 catalog, write slot or token included, #5521; nothing was sent, a single-call
 write withdraws its inverse, and a modify or trash lists that message
 unchanged; a cancellation once a request may have left stays
-`outcome_unknown/cancelled`), `card_schema` (`draft_not_displayable`; a prepared change the card
+`outcome_unknown/cancelled`, as does a write a disconnect cancels once a
+request of it may have left, #5756), `card_schema` (`draft_not_displayable`; a prepared change the card
 schema cannot represent, #4213), `transport_unavailable` (`unavailable`; a
 host without a Google transport for writes, #4213), `card_too_large`
 (`draft_not_displayable`: the card's JSON exceeds `GOOGLE_APPROVAL_CARD_BYTES`

@@ -2242,7 +2242,10 @@ different calls never share a `callId`, so one withheld call is never read as
 two calls; a Gmail write's line carries the `callId` its decision receipt names
 (#4211). A call the disconnect fence takes while one of its lines is being
 written answers `disconnected`, never Google's answer nor a training refusal,
-and writes no further line (#5573). Optional `cause` says why a refusal's reason
+and writes no further line (#5573); a Gmail write one of whose requests may
+have reached Google answers `outcome_unknown/cancelled` instead, and records
+its one cancellation line after it unless the disconnect's purge counted it
+(#5756, below). Optional `cause` says why a refusal's reason
 holds where the reason alone does not: `credential_unclassified` on a
 `training_recipient_unknown` refusal whose turn's relay credential has no
 billing class (#5573); it stays out of the tool result, whose reason is
@@ -2590,6 +2593,34 @@ message count are decided after the pre-reads. Names and inputs are
 unchanged on Claude and pi. The write tools' live shapes are NOT-CHECKED until
 a disposable account exists; inputs and results follow Google's public
 reference.
+
+Since #5756 a write passes the training gate as a read does (step 4 of
+**Deciding a call**), for the turn's recipient and the policy's account, once
+the checks above that no pre-read can change admit it and before its first
+Google request, its pre-reads included: an interactive turn gets the training
+warning, and a turn that cannot show it refuses `training_unconfirmed`. The
+warning never waits under the account's write lock. The admission is checked
+again before each request the write makes, its own included, so a recipient
+that changes after a pre-read stops the write before it leaves
+(`training_recipient_unknown`, saying its next request to Gmail was not sent),
+and after each await on the way to the model, before its line is written and
+after: a result it withholds becomes the training refusal, and a refusal that
+carries Gmail ids (a stopped modify's or trash's `partial`, an unverified
+draft's `draft_id`) keeps its own error and drops them. A write whose request may have
+reached Google, or whose pre-read returned mail, covers its chat in the note
+rule's record and marks it with the policy's account before it answers,
+whatever its outcome, refusal included, so disconnect lists the chat; one that
+cannot be marked or recorded withholds the Gmail ids it would return
+(`recording_unavailable`, saying it may have been made). The Gmail ids a
+write's answer returns (its messages, a draft, a sent message and its thread)
+enter the note rule's record as a read result's do. A disconnect cancels a
+running write as it does a read: its signal ends and a card it waits on is
+withdrawn; one cancelled once a request of it may have reached Google answers
+`outcome_unknown/cancelled`, never `disconnected`, and is accounted for once,
+whichever step the fence takes it at (its requests, its note record or one of
+its lines): one content-free `google_call` line, or, once the disconnect's
+purge began, the disconnect answer's `unrecordedWrites`, never both
+([disconnect](http.md#google-disconnect)).
 
 - **Allow-list.** The transport calls `update_message_labels`, `create_draft`
   and `update_draft` with strict inputs: plain addresses only, no `htmlBody`,

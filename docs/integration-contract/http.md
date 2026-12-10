@@ -2032,6 +2032,12 @@ policy's refusal cause, `precondition_failed`, `already_restored`,
 and its `message` says what changed and that nothing was changed.
 
 An undo is an owner action: no approval card and no training gate. The
+[disconnect](#google-disconnect) fence holds it as it holds a model's call
+(#5756): while Google is disconnected on the host an undo refuses
+`unavailable/disconnected` with nothing sent or recorded, and a disconnect
+during an undo ends its reads, writes and waits; one it stops before its write
+can have left refuses `disconnected`, one whose write may have left keeps its
+own answer, and neither records a `google_call` line. The
 owner's Undo click is the consent for exactly that undo. When Google asks to
 confirm the undo's own write (the same tool and arguments the undo sent for
 that request), the host answers Allow once, once for that request; any other
@@ -2114,7 +2120,13 @@ Otherwise confirm, in order:
    records no mark, taint, named item, cursor or audit line, and returns no
    result, however long one of its writes was held (each write and each answer
    checks the fence first, #5571), and a mark it was already writing is
-   reported in step 5. Confirm waits for those calls to end (at most 30
+   reported in step 5. A Gmail write cancelled once a request of it may have
+   reached Google is the exception to "returns no result" (#5756): it answers
+   `outcome_unknown/cancelled`, never `disconnected`, and records one
+   content-free `google_call` line, unless the purge (step 4) already began,
+   when the answer's `unrecordedWrites` counts it instead. An owner's
+   [undo](#gmail-undo-additive-4217) is cancelled and waited for in the same
+   way. Confirm waits for those calls to end (at most 30
    seconds). In the same step it keeps the disconnect in the Google home
    (`disconnect.json`, content-free, #5571): from then on, a restart included,
    every call refuses `disconnected` and no Google request is sent, until a
@@ -2197,7 +2209,11 @@ restart until a connect completes, or `failed` when it could not be written,
 which makes the answer `partial`: then only the running host keeps Google
 closed, and after a restart only the token file's removal does. `home` is `{
 removed, failed }` with file names and error codes only. `stores` is `[{
-store, outcome: "purged" | "failed" }]`. `chats` is `{ deleted, kept, failed
+store, outcome: "purged" | "failed" }]`. `unrecordedWrites` (additively,
+#5756) counts the Gmail writes step 1 cancelled after a request of theirs may
+have reached Google that still ran when the purge began: whether Gmail made
+each is unknown, and none keeps a `google_call` line, which would outlive the
+purge; the host log names the count too. `chats` is `{ deleted, kept, failed
 }`: `kept` entries are `{ sessionId, holdsGoogleData: true }`, because a kept
 chat still holds its Google data, and `failed` entries are `{ sessionId,
 reason }`, where `reason` is a lifecycle refusal (`unauthorized`,

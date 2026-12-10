@@ -75,7 +75,7 @@ import {
   GOOGLE_TRAINING_VOICE_PROVIDERS,
   GOOGLE_TRAINING_WARNING_SCHEMA,
   googleTrainingRecipientKey,
-  type GmailReadToolName,
+  type GmailToolName,
   type GoogleTrainingModelRecipient,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleCallAudit, GoogleToolsTurn } from "./host.js";
@@ -103,11 +103,11 @@ type GoogleTrainingAdmission =
 export type GoogleTrainingCause = "credential_unclassified" | "retained_google_data";
 
 export interface GoogleTrainingGate {
-  /** Never throws. */
+  /** Never throws. A Gmail write is admitted as a read is, before its pre-reads (#5756). */
   admit(
     turn: GoogleToolsTurn,
     account: string,
-    tool: GmailReadToolName,
+    tool: GmailToolName,
   ): Promise<GoogleTrainingAdmission>;
   /**
    * Before a turn's inference (#5547): whether the turn's recipient may receive the Google results its chat already
