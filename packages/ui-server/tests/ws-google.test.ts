@@ -25,6 +25,7 @@ import { generateSignedCookie } from "hono/cookie";
 import { googleTrainingRecipientKey, type GoogleReadAnswered, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
@@ -131,7 +132,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
     options.prepare?.(app, fake);
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Gmail", ttlSeconds: 60 });
     if (options.trained !== false) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
-      VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", realpathSync(brain), googleTrainingRecipientKey(RECIPIENTS[backendId]), JSON.stringify(RECIPIENTS[backendId]),
+      VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", googleBrainId(brain), googleTrainingRecipientKey(RECIPIENTS[backendId]), JSON.stringify(RECIPIENTS[backendId]),
       "odysseus@example.com", owner.id, Date.now());
     const principal = options.principal === "agent"
       ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus agent", ttlSeconds: 60, createdBy: owner.id }) : owner;

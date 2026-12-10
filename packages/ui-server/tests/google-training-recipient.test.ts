@@ -26,6 +26,7 @@ import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js"
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { BillingMode, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -179,7 +180,7 @@ async function hostedTurns(options: {
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
     for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
-      VALUES (?,?,?,?,?,?,?)`).run(`training-ithaca-${n}`, realpathSync(brain), googleTrainingRecipientKey(confirmed), JSON.stringify(confirmed), "odysseus@example.com", owner.id, Date.now());
+      VALUES (?,?,?,?,?,?,?)`).run(`training-ithaca-${n}`, googleBrainId(brain), googleTrainingRecipientKey(confirmed), JSON.stringify(confirmed), "odysseus@example.com", owner.id, Date.now());
     const socket = () => {
       const handlers = createWsHandlers(app.wsHost, owner);
       const ws = { send: (text: string) => {

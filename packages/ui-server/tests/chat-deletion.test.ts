@@ -500,8 +500,11 @@ test("google chat deletion inventory covers every session-keyed Google table", (
     const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'google_*'").all() as { name: string }[])
       .filter(({ name }) => (db.query(`PRAGMA table_info(${name})`).all() as { name: string }[]).some(column => column.name === "session_id"))
       .map(({ name }) => name).sort();
-    expect(tables).toEqual([...GOOGLE_TABLES, "google_read_answers", "google_read_grants", "google_read_item_gaps", "google_read_items"].sort());
-    for (const table of tables) expect(PROJECTION_TABLES as readonly string[], `GOOGLE_TABLE_SCRUBBED: ${table}`).toContain(table);
+    // A disconnect's content-free record of the chat deletions it started (#5571) must outlive those deletions.
+    const kept = ["google_disconnect_deletions"];
+    expect(tables).toEqual([...GOOGLE_TABLES, "google_chat_markers", "google_read_answers", "google_read_grants", "google_read_item_gaps", "google_read_items", ...kept].sort());
+    for (const table of tables.filter(name => !kept.includes(name))) expect(PROJECTION_TABLES as readonly string[], `GOOGLE_TABLE_SCRUBBED: ${table}`).toContain(table);
+    for (const table of kept) expect(PROJECTION_TABLES as readonly string[], `GOOGLE_DISCONNECT_RECORD_KEPT: ${table}`).not.toContain(table);
   } finally { db.close(); }
 });
 test("google chat deletion remains partial on blocked cleanup and recovers on retry", async () => {

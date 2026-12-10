@@ -16,6 +16,7 @@ import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js"
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { generateSignedCookie } from "hono/cookie";
@@ -49,7 +50,7 @@ const LETTER = longLetter(40_000);
 const RECIPIENT = { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" } satisfies GoogleTrainingModelRecipient;
 function confirmTraining(app: Awaited<ReturnType<typeof createApp>>, brain: string, owner: Principal) {
   app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
-    VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", realpathSync(brain), googleTrainingRecipientKey(RECIPIENT), JSON.stringify(RECIPIENT),
+    VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", googleBrainId(brain), googleTrainingRecipientKey(RECIPIENT), JSON.stringify(RECIPIENT),
     "odysseus@example.com", owner.id, Date.now());
 }
 
