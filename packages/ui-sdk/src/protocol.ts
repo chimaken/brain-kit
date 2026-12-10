@@ -5241,6 +5241,11 @@ export type {
   JournalOutwardAction,
   JournalGoogleAction,
   ConfigurationCoverageRead,
+  GoogleUndoReason,
+  GoogleUndoEntry,
+  GoogleUndoUnknownChange,
+  GoogleUndoListing,
+  GoogleUndoResult,
 } from "./turn-journal.js";
 
 /** Durable journal progress can arrive after the terminal result without reopening the turn. */

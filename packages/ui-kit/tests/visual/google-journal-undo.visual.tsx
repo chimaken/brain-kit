@@ -4,9 +4,13 @@
  * desktop column, paper and dark. Undo owns the Undo control beside a row and
  * the row it leaves undone; Refused owns the host's explanation under a row;
  * States owns every reason's muted line; Unknown owns the list of changes
- * that may have happened, its ids wrapping in mono. Each story's play runs
- * before its capture, so each baseline is the state the play ends in. Review
- * captures include all four scenarios at both widths.
+ * that may have happened, its ids wrapping in mono. Receipt owns the Google
+ * outward receipt's Undo beside the reversible list in one scope, and the
+ * receipt it leaves undone; ReceiptRunning owns the receipt's Undoing… with
+ * the reversible Undo held; ReceiptRefused owns the host's explanation under
+ * a receipt; ReceiptStates owns a receipt's muted reasons. Each story's play
+ * runs before its capture, so each baseline is the state the play ends in.
+ * Review captures include every scenario at both widths.
  */
 import { describe, expect, test } from "vitest";
 import { commands, page } from "vitest/browser";
@@ -52,6 +56,11 @@ const BASELINES = [
   [stories.RefusedNarrow, "google-journal-undo-refused-phone", 320],
   [stories.StatesNarrow, "google-journal-undo-states-phone", 320],
   [stories.UnknownNarrow, "google-journal-unknown-phone", 320],
+  [stories.ReceiptNarrow, "google-journal-undo-receipt-phone", 320],
+  [stories.Receipt, "google-journal-undo-receipt-desktop", 680],
+  [stories.ReceiptRunningNarrow, "google-journal-undo-receipt-running-phone", 320],
+  [stories.ReceiptRefusedNarrow, "google-journal-undo-receipt-refused-phone", 320],
+  [stories.ReceiptStatesNarrow, "google-journal-undo-receipt-states-phone", 320],
 ] as const;
 
 describe("baselines", () => {
@@ -70,8 +79,16 @@ describe("baselines", () => {
 });
 
 describe("review captures", () => {
-  test("all four scenarios have both widths", () => {
+  test("every scenario has both widths", () => {
     expect(STORIES.map(([name]) => name).sort()).toEqual([
+      "Receipt",
+      "ReceiptNarrow",
+      "ReceiptRefused",
+      "ReceiptRefusedNarrow",
+      "ReceiptRunning",
+      "ReceiptRunningNarrow",
+      "ReceiptStates",
+      "ReceiptStatesNarrow",
       "Refused",
       "RefusedNarrow",
       "States",

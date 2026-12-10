@@ -3,11 +3,16 @@ import preview from "#.storybook/preview";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
+  GOOGLE_OUTWARD_UNDO_NOTE,
   GOOGLE_UNDO_WORDS,
   GoogleJournalCalls,
+  GoogleOutwardReceipt,
+  GoogleUndoScope,
   GoogleUnknownChanges,
+  type GoogleCallUndo,
   type GoogleJournalCall,
   type GoogleJournalCallsProps,
+  type GoogleOutwardReceiptProps,
   type GoogleUndoReason,
   type GoogleUnknownChange,
 } from "../../src/index.js";
@@ -16,8 +21,11 @@ import { viewportAt } from "../_viewports.js";
 /**
  * Undo in the turn journal (#4217): the reversible calls with their Undo,
  * each state a recorded change can be in, a refusal the host explained, and
- * the changes that may have happened. Every story is drawn at the 680px
- * desktop journal column and, as `…Narrow`, at 320px.
+ * the changes that may have happened; then the Google outward receipt that
+ * keeps an undo (an update of a draft Brain did not create), drawn with the
+ * reversible list in one `GoogleUndoScope`, so one undo runs at a time across
+ * both lists. Every story is drawn at the 680px desktop journal column and,
+ * as `…Narrow`, at 320px.
  */
 const HALL = "19a0c3d2e4f50601",
   LOOM = "19a0c3d2e4f50602",
@@ -312,3 +320,250 @@ export const Unknown = meta.story({
   },
 });
 export const UnknownNarrow = Unknown.extend(narrow);
+
+/* ── The outward receipt that keeps an undo (#4217 phase 2) ─────────────── */
+
+const SENT = "r-3b91d07e5c2a4f86",
+  ESCALATED = "r-6e04b8a1f93c2d75";
+interface ReceiptRow extends GoogleOutwardReceiptProps {
+  id: string;
+}
+const GIT_PUSH = "Git push · Approved · github.com/odysseus/voyage.git";
+const OUTWARD_INTRO =
+  "These receipts record approval, not external completion. External actions are irreversible here; restoring local files cannot undo them.";
+const receiptRow = (undo?: GoogleCallUndo): ReceiptRow => ({
+  id: "escalated",
+  operation: "gmail.draft.save",
+  target: ESCALATED,
+  decision: "approved",
+  ...(undo ? { undo } : {}),
+});
+const RECEIPTS: ReceiptRow[] = [
+  { id: "send", operation: "gmail.draft.send", target: SENT, decision: "approved" },
+  receiptRow({ inverseId: "inv-escalated", available: true, reason: null }),
+];
+
+/**
+ * A journal's Google block as ui-react draws it: the reversible calls, then
+ * the outward actions, whose Google receipts are kit rows and whose other
+ * receipts stay the host's own words, all inside one `GoogleUndoScope`. The
+ * host holds each undo until the story settles it, then draws its outcome.
+ */
+function Journal({
+  calls,
+  receipts,
+  refuse,
+  onUndo,
+}: {
+  calls: readonly GoogleJournalCall[];
+  receipts: readonly ReceiptRow[];
+  refuse?: string;
+  onUndo?: (inverseId: string) => Promise<void>;
+}) {
+  const [shown, setShown] = useState(() => {
+    pending.length = 0;
+    return { calls, receipts };
+  });
+  const outcome = (undo: GoogleCallUndo): GoogleCallUndo =>
+    refuse ? { ...undo, refusal: refuse } : { ...undo, available: false, reason: "undone" };
+  const run = (inverseId: string) => {
+    void onUndo?.(inverseId);
+    return new Promise<void>((settle) => {
+      pending.push(() => {
+        setShown((all) => ({
+          calls: all.calls.map((call) =>
+            call.undo?.inverseId === inverseId ? { ...call, undo: outcome(call.undo) } : call,
+          ),
+          receipts: all.receipts.map((row) =>
+            row.undo?.inverseId === inverseId ? { ...row, undo: outcome(row.undo) } : row,
+          ),
+        }));
+        settle();
+      });
+    });
+  };
+  return (
+    <GoogleUndoScope gap={16}>
+      {shown.calls.length > 0 ? <GoogleJournalCalls calls={shown.calls} onUndo={run} /> : null}
+      <section data-google-outward-frame="" style={{ minWidth: 0 }}>
+        <h3 style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>Outward actions</h3>
+        <p style={{ margin: "8px 0 0" }} data-google-outward-intro="">
+          {OUTWARD_INTRO}
+          {shown.receipts.some((row) => row.undo) ? ` ${GOOGLE_OUTWARD_UNDO_NOTE}` : ""}
+        </p>
+        <ul role="list" className="bk-google-journal-list">
+          {shown.receipts.map(({ id, ...row }) => (
+            <li key={id} style={{ minWidth: 0, wordBreak: "break-all" }}>
+              <GoogleOutwardReceipt {...row} onUndo={run} />
+            </li>
+          ))}
+          <li style={{ minWidth: 0, wordBreak: "break-all" }}>{GIT_PUSH}</li>
+        </ul>
+      </section>
+    </GoogleUndoScope>
+  );
+}
+
+/** The claims every receipt story makes: the outward words, one status region, the geometry and the targets. */
+async function receiptLooksRight(canvasElement: HTMLElement, rows: readonly string[]) {
+  const frame = canvasElement.querySelector<HTMLElement>("[data-google-journal-frame]")!;
+  const outward = frame.querySelector<HTMLElement>("[data-google-outward-frame]")!;
+  await expect(
+    within(outward).getByRole("heading", { name: "Outward actions", level: 3 }),
+  ).toBeVisible();
+  await expect(
+    outward.querySelector("[data-google-outward-intro]")!.textContent,
+    "the exception is said while a receipt keeps an undo",
+  ).toBe(`${OUTWARD_INTRO} ${GOOGLE_OUTWARD_UNDO_NOTE}`);
+  await expect(
+    [...outward.querySelectorAll("[data-google-outward-row]")].map((el) => el.textContent),
+  ).toEqual(rows);
+  await expect(
+    frame.querySelectorAll("[role='status']"),
+    "one status region for both lists",
+  ).toHaveLength(1);
+  await expect(frame.scrollWidth, "the journal has no horizontal overflow").toBeLessThanOrEqual(
+    frame.clientWidth,
+  );
+  for (const undo of within(frame).queryAllByRole("button")) {
+    await expect(
+      undo.classList.contains("bk-hit"),
+      "every Undo reaches 44px under a coarse pointer",
+    ).toBe(true);
+    await expect(
+      undo.getBoundingClientRect().right,
+      "every Undo stays inside the column",
+    ).toBeLessThanOrEqual(frame.getBoundingClientRect().right);
+  }
+  const status = frame.querySelector<HTMLElement>("[data-google-request-status]")!;
+  return { frame, outward, status };
+}
+const RECEIPT_ROWS = [
+  `Gmail send · Approved · ${SENT}`,
+  `Gmail draft save · Approved · ${ESCALATED}`,
+];
+const LIVE_RECEIPT_CALLS = LIVE.slice(0, 1);
+
+/**
+ * The escalated draft update's receipt offers Undo in the reversible rows'
+ * column and words. One undo at a time across both lists: a press on the
+ * receipt calls the host once and reads Undoing…; the reversible Undo holds,
+ * announced as unavailable; the one status region says so once; when the
+ * host settles it, the receipt says Undone and the hold is released.
+ */
+export const Receipt = meta.story({
+  render: (args) => <Journal calls={LIVE_RECEIPT_CALLS} receipts={RECEIPTS} onUndo={args.onUndo} />,
+  play: async ({ canvasElement, args }) => {
+    const { frame, outward, status } = await receiptLooksRight(canvasElement, RECEIPT_ROWS);
+    const [label, draft] = within(frame).getAllByRole("button");
+    await expect(
+      [label, draft].map((el) => el!.getAttribute("aria-label")),
+      "Undo on the reversible row and on the receipt",
+    ).toEqual(["Undo this Gmail label change", "Undo this Gmail draft save"]);
+    await expect(outward.contains(draft!), "the receipt's Undo sits under its row").toBe(true);
+    const calls = (args.onUndo as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    const before = calls.length;
+    await userEvent.click(draft!);
+    await userEvent.click(label!);
+    await userEvent.click(draft!);
+    await expect(calls.slice(before), "one undo across both lists").toEqual([["inv-escalated"]]);
+    await waitFor(() => expect(draft!.textContent).toBe("Undoing…"));
+    await expect(label!.getAttribute("aria-disabled"), "the other list's Undo holds").toBe("true");
+    await expect(status.textContent).toBe("Undoing…");
+    finishUndo();
+    await waitFor(() =>
+      expect(outward.querySelector("[data-google-undo]")!.getAttribute("data-google-undo")).toBe(
+        "undone",
+      ),
+    );
+    await expect(within(outward).getByText("Undone")).toBeVisible();
+    await expect(status.textContent).toBe("");
+    await expect(label!.getAttribute("aria-disabled"), "the hold is released").toBeNull();
+  },
+});
+export const ReceiptNarrow = Receipt.extend(narrow);
+
+/** The receipt's undo while it runs: Undoing… on the receipt, the reversible Undo held. */
+export const ReceiptRunning = meta.story({
+  render: (args) => <Journal calls={LIVE_RECEIPT_CALLS} receipts={RECEIPTS} onUndo={args.onUndo} />,
+  play: async ({ canvasElement }) => {
+    const { frame, status } = await receiptLooksRight(canvasElement, RECEIPT_ROWS);
+    const [label, draft] = within(frame).getAllByRole("button");
+    await userEvent.click(draft!);
+    await waitFor(() => expect(draft!.textContent).toBe("Undoing…"));
+    await expect(draft!.getAttribute("aria-label"), "its name stays the operation's").toBe(
+      "Undo this Gmail draft save",
+    );
+    await expect(label!.getAttribute("aria-disabled")).toBe("true");
+    await expect(status.textContent).toBe("Undoing…");
+    await expect(
+      frame.querySelector("[data-google-request-scope]")!.getAttribute("aria-busy"),
+    ).toBe("true");
+  },
+});
+export const ReceiptRunningNarrow = ReceiptRunning.extend(narrow);
+
+const DRAFT_EDITED =
+  "The draft was edited after this change: it no longer holds what Brain saved, so restoring the earlier text would overwrite those edits. Nothing was changed.";
+
+/** The host refused the receipt's undo: its explanation under the receipt, Undo still offered. */
+export const ReceiptRefused = meta.story({
+  render: (args) => (
+    <Journal calls={[]} receipts={RECEIPTS} refuse={DRAFT_EDITED} onUndo={args.onUndo} />
+  ),
+  play: async ({ canvasElement }) => {
+    const { outward } = await receiptLooksRight(canvasElement, RECEIPT_ROWS);
+    await userEvent.click(within(outward).getByRole("button"));
+    finishUndo();
+    const refusal = await waitFor(() => {
+      const el = outward.querySelector<HTMLElement>("[data-google-undo-refusal]");
+      if (!el) throw new Error("no refusal");
+      return el;
+    });
+    await expect(refusal.textContent).toBe(DRAFT_EDITED);
+    await expect(getComputedStyle(refusal).overflowWrap).toBe("anywhere");
+    await expect(within(outward).getByRole("button").textContent, "Undo stays offered").toBe(
+      "Undo",
+    );
+    await expect(refusal.getBoundingClientRect().right).toBeLessThanOrEqual(
+      outward.getBoundingClientRect().right,
+    );
+  },
+});
+export const ReceiptRefusedNarrow = ReceiptRefused.extend(narrow);
+
+const RECEIPT_REASONS: GoogleUndoReason[] = [
+  "undone",
+  "undo_running",
+  "expired",
+  "snapshot_not_restorable",
+  "undo_would_clear",
+  "undo_outcome_unknown",
+];
+
+/** A receipt's undo in each state it can be in on such a row; nothing is pressable. */
+export const ReceiptStates = meta.story({
+  render: () => (
+    <Journal
+      calls={[]}
+      receipts={RECEIPT_REASONS.map((reason, i) => ({
+        ...receiptRow({ inverseId: `inv-${i}`, available: false, reason }),
+        id: `state-${i}`,
+      }))}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const { outward } = await receiptLooksRight(
+      canvasElement,
+      RECEIPT_REASONS.map(() => `Gmail draft save · Approved · ${ESCALATED}`),
+    );
+    await expect(
+      [...outward.querySelectorAll("[data-google-undo-state]")].map((el) => el.textContent),
+    ).toEqual(RECEIPT_REASONS.map((reason) => GOOGLE_UNDO_WORDS[reason]));
+    await expect(
+      within(outward).queryAllByRole("button"),
+      "no Undo without a live undo",
+    ).toHaveLength(0);
+  },
+});
+export const ReceiptStatesNarrow = ReceiptStates.extend(narrow);

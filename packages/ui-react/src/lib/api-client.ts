@@ -1364,6 +1364,26 @@ export function createBrainApi(
         { cache: "no-store" },
       ),
 
+    /**
+     * One owned chat's recorded Gmail inverses, for the turn journal's Undo
+     * (#4217). The answer is not checked here: its one consumer checks it.
+     */
+    listGoogleInverses: (sessionId: string, signal?: AbortSignal) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").GoogleUndoListing>(
+        `/sessions/${encodeURIComponent(sessionId)}/google/inverses`,
+        { cache: "no-store", signal },
+      ),
+
+    /**
+     * Undo one recorded Gmail inverse of one owned chat (#4217). HTTP 200
+     * whether it ran or was refused; the answer is not checked here.
+     */
+    undoGoogleInverse: (sessionId: string, inverseId: string) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").GoogleUndoResult>(
+        `/sessions/${encodeURIComponent(sessionId)}/google/inverses/undo`,
+        { method: "POST", cache: "no-store", body: JSON.stringify({ inverseId }) },
+      ),
+
     /** End one Google read grant of one owned chat; `ended: false` means it had already lapsed (#4207, #5215). */
     endGoogleReadGrant: (sessionId: string, id: string) =>
       fetchJson<{ ended: boolean }>(

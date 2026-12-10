@@ -142,6 +142,7 @@ export "." (./src/index.ts)
   type FormNode
   type FormNodeBase
   type FormOption
+  GOOGLE_OUTWARD_UNDO_NOTE
   GOOGLE_SEND_RECIPIENT_REFUSAL
   GOOGLE_SETTINGS_CLASS_MODES
   GOOGLE_UNDO_WORDS
@@ -234,6 +235,8 @@ export "." (./src/index.ts)
   GoogleNoteBodyCard
   type GoogleNoteBodyCardProps
   type GoogleOperationOverrideView
+  GoogleOutwardReceipt
+  type GoogleOutwardReceiptProps
   GooglePolicyControls
   type GooglePolicyControlsProps
   type GooglePolicyEdit
@@ -272,7 +275,11 @@ export "." (./src/index.ts)
   type GoogleTrainingRecipientView
   GoogleTrainingWarningCard
   type GoogleTrainingWarningCardProps
+  GoogleUndoControl
+  type GoogleUndoControlProps
   type GoogleUndoReason
+  GoogleUndoScope
+  type GoogleUndoScopeProps
   type GoogleUndoUnavailable
   type GoogleUnknownChange
   GoogleUnknownChanges
@@ -1640,11 +1647,13 @@ signatures (every public export and the types it is made of)
         description?: string;
         preview?: string;
     }
+  GOOGLE_OUTWARD_UNDO_NOTE (packages/ui-kit/src/google/GoogleOutwardReceipt.tsx)
+    const GOOGLE_OUTWARD_UNDO_NOTE: "The exception is a Gmail draft save that replaced a draft's text: Undo puts the earlier text back in Gmail, once, within seven days.";
   GOOGLE_SEND_RECIPIENT_REFUSAL (packages/ui-kit/src/google/mail-approval.ts)
     const GOOGLE_SEND_RECIPIENT_REFUSAL: "Not sent: one recipient isn't on your send list.";
   GOOGLE_SETTINGS_CLASS_MODES (packages/ui-kit/src/google/google-settings.ts)
     const GOOGLE_SETTINGS_CLASS_MODES: Readonly<Record<GoogleEffectClassView, readonly GooglePolicyModeView[]>>;
-  GOOGLE_UNDO_WORDS (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+  GOOGLE_UNDO_WORDS (packages/ui-kit/src/google/GoogleUndoControl.tsx)
     const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>>;
   GhostRole (packages/ui-kit/src/internal/GhostText.tsx)
     export type GhostRole = "sans" | "mono" | "title";
@@ -2065,7 +2074,7 @@ signatures (every public export and the types it is made of)
         onRevoke(id: string): Promise<void>;
         onRetry?: () => void;
     }
-  GoogleCallUndo (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+  GoogleCallUndo (packages/ui-kit/src/google/GoogleUndoControl.tsx)
     export interface GoogleCallUndo {
         inverseId: string;
         available: boolean;
@@ -2272,6 +2281,16 @@ signatures (every public export and the types it is made of)
         id: string;
         base: GoogleEffectClassView;
         override: GooglePolicyModeView | null;
+    }
+  GoogleOutwardReceipt (packages/ui-kit/src/google/GoogleOutwardReceipt.tsx)
+    export function GoogleOutwardReceipt({ operation, target, decision, undo, onUndo, }: GoogleOutwardReceiptProps): import("react").JSX.Element;
+  GoogleOutwardReceiptProps (packages/ui-kit/src/google/GoogleOutwardReceipt.tsx)
+    export interface GoogleOutwardReceiptProps {
+        operation: string;
+        target: string | null;
+        decision: "policy_allowed" | "approved" | "declined" | "refused";
+        undo?: GoogleCallUndo;
+        onUndo?: (inverseId: string) => Promise<void>;
     }
   GooglePolicyControls (packages/ui-kit/src/google/GooglePolicyControls.tsx)
     export function GooglePolicyControls(p: GooglePolicyControlsProps): import("react").JSX.Element;
@@ -2521,8 +2540,23 @@ signatures (every public export and the types it is made of)
         closed?: GoogleReadClosure;
         onAnswer?: (answer: GoogleTrainingAnswer) => void;
     }
-  GoogleUndoReason (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+  GoogleUndoControl (packages/ui-kit/src/google/GoogleUndoControl.tsx)
+    export function GoogleUndoControl({ undo, operationWords, onUndo }: GoogleUndoControlProps): import("react").JSX.Element;
+  GoogleUndoControlProps (packages/ui-kit/src/google/GoogleUndoControl.tsx)
+    export interface GoogleUndoControlProps {
+        undo: GoogleCallUndo;
+        operationWords: string;
+        onUndo: (inverseId: string) => Promise<void>;
+    }
+  GoogleUndoReason (packages/ui-kit/src/google/GoogleUndoControl.tsx)
     export type GoogleUndoReason = "undo_running" | "undone" | "undone_partly" | "outcome_unknown" | "undo_outcome_unknown" | "expired" | "write_in_progress" | "draft_cannot_be_deleted" | "undo_would_clear" | "snapshot_not_restorable" | "nothing_to_undo" | "record_unreadable";
+  GoogleUndoScope (packages/ui-kit/src/google/GoogleUndoControl.tsx)
+    export function GoogleUndoScope({ children, gap = 0 }: GoogleUndoScopeProps): import("react").JSX.Element;
+  GoogleUndoScopeProps (packages/ui-kit/src/google/GoogleUndoControl.tsx)
+    export interface GoogleUndoScopeProps {
+        children: ReactNode;
+        gap?: number;
+    }
   GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
     export interface GoogleUndoUnavailable {
         reason: "undo_would_clear" | "snapshot_not_restorable";
