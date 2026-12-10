@@ -52,6 +52,7 @@ import {
   seedGoogleToken,
   ithacaPolicy,
 } from "./fixtures/google-host-fixture.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-gmail";
@@ -194,33 +195,33 @@ async function hostedTurn(
   } as Parameters<typeof createApp>[0]);
   const sent: string[] = [];
   try {
-    if (options.exposure)
-      app.db
-        .query(
-          "INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          "turn-earlier",
-          SESSION,
-          "anthropic",
-          options.exposure.visible,
-          options.exposure.hidden,
-          Date.now(),
-        );
+    const exposure = options.exposure;
+    if (exposure)
+      seedServingDb(app.db, (seeding) =>
+        seeding
+          .query(
+            "INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .run("turn-earlier", SESSION, "anthropic", exposure.visible, exposure.hidden, Date.now()),
+      );
     options.prepare?.(app);
-    const owner = createPrincipal(app.db, {
-      authMethod: "password",
-      label: "Odysseus Gmail",
-      ttlSeconds: 60,
-    });
+    const owner = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Odysseus Gmail",
+        ttlSeconds: 60,
+      }),
+    );
     const principal =
       options.principal === "agent"
-        ? createPrincipal(app.db, {
-            authMethod: "delegated",
-            label: "Eurylochus agent",
-            ttlSeconds: 60,
-            createdBy: owner.id,
-          })
+        ? seedServingDb(app.db, (seeding) =>
+            createPrincipal(seeding, {
+              authMethod: "delegated",
+              label: "Eurylochus agent",
+              ttlSeconds: 60,
+              createdBy: owner.id,
+            }),
+          )
         : owner;
     const handlers = createWsHandlers(app.wsHost, principal),
       ws = {
@@ -1005,8 +1006,10 @@ for (const fault of [
           });
           // The database refuses every delete of a grant row before it removes anything, the void after a lost
           // credential and the grant's end alike: the row stays. The refusal reaches them through the store.
-          app.db.run(
-            "CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END",
+          seedServingDb(app.db, (seeding) =>
+            seeding.run(
+              "CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END",
+            ),
           );
         },
         inspect: async (app, _reload, _frames, principal) => {
@@ -1098,8 +1101,10 @@ for (const loss of ["reads unavailable", "reads as another account"] as const)
             spy.mockRestore();
           });
           // The database refuses every delete of a grant row before it removes anything: the void's delete fails.
-          ready.db.run(
-            "CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END",
+          seedServingDb(ready.db, (seeding) =>
+            seeding.run(
+              "CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END",
+            ),
           );
         },
         inspect: async (ready, _reload, _frames, principal) => {

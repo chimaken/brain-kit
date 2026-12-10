@@ -47,6 +47,7 @@ import {
   googleModifyPrepared,
 } from "./helpers/google-write-fixture.js";
 import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SESSION = "sess-ithaca-google-write";
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -223,19 +224,23 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     await native.close();
   });
   options.prepare?.(app);
-  const owner = createPrincipal(app.db, {
-    authMethod: "password",
-    label: "Odysseus",
-    ttlSeconds: 60,
-  });
+  const owner = seedServingDb(app.db, (seeding) =>
+    createPrincipal(seeding, {
+      authMethod: "password",
+      label: "Odysseus",
+      ttlSeconds: 60,
+    }),
+  );
   const principal =
     options.principal === "agent"
-      ? createPrincipal(app.db, {
-          authMethod: "delegated",
-          label: "Eurylochus",
-          ttlSeconds: 60,
-          createdBy: owner.id,
-        })
+      ? seedServingDb(app.db, (seeding) =>
+          createPrincipal(seeding, {
+            authMethod: "delegated",
+            label: "Eurylochus",
+            ttlSeconds: 60,
+            createdBy: owner.id,
+          }),
+        )
       : owner;
   const sent: Array<Record<string, unknown>> = [],
     cards: Array<Record<string, unknown>> = [],
@@ -401,8 +406,10 @@ for (const backend of ["claude", "pi"] as const) {
     test(`google ${backend} WebSocket failing ${table} commit refuses dispatch`, async () => {
       const f = await hosted(backend, {
         prepare: (app) =>
-          app.db.exec(`CREATE TRIGGER fail_google BEFORE INSERT ON ${table}
+          seedServingDb(app.db, (seeding) =>
+            seeding.exec(`CREATE TRIGGER fail_google BEFORE INSERT ON ${table}
       ${table === "governance_events" ? "WHEN NEW.kind='google_reversible_action'" : ""} BEGIN SELECT RAISE(ABORT,'google record injected'); END`),
+          ),
       });
       expect(f.result, "GOOGLE_WS_RECORD_FAILURE").toMatchObject({
         ok: false,
@@ -464,7 +471,7 @@ test("google real app startup failure contains writes, leaves reads usable, and 
   expect(f.result).toMatchObject({ ok: false, error: { reason: "state_unavailable" } });
   expect(f.cards).toHaveLength(0);
   expect(f.dispatches).toBe(0);
-  f.app.db.exec("DROP TRIGGER google_startup_failure");
+  seedServingDb(f.app.db, (seeding) => seeding.exec("DROP TRIGGER google_startup_failure"));
   const until = Date.now() + watchdogMs(5_000);
   while (
     (f.app.db.query("SELECT COUNT(*) n FROM google_send_locks").get() as { n: number }).n > 0
@@ -507,25 +514,31 @@ test("google symlinked host grant is listed and revoked by the CLI", async () =>
 });
 test("google real app HTTP ownership refuses agents and other session owners", async () => {
   const f = await hosted("pi");
-  const other = createPrincipal(f.app.db, {
-    authMethod: "password",
-    label: "Penelope",
-    ttlSeconds: 60,
+  const other = seedServingDb(f.app.db, (seeding) =>
+    createPrincipal(seeding, {
+      authMethod: "password",
+      label: "Penelope",
+      ttlSeconds: 60,
+    }),
+  );
+  const agent = seedServingDb(f.app.db, (seeding) =>
+    createPrincipal(seeding, {
+      authMethod: "delegated",
+      label: "Eurylochus",
+      ttlSeconds: 60,
+      createdBy: f.owner.id,
+    }),
+  );
+  seedServingDb(f.app.db, (seeding) => {
+    seeding
+      .query("INSERT INTO sessions(id,created_at,last_active_at) VALUES('aeaea-agent',1,1)")
+      .run();
+    seeding
+      .query(
+        "INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('aeaea-agent',?,1)",
+      )
+      .run(agent.id);
   });
-  const agent = createPrincipal(f.app.db, {
-    authMethod: "delegated",
-    label: "Eurylochus",
-    ttlSeconds: 60,
-    createdBy: f.owner.id,
-  });
-  f.app.db
-    .query("INSERT INTO sessions(id,created_at,last_active_at) VALUES('aeaea-agent',1,1)")
-    .run();
-  f.app.db
-    .query(
-      "INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('aeaea-agent',?,1)",
-    )
-    .run(agent.id);
   const get = async (id: string, path: string) => {
     const cookie = (
       await generateSignedCookie("brain_ui_session", id, "odysseus-google-write-cookie-secret")
@@ -933,11 +946,13 @@ test("google WebSocket archive enforces items_per_call and reversible_per_turn",
 // G2: journal is kept from google, and an earlier turn of this conversation showed it (#5519).
 const ROUTED_AWAY = "providers: [{ paths: [journal/**], allow: [anthropic] }]\n";
 const showedJournal = (app: App) => {
-  app.db
-    .query(
-      "INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .run("turn-earlier", SESSION, "anthropic", '["journal"]', "[]", Date.now());
+  seedServingDb(app.db, (seeding) =>
+    seeding
+      .query(
+        "INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run("turn-earlier", SESSION, "anthropic", '["journal"]', "[]", Date.now()),
+  );
 };
 
 for (const backend of ["claude", "pi"] as const)

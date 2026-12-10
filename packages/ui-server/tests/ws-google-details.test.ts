@@ -43,6 +43,7 @@ import {
   longLetter,
 } from "./fixtures/google-host-fixture.js";
 import { prompt } from "../../common/tests/support/google-mcp.ts";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "odysseus-gmail-details-cookie-secret-0123";
@@ -140,17 +141,21 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     googleMcpFetch: fake.fetch,
   } as Parameters<typeof createApp>[0]);
   try {
-    const owner = createPrincipal(app.db, {
-      authMethod: "password",
-      label: "Penelope's loom",
-      ttlSeconds: 600,
-    });
-    const agent = createPrincipal(app.db, {
-      authMethod: "delegated",
-      label: "Suitor agent",
-      createdBy: owner.id,
-      ttlSeconds: 600,
-    });
+    const owner = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Penelope's loom",
+        ttlSeconds: 600,
+      }),
+    );
+    const agent = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "delegated",
+        label: "Suitor agent",
+        createdBy: owner.id,
+        ttlSeconds: 600,
+      }),
+    );
     const cookie = async (principal: Principal) =>
       (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
     const get = async (path: string, principal: Principal) =>
