@@ -92,7 +92,7 @@
   "dependencies": {
     "@schlessera/brain-apify": "workspace:*",
     "@schlessera/brain-common": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.30.1",
     "@schlessera/brain-geo": "workspace:*",
     "@schlessera/brain-render-template": "workspace:*",
     "@schlessera/brain-scrape": "workspace:*",
@@ -114,7 +114,7 @@
     "@google/genai": "^2.24.0",
     "@types/bun": ">=1.3.0",
     "@schlessera/brain-render-puppeteer": "*",
-    "@anthropic-ai/claude-agent-sdk": "^0.3.241",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.293",
     "@schlessera/brain-compute-boat": "*"
   },
   "peerDependenciesMeta": {
@@ -136,7 +136,7 @@
   },
   "devDependencies": {
     "@google/genai": "^2.24.0",
-    "@types/bun": "^1.3.14",
+    "@types/bun": "^1.4.2",
     "mdast-util-from-markdown": "^2.0.3",
     "typescript": "^6.0.3"
   }

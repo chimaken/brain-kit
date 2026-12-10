@@ -26,7 +26,7 @@ interface GitOptions {
   error?: string | ((args: readonly string[], code: number | null, stderr: string) => string);
 }
 
-export interface GitResult {
+interface GitResult {
   code: number;
   stdout: string;
   stderr: string;

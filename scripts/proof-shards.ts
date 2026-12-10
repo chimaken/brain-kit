@@ -14,7 +14,7 @@ export function shardNumbers(domain: ShardedDomain): number[] {
  * the merge path's partition validation, the weight refresh and the workflow
  * guard read this table; the matrix and the divisor reach it through the
  * planner's `unit_shards` output. */
-export const UNIT_PARTITIONS = {
+const UNIT_PARTITIONS = {
   base: 4,
   cadence: { confirmation: 8, "feedback-heavy": 8 },
 } as const;

@@ -3,7 +3,7 @@
  * the judge is off and every unjudged pair keeps both), against a real
  * remote. One row per state a sync can start from; each says what `run`
  * must make of it. The setups live in `sync-fixture.ts`, where
- * `scripts/measure-sync-run.ts` times the same states.
+ * `scripts/measure/measure-sync-run.ts` times the same states.
  */
 
 import { withoutSigningForEach } from "./git-fixture";

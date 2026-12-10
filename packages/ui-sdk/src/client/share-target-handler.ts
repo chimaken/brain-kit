@@ -58,7 +58,7 @@ export const SHARE_ERROR_PARAM = "share_error";
  */
 const STORE_TIMEOUT_MS = 5_000;
 
-export type ShareTargetError =
+type ShareTargetError =
   /** `formData()` threw — usually a manifest `accept` listing an extension with no MIME type. */
   | "parse"
   /** The share sheet sent nothing usable. */

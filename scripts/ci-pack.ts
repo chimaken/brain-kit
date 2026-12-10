@@ -44,7 +44,7 @@ export const PROBES = [
   "ui-kit-brand",
   "travel-cli",
 ] as const;
-export type Probe = (typeof PROBES)[number];
+type Probe = (typeof PROBES)[number];
 /**
  * Probes that run in a Bun process of their own, as they always did, rather
  * than inside the combined Bun pass: the travel CLI fixture spawns the packed
@@ -57,7 +57,7 @@ export const BIN_PROBE_NAMES = [
   "brain-ui-cron-usage",
   "brain-native-store-usage",
 ] as const;
-export type BinProbe = (typeof BIN_PROBE_NAMES)[number];
+type BinProbe = (typeof BIN_PROBE_NAMES)[number];
 
 export interface PackRow {
   /**
@@ -292,26 +292,32 @@ export const PACK_TABLE: Record<string, PackRow> = {
 
 /** Whole-install checks run against the main consumer, in order. */
 export const CONSUMER_CHECKS: ReadonlyArray<{ name: string; script: string }> = [
-  { name: "packed query source and default JavaScript imports", script: "check-query-package.ts" },
-  { name: "packed pi graph and listing tool runtime", script: "check-pi-query-package.ts" },
+  {
+    name: "packed query source and default JavaScript imports",
+    script: "checks/check-query-package.ts",
+  },
+  { name: "packed pi graph and listing tool runtime", script: "checks/check-pi-query-package.ts" },
   {
     name: "packed ui-server graph and keyterms through the optional core peer",
-    script: "check-ui-server-query-package.ts",
+    script: "checks/check-ui-server-query-package.ts",
   },
   {
     name: "packed jobs hygiene through the packed core loader and queries",
-    script: "check-module-query-package.ts",
+    script: "checks/check-module-query-package.ts",
   },
-  { name: "packed operational backup and restore commands", script: "check-inbox-package.ts" },
+  {
+    name: "packed operational backup and restore commands",
+    script: "checks/check-inbox-package.ts",
+  },
 ];
 
-export interface PackEntry {
+interface PackEntry {
   pkg: PublishablePackage;
   row: PackRow;
 }
 
 /** What one probe process imports and runs (scripts/ci-pack-probe.mjs). */
-export interface ProbeSpec {
+interface ProbeSpec {
   label: string;
   imports?: string[];
   bunOnly?: string[];
@@ -559,7 +565,7 @@ export const BIN_PROBES: Record<BinProbe, (consumer: string) => Promise<void>> =
   },
 };
 
-export async function ciPack(root: string, work: string): Promise<void> {
+async function ciPack(root: string, work: string): Promise<void> {
   const entries = packPlan(root);
   const bun = process.execPath;
   const tarballs = join(work, "brainkit-tarballs");
@@ -576,7 +582,11 @@ export async function ciPack(root: string, work: string): Promise<void> {
   // BEFORE the consumers below, whose file: overrides resolve every internal
   // dep to a local tarball and would mask a wrong pin. No registry access.
   await phase("Workspace pins match the packed manifests", async () => {
-    await run("check-publish-pins", [bun, join(root, "scripts/check-publish-pins.ts")], root);
+    await run(
+      "check-publish-pins",
+      [bun, join(root, "scripts/checks/check-publish-pins.ts")],
+      root,
+    );
   });
 
   await phase("Built bin targets are executable in the workspace", async () => {
@@ -653,7 +663,7 @@ export async function ciPack(root: string, work: string): Promise<void> {
   // against the tarball-consumer install (which holds only declared
   // dependencies) closes both holes. The @types packages are the
   // consumer-side typing setup our optional peers and React peer deps
-  // document. See scripts/check-dist-types.ts.
+  // document. See scripts/checks/check-dist-types.ts.
   await phase(
     "Typecheck the published type surface (dist .d.ts, consumer conditions)",
     async () => {
@@ -664,7 +674,7 @@ export async function ciPack(root: string, work: string): Promise<void> {
       );
       await run(
         "check-dist-types",
-        [bun, join(root, "scripts/check-dist-types.ts"), "--root", consumer],
+        [bun, join(root, "scripts/checks/check-dist-types.ts"), "--root", consumer],
         root,
       );
     },

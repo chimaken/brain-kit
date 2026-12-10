@@ -36,12 +36,12 @@ interface RunsEvidence {
   medianMs: number | null;
 }
 /** One original assertion and the test that still makes it after the change. */
-export interface Obligation {
+interface Obligation {
   claim: string;
   owner: string;
 }
 
-export interface Evidence<Ref> {
+interface Evidence<Ref> {
   mutation?: Ref extends true ? string : MutationEvidence;
   before?: Ref extends true ? string : RunsEvidence;
   after?: Ref extends true ? string : RunsEvidence;

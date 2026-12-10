@@ -122,7 +122,9 @@ function useAnnouncement(label: string, operations: readonly StatusIndicatorOper
   const pendingAlert = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ label, operations });
-  latest.current = { label, operations };
+  useLayoutEffect(() => {
+    latest.current = { label, operations };
+  }, [label, operations]);
   const alertKey = alerts.join("\u0001");
   useEffect(() => {
     const previous = announced.current;

@@ -8,6 +8,7 @@
  */
 
 import type { Subprocess } from "bun";
+import { watchdogMs } from "../../../../../scripts/test-deadlines";
 import {
   existsSync,
   mkdirSync,
@@ -122,7 +123,10 @@ export function localProcessCompute(workRoot: string): LocalCompute {
       /* already gone */
     }
     if (proc) await proc.exited;
-    else for (let i = 0; i < 100 && groupAlive(group); i++) await Bun.sleep(10);
+    else {
+      const deadline = Date.now() + watchdogMs(1_000);
+      while (groupAlive(group) && Date.now() < deadline) await Bun.sleep(10);
+    }
     procs.delete(key);
   }
 

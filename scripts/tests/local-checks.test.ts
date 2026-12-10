@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 import {
   chmodSync,
   cpSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkPackages } from "../check-packages";
+import { checkPackages } from "../checks/check-packages";
 import {
   browserDeterminismCommand,
   determinismCommand,
@@ -289,13 +290,14 @@ test("focused and full local CLI refuse setup before downstream proof while plan
   for (const helper of [
     "ci-plan",
     "ci-runner",
-    "check-packages",
-    "check-receipt",
+    "checks/check-packages",
+    "checks/check-receipt",
     "test-shards",
     "test",
     "unit-workers",
     "lib/git",
   ]) {
+    mkdirSync(join(dir, `scripts/${helper}.ts`, ".."), { recursive: true });
     writeFileSync(
       join(dir, `scripts/${helper}.ts`),
       `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`,
@@ -351,27 +353,10 @@ test("focused and full local CLI refuse setup before downstream proof while plan
       return original(argv,options);});
     Bun.spawn=()=>{throw new Error("DOWNSTREAM_PROOF_REACHED_BEFORE_SANDBOX_REFUSAL");};`,
   );
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
-      cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  };
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "fixture",
-  );
-  const base = git("rev-parse", "HEAD");
+  runGit(dir, "init", "-q");
+  runGit(dir, "add", ".");
+  runGit(dir, "commit", "-qm", "fixture");
+  const base = runGit(dir, "rev-parse", "HEAD");
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({
@@ -466,7 +451,7 @@ test("focused and full local CLI refuse setup before downstream proof while plan
       plan.commandDetails
         .find((command: { name: string }) => command.name === "contribution changeset")
         .argv.slice(1),
-    ).toEqual(["scripts/check-changeset.ts", base]);
+    ).toEqual(["scripts/checks/check-changeset.ts", base]);
     const unit = plan.commandDetails.find(
       (command: { name: string }) => command.name === "complete unit and integration suite",
     );
@@ -933,27 +918,11 @@ function importFixture() {
     join(dir, "tests/unrelated.test.ts"),
     `import {test} from "bun:test"; test("UNRELATED_CASE",()=>console.log("RAN_"+"UNRELATED"));`,
   );
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
-      cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  };
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "fixture",
-  );
-  const sha = git("rev-parse", "HEAD");
+  const repoGit = (...args: string[]) => runGit(dir, ...args);
+  repoGit("init", "-q");
+  repoGit("add", ".");
+  repoGit("commit", "-qm", "fixture");
+  const sha = repoGit("rev-parse", "HEAD");
   async function run() {
     // Serial Bun remains the independent oracle for the queue's changed-file
     // semantics. Queue execution and union equivalence have their own real
@@ -977,7 +946,7 @@ function importFixture() {
     ]);
     return { code, output: stdout + stderr };
   }
-  return { dir, git, sha, run };
+  return { dir, git: repoGit, sha, run };
 }
 
 test("import feedback selects imported committed, staged and unstaged changes, excluding unrelated tests", async () => {

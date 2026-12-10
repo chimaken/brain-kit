@@ -13,8 +13,8 @@ import {
   type PinSnapshotState,
 } from "./media-inventory.js";
 
-export type ReviewSeverity = "error" | "warning" | "unknown" | "info";
-export type ReviewUrgency = "immediate" | "overdue" | "due" | "upcoming" | "unknown";
+type ReviewSeverity = "error" | "warning" | "unknown" | "info";
+type ReviewUrgency = "immediate" | "overdue" | "due" | "upcoming" | "unknown";
 
 // Ordinal mappings, never scores or model-assigned priorities.
 export const REVIEW_SEVERITY: Record<ReviewSeverity, number> = {
@@ -41,7 +41,7 @@ export function reviewUrgency(value: string | null): ReviewUrgency {
   );
 }
 
-export interface HygienePriorityReason {
+interface HygienePriorityReason {
   severity: ReviewSeverity;
   urgency: ReviewUrgency;
   ageDays: number | null;
@@ -49,7 +49,7 @@ export interface HygienePriorityReason {
   tieBreak: "only-finding" | "severity" | "urgency" | "age" | "identity";
 }
 
-export interface HygieneNextFinding extends HygieneFinding {
+interface HygieneNextFinding extends HygieneFinding {
   title: string;
   line: number | null;
   field: string | null;
@@ -64,7 +64,7 @@ export interface HygieneNextFinding extends HygieneFinding {
 }
 
 /** A media finding's file, for review: where it came from and who links it. */
-export interface HygieneMediaDetail {
+interface HygieneMediaDetail {
   /** `content` is counted in sync's report; `scratch` (conversation-pinned) is review-only. */
   source: "content" | "scratch";
   classes: MediaClass[];
@@ -78,14 +78,14 @@ export interface HygieneMediaDetail {
  * The media counts (rev 6.1 §1), the same numbers `brain sync` reports, plus
  * what the inventory could say about conversation links.
  */
-export interface HygieneMediaSummary {
+interface HygieneMediaSummary {
   awaitingReview: number;
   setAside: number;
   kept: number;
   links: MediaLinks;
 }
 
-export interface HygieneNextResult {
+interface HygieneNextResult {
   finding: HygieneNextFinding | null;
   counts: {
     eligibleRemaining: number;
@@ -100,7 +100,7 @@ export interface HygieneNextResult {
   media: HygieneMediaSummary;
 }
 
-export interface HygieneNextOptions {
+interface HygieneNextOptions {
   /** The brain's media policy, for kept-copy validity. */
   media?: MediaPolicy;
   /** The inventory the media findings came from, for their detail and the links notice. */

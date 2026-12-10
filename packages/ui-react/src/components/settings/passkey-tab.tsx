@@ -28,7 +28,7 @@ export function PasskeyTab({ active }: { active: boolean }) {
   const lifetime = useRef(new AbortController());
   const listRequest = useRef(0);
   const [credentials, setCredentials] = useState<PasskeySummary[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(active);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loss, setLoss] = useState<SignOutLoss | null>(null);
@@ -37,6 +37,19 @@ export function PasskeyTab({ active }: { active: boolean }) {
   const signOutActive = useRef(false);
   const consentVersion = useRef(0);
   const [passkeyMode, setPasskeyMode] = useState(true);
+
+  const [scope, setScope] = useState({ active, root, api });
+  if (scope.active !== active || scope.root !== root || scope.api !== api) {
+    setScope({ active, root, api });
+    setCredentials([]);
+    setLoading(active);
+    setBusy(false);
+    setError(null);
+    setLoss(null);
+    setAlsoDelete(false);
+    setLossChanged(false);
+    setPasskeyMode(true);
+  }
 
   const webAuthnSupported = supportsPasskeys();
 
@@ -63,19 +76,31 @@ export function PasskeyTab({ active }: { active: boolean }) {
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    setCredentials([]);
-    setLoading(false);
-    setBusy(false);
-    setError(null);
-    setLoss(null);
-    setAlsoDelete(false);
-    setLossChanged(false);
     signOutActive.current = false;
     consentVersion.current++;
-    setPasskeyMode(true);
-    if (active) void refresh();
+    if (active) {
+      const signal = controller.signal;
+      const request = ++listRequest.current;
+      const current = () => !signal.aborted && request === listRequest.current;
+      void api
+        .passkeyList()
+        .then((data) => {
+          if (!current()) return;
+          setCredentials(data.credentials);
+          setPasskeyMode(true);
+        })
+        .catch(() => {
+          if (!current()) return;
+          // 400 = server not in password mode; anything else degrades the same way.
+          setPasskeyMode(false);
+          setCredentials([]);
+        })
+        .finally(() => {
+          if (current()) setLoading(false);
+        });
+    }
     return () => controller.abort();
-  }, [active, root, refresh]);
+  }, [active, root, api]);
 
   async function onAdd() {
     if (busy) return;

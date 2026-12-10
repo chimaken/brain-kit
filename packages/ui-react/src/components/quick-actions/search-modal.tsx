@@ -103,11 +103,9 @@ export function SearchPanel({ open, onClose }: { open: boolean; onClose: () => v
 
   // Fresh panel every time it opens: stale results from a previous query would
   // otherwise flash before the first search lands.
-  useEffect(() => {
-    if (!open) {
-      cancelSearch();
-      return;
-    }
+  const [session, setSession] = useState({ open, api });
+  if (open && (!session.open || session.api !== api)) {
+    setSession({ open, api });
     setQuery("");
     setResultQuery("");
     setResults([]);
@@ -115,6 +113,15 @@ export function SearchPanel({ open, onClose }: { open: boolean; onClose: () => v
     setError("");
     setState("idle");
     setSelected(0);
+  } else if (!open && session.open) {
+    setSession({ open, api });
+  }
+
+  useEffect(() => {
+    if (!open) {
+      cancelSearch();
+      return;
+    }
     // Focus after the slide-in starts; focusing mid-transform fights the
     // mobile keyboard on some browsers. The user may already have moved to
     // another control by then; opening focus must not replace that choice.
@@ -133,9 +140,6 @@ export function SearchPanel({ open, onClose }: { open: boolean; onClose: () => v
     if (!open) return;
     if (trimmed.length < MIN_QUERY) {
       cancelSearch();
-      setResults([]);
-      setWarnings([]);
-      setState("idle");
       return;
     }
     debounceRef.current = setTimeout(() => void runSearch(trimmed), DEBOUNCE_MS);

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scanText } from "./check-leakage";
+import { scanText } from "./checks/check-leakage";
 import { mergeLeaseObservations } from "./ci-coordination";
 import { EVENT_REF, GitEventStore } from "./ci-event-publish";
 import { TimingBudgetStop } from "./ci-timing-api";

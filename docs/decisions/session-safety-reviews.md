@@ -9,7 +9,7 @@ separate recipient permission. The ruling is recorded in
 and [requested review disposition](https://github.com/schlessera/brain-kit/issues/3596#issuecomment-6652590730).
 This ADR records that ruling and its binding constraints. It does not implement
 an API, enable a trust rule or establish runtime qualification. The
-[future implementation contract](../plans/reviewable-session-safety.md#proposed-version-1-data-contract)
+[future implementation contract](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/reviewable-session-safety.md#proposed-version-1-data-contract)
 pins DTOs, explicit numeric bounds, matching, ownership and proof obligations.
 
 ## Conditional G6 supersession
@@ -218,7 +218,7 @@ remain within existing authenticated history/session visibility. Agent, voice,
 model/tool, system, caller-supplied principal and forged UI/channel fields grant
 no mutation authority. Bind and recheck brain, session generation, principal,
 reviewed bytes/base and authority epoch at commit after asynchronous waits.
-The [plan's matrix](../plans/reviewable-session-safety.md#authorization-and-admission-matrix)
+The [plan's matrix](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/reviewable-session-safety.md#authorization-and-admission-matrix)
 also preserves current private reference-grant boundaries.
 
 Protected Markdown is authoritative with empty built-in trust lists. Reuse or

@@ -1,4 +1,5 @@
 import { expect, test, spyOn } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import * as nodeHttp from "node:http";
 import * as nodeNet from "node:net";
 import { connect, createServer } from "node:net";
@@ -52,7 +53,7 @@ function get(
  * can land after the client has read the whole body: wait for the record.
  */
 async function recorded(records: EgressRecord[], count: number) {
-  for (let polls = 0; records.length < count && polls < 5_000; polls++) await Bun.sleep(1);
+  await until(() => records.length >= count, `${count} egress records`, 5_000);
 }
 function tunnel(socketPath: string, target: string, body: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -459,7 +460,7 @@ test("outward POST waits for approval and pending HTTP approval cancels before o
         body: "closed",
       }));
       try {
-        for (let index = 0; index < 100 && !allow; index++) await Bun.sleep(1);
+        await until(() => allow !== undefined, "outward approval callback", 1_000);
         expect(allow).toBeDefined();
         expect(calls).toBe(before);
         if (cancelled) {
@@ -590,7 +591,7 @@ test("per-turn payload ceiling is shared across requests and a pending approval 
   });
   const result = tunnel(pending.socketPath, "127.0.0.1:443", "raft").catch(() => "closed");
   try {
-    for (let index = 0; index < 100 && !approvalSignal; index++) await Bun.sleep(1);
+    await until(() => approvalSignal !== undefined, "outward approval signal", 1_000);
     expect(approvalSignal).toBeDefined();
     controller.abort();
     await result;

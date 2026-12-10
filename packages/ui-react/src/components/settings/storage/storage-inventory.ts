@@ -40,11 +40,15 @@ const apply = <T>(next: Updater<T>, previous: T): T =>
 
 interface StorageInventoryState {
   status: StorageStatus | null;
+  /** The device clock when `status` arrived, so the pane's clock follows the evidence. */
+  statusReceivedAt: number | null;
   snapshot: StorageSnapshot | null;
   capability: StorageRemovalCapability | null;
   maintenance: StorageMaintenanceRow[];
   /** The latest removal receipt: as first loaded, then as the pane's actions update it. */
   receipt: StorageRemovalReceipt | null;
+  /** The device clock when `receipt` arrived, so review expiry reads against arrival. */
+  receiptReceivedAt: number | null;
   error: string | null;
   announcement: string;
   /** Start the pane's lifetime and read the inventory. */
@@ -113,6 +117,7 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
       }
       set((state) => ({
         status: next,
+        statusReceivedAt: Date.now(),
         snapshot: state.snapshot ?? next.snapshot,
         ...(announcement !== undefined ? { announcement } : {}),
       }));
@@ -137,10 +142,12 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
     }
     return {
       status: null,
+      statusReceivedAt: null,
       snapshot: null,
       capability: null,
       maintenance: [],
       receipt: null,
+      receiptReceivedAt: null,
       error: null,
       announcement: "",
       load() {
@@ -155,7 +162,11 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
           if (inventory.status === "fulfilled") acceptStatus(inventory.value);
           else set({ error: "Storage inspection is unavailable. Human-owner access is required." });
           if (removal.status === "fulfilled")
-            set({ capability: removal.value, receipt: removal.value.latest });
+            set({
+              capability: removal.value,
+              receipt: removal.value.latest,
+              receiptReceivedAt: Date.now(),
+            });
           if (owners.status === "fulfilled") set({ maintenance: owners.value.operations });
         });
       },
@@ -202,7 +213,8 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
           if (owners.status === "fulfilled") set({ maintenance: owners.value.operations });
         });
       },
-      setReceipt: (next) => set((state) => ({ receipt: apply(next, state.receipt) })),
+      setReceipt: (next) =>
+        set((state) => ({ receipt: apply(next, state.receipt), receiptReceivedAt: Date.now() })),
       setSnapshot: (snapshot) => set({ snapshot }),
       setError: (error) => set({ error }),
       setAnnouncement: (announcement) => set({ announcement }),

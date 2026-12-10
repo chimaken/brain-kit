@@ -6,12 +6,12 @@ import {
   main,
   type FileCase,
   type PairCase,
-} from "../../scripts/measure-sync-judge";
+} from "../../scripts/measure/measure-sync-judge";
 import type { JevAnswers, JevChoiceQuestion, JevRequest } from "../../packages/core/src/lib/jev";
 import type { JevLike } from "../../packages/core/src/lib/sync/judge";
 import type { FileDecision, PairDecision } from "../../packages/core/src/lib/sync/types";
 
-// `scripts/measure-sync-judge.ts` needs a key to measure anything real; these
+// `scripts/measure/measure-sync-judge.ts` needs a key to measure anything real; these
 // drive it with fake clients whose answers are known, so the numbers it
 // prints and the exit code it returns can be checked keyless.
 

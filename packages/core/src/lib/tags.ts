@@ -29,14 +29,14 @@ export interface VariantGroup {
   members: { tag: string; count: number }[];
 }
 
-export interface RedundantTag {
+interface RedundantTag {
   path: string;
   tag: string;
   /** What the tag repeats: the document's `type`, or a directory of its path. */
   repeats: "type" | "directory";
 }
 
-export interface AliasHit {
+interface AliasHit {
   path: string;
   tag: string;
   canonical: string;

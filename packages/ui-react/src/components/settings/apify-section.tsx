@@ -73,67 +73,98 @@ export function ApifySection({
     (token: number) => token === generation.current && owner.current === root.authLock.epoch(),
     [root],
   );
-  const announce = (text: string) =>
-    setAnnouncement((value) => (value === text ? `${text}\u00a0` : text));
+  const announce = useCallback(
+    (text: string) => setAnnouncement((value) => (value === text ? `${text}\u00a0` : text)),
+    [],
+  );
   const setEditBoth = (next: ApifyEdit | null) => {
     editRef.current = next;
     setEdit(next);
   };
+
+  const applyLoaded = useCallback(
+    (token: number, next: ApifySettingsRead) => {
+      if (!current(token)) return;
+      const previous = lastHash.current;
+      lastHash.current = next.policy.hash;
+      if (
+        previous !== undefined &&
+        previous !== next.policy.hash &&
+        editRef.current === null &&
+        next.policy.hash !== ownHash.current
+      )
+        announce("Changed on another device.");
+      setRead(next);
+      setError("");
+      setStale(false);
+      onPresence?.(true);
+    },
+    [announce, current, onPresence],
+  );
+
+  const applyLoadError = useCallback(
+    (token: number, err: unknown, quiet?: boolean) => {
+      if (!current(token)) return;
+      if (err instanceof ApiRequestError && (err.status === 403 || err.status === 404)) {
+        setRead(null);
+        onPresence?.(false);
+        return;
+      }
+      if (quiet) {
+        setStale(true);
+        return;
+      }
+      setError("Apify settings didn't load. Nothing has changed.");
+      onPresence?.(true);
+    },
+    [current, onPresence],
+  );
 
   const load = useCallback(
     async (options: { refresh?: boolean; quiet?: boolean } = {}) => {
       const token = generation.current;
       try {
         const next = await api.apify({ refresh: options.refresh });
-        if (!current(token)) return;
-        const previous = lastHash.current;
-        lastHash.current = next.policy.hash;
-        if (
-          previous !== undefined &&
-          previous !== next.policy.hash &&
-          editRef.current === null &&
-          next.policy.hash !== ownHash.current
-        )
-          announce("Changed on another device.");
-        setRead(next);
-        setError("");
-        setStale(false);
-        onPresence?.(true);
+        applyLoaded(token, next);
       } catch (err) {
-        if (!current(token)) return;
-        if (err instanceof ApiRequestError && (err.status === 403 || err.status === 404)) {
-          setRead(null);
-          onPresence?.(false);
-          return;
-        }
-        if (options.quiet) {
-          setStale(true);
-          return;
-        }
-        setError("Apify settings didn't load. Nothing has changed.");
-        onPresence?.(true);
+        applyLoadError(token, err, options.quiet);
       }
     },
-    [api, current, onPresence],
+    [api, applyLoaded, applyLoadError],
   );
 
-  useEffect(() => {
-    generation.current++;
-    owner.current = root.authLock.epoch();
-    // A new root or owner: clear the old owner's private display and drop late replies.
+  const [scope, setScope] = useState({ active, root, load, layout, onPresence });
+  if (
+    scope.active !== active ||
+    scope.root !== root ||
+    scope.load !== load ||
+    scope.layout !== layout ||
+    scope.onPresence !== onPresence
+  ) {
+    setScope({ active, root, load, layout, onPresence });
     setRead(null);
     setError("");
-    setEditBoth(null);
+    setEdit(null);
     setAnnouncement("");
     setStale(false);
     setChecking(false);
+  }
+
+  useEffect(() => {
+    const token = ++generation.current;
+    owner.current = root.authLock.epoch();
+    // A new root or owner: clear the old owner's private display and drop late replies.
+    editRef.current = null;
     lastHash.current = undefined;
     ownHash.current = null;
     returnFocus.current = null;
     onPresence?.(null);
     if (!active) return;
     if (layout !== "row") wantFocus.current = takeApifyFocus(root);
-    void load();
+    void api
+      .apify()
+      .then((next) => applyLoaded(token, next))
+      .catch((err: unknown) => applyLoadError(token, err));
     const refresh = () => {
       if (document.visibilityState === "visible") void load({ quiet: true });
     };
@@ -162,7 +193,7 @@ export function ApifySection({
       unwatch();
     };
     return invalidate;
-  }, [active, root, load, layout, onPresence]);
+  }, [active, api, applyLoadError, applyLoaded, root, load, layout, onPresence]);
 
   // Focus a "Why" link's target once the facts are on screen.
   useLayoutEffect(() => {

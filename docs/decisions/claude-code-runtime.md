@@ -332,7 +332,7 @@ name instead of repeating the numbers. Two mechanisms hang off it:
   with real `query()` calls and writes the SDK version, the `init`-reported CLI
   version, the date and each result as JSON. It is not in CI, by the keyless
   rule. The PR that bumps the constant carries its output. The precedent for a
-  committed, hand-run measurement is `scripts/measure-show-block-server.ts`.
+  committed, hand-run measurement is `scripts/measure/measure-show-block-server.ts`.
   Until now these probes were run ad hoc and described in PR bodies (#141,
   #154).
 
@@ -393,7 +393,7 @@ until re-measured.
 | `That third vector is stated here`, `docs/decisions/voice-permission.md` | An in-process `deny` beats a project-settings `allow`. | Probe case: settings `allow` against in-process `deny`, with the positive control of the settings hook alone running the tool. |
 | `Three measured examples from the Claude SDK`, `docs/extending/agent-backends.md` | The same three mechanisms and the `ask`, restated for backend authors with no version attached. | Updated in the same PR as the constant whenever a probe result changes. |
 
-| `createSdkMcpServer({ alwaysLoad: true })`, `docs/decisions/design-kit/tool-loading.md` (D44) | Two different kinds of claim. That `createSdkMcpServer({ alwaysLoad })` stamps `_meta["anthropic/alwaysLoad"]` is SDK behaviour, asserted keylessly by `"anthropic/alwaysLoad"`, `packages/ui-backend-claude/tests/sdk-options-mcp.test.ts` and `every bridge tool ships ALWAYS LOADED`, `tests/bridge-tools.test.ts` and `the same tool registered without the flag`, `tests/bridge-tools.test.ts`. That the CLI honours the stamp, and that first-frame latency did not move, is CLI behaviour. | The SDK half by the existing tests. The CLI half needs a live run of both arms — stamp set and unset — on the new pair, recording the pair from `init` and observing whether the bridge tools reached the model undeferred. `scripts/measure-show-block.ts` can run either arm (with and without `--always-load`; `ALWAYS_LOAD`, `scripts/measure-show-block.ts:304,369`), but it records no version and nothing in it compares the two arms or checks deferral, so it does not re-check this as it stands. Extending it is part of #209. `--tokens` prices schemas through the API and never runs the CLI, so it re-checks nothing here. |
+| `createSdkMcpServer({ alwaysLoad: true })`, `docs/decisions/design-kit/tool-loading.md` (D44) | Two different kinds of claim. That `createSdkMcpServer({ alwaysLoad })` stamps `_meta["anthropic/alwaysLoad"]` is SDK behaviour, asserted keylessly by `"anthropic/alwaysLoad"`, `packages/ui-backend-claude/tests/sdk-options-mcp.test.ts` and `every bridge tool ships ALWAYS LOADED`, `tests/bridge-tools.test.ts` and `the same tool registered without the flag`, `tests/bridge-tools.test.ts`. That the CLI honours the stamp, and that first-frame latency did not move, is CLI behaviour. | The SDK half by the existing tests. The CLI half needs a live run of both arms — stamp set and unset — on the new pair, recording the pair from `init` and observing whether the bridge tools reached the model undeferred. `scripts/measure/measure-show-block.ts` can run either arm (with and without `--always-load`; `ALWAYS_LOAD`, [pre-#209 harness lines 304 and 369](https://github.com/schlessera/brain-kit/blob/af2affb2e939cc39446abeaccc704b617d9e6fd7/scripts/measure-show-block.ts#L304-L369)), but it records no version and nothing in it compares the two arms or checks deferral, so it does not re-check this as it stands. Extending it is part of #209. `--tokens` prices schemas through the API and never runs the CLI, so it re-checks nothing here. |
 
 > **2026-09-30 — Implementation context (D44's harness gap in the sites table).**
 > The [old harness](https://github.com/schlessera/brain-kit/blob/af2affb2e939cc39446abeaccc704b617d9e6fd7/scripts/measure-show-block.ts#L304-L369)
@@ -718,7 +718,7 @@ That section planned a probe "run by hand with credentials" and ruled it out of
 CI under the keyless rule. The probe as built needs neither. Every behaviour
 it measures is the CLI's own permission precedence — which hook, rule or
 callback admits a tool call the model asked for — and none of it depends on
-what a real model would choose to ask. So `scripts/measure-claude-runtime.ts`
+what a real model would choose to ask. So `scripts/measure/measure-claude-runtime.ts`
 runs the real CLI the lockfile installs against a scripted Messages API on
 loopback, which plays one planned tool call per turn, with bogus
 credentials. Nothing leaves the machine.
@@ -730,7 +730,7 @@ What that changes and what it does not:
   in the probe, including the composition case and the credential-precedence
   rows from the section above. D44's CLI half is now a keyless case
   (`d44-always-load-reaches-the-model`). Its latency and rate halves still
-  need a live model, through `scripts/measure-show-block.ts --both-arms`,
+  need a live model, through `scripts/measure/measure-show-block.ts --both-arms`,
   which now records the runtime per turn. The table's description of that
   harness is the state before #209.
 - **The measured pair moved.** The probe passed on Claude Code 2.1.278 /
@@ -1094,7 +1094,7 @@ quality, billing evidence or a benchmark adoption decision.
 
 ## Resumed usage accounting measurement (2026-10-16, #2025)
 
-`bun scripts/measure-claude-usage.ts --out report.json` exercised the installed
+`bun scripts/measure/measure-claude-usage.ts --out report.json` exercised the installed
 Agent SDK **0.3.293** and its bundled CLI **2.1.293**, with isolated configuration,
 synthetic credentials and a scripted loopback Messages origin. Two serial
 `query()` calls shared a session through `resume`; each completed exactly one

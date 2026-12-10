@@ -62,7 +62,7 @@ export interface Scenario {
   failedRunCostFraction: number;
   failedRunElapsedFraction?: number;
 }
-export interface AnalysisWindow {
+interface AnalysisWindow {
   since: string;
   until: string;
   source: string;

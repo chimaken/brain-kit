@@ -1,12 +1,12 @@
 /**
- * The SQLite prepare gate (scripts/check-sqlite-prepare.ts, #4808): ui-server
+ * The SQLite prepare gate (scripts/checks/check-sqlite-prepare.ts, #4808): ui-server
  * source takes fixed-text statements from `db.query`, which compiles once per
  * connection, and keeps `db.prepare` only at the sites the gate allows by name.
  */
 
 import { describe, expect, test } from "bun:test";
 import { resolve } from "path";
-import { ALLOWED, check, scanTree } from "../scripts/check-sqlite-prepare";
+import { ALLOWED, check, scanTree } from "../scripts/checks/check-sqlite-prepare";
 
 const ROOT = resolve(import.meta.dir, "..");
 const FILE = "packages/ui-server/src/drafts/example.ts";

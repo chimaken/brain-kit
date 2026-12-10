@@ -89,16 +89,16 @@ export interface PlacePlan {
 }
 
 /** The longest label drawn beside a pin; past it every pin is numbered. */
-export const ON_MAP_LABEL_MAX = 18;
+const ON_MAP_LABEL_MAX = 18;
 
 /** The kit's minimum span, in kilometres. */
-export const MIN_SPAN_KM = 1.6;
+const MIN_SPAN_KM = 1.6;
 
 /**
  * The frame widths a map is drawn at. 238 is the narrowest card the kit
  * lays out and 420 is `MapView`'s cap, so the envelope covers both.
  */
-export const FRAME_WIDTHS = [238, 420] as const;
+const FRAME_WIDTHS = [238, 420] as const;
 
 /**
  * The widest box `/geo/coastline` answers is 5° on each axis. A frame must fit
@@ -165,7 +165,7 @@ export function drawnBounds(
 }
 
 /** Every box `MapView` can draw for these pins at this height, clamped to the world. */
-export function frameEnvelope(
+function frameEnvelope(
   pins: ReadonlyArray<{ lat: number; lon: number }>,
   opts: { height: number; spanKm?: number; accuracyM?: number },
 ): [number, number, number, number] {

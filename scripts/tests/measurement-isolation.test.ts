@@ -16,7 +16,7 @@ import {
   measurementIsolationHook,
   measurementPath,
   type MeasurementToolAccess,
-} from "../measurement-isolation.ts";
+} from "../measure/measurement-isolation.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -102,8 +102,8 @@ test("staged settings disable memory and contain no copied account state", () =>
 
 test("installed CLI denies an outside Read under bypassPermissions and reads the fixture", async () => {
   const { outside, root } = fixture();
-  const { optionsFor } = await import("../measure-show-block.ts");
-  const { scriptedModel } = await import("../measure-claude-runtime.ts");
+  const { optionsFor } = await import("../measure/measure-show-block.ts");
+  const { scriptedModel } = await import("../measure/measure-claude-runtime.ts");
   const sdkEntry = Bun.resolveSync(
     "@anthropic-ai/claude-agent-sdk",
     join(import.meta.dir, "../../packages/ui-backend-claude/src"),
@@ -164,7 +164,7 @@ test("installed CLI denies an outside Read under bypassPermissions and reads the
 }, 60_000);
 
 test("clean stream EOF without a result is excluded from measurement", async () => {
-  const { runTurn } = await import("../measure-show-block.ts");
+  const { runTurn } = await import("../measure/measure-show-block.ts");
   const empty = (() => ({
     async *[Symbol.asyncIterator]() {},
   })) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;

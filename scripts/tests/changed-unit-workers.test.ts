@@ -24,14 +24,6 @@ import { git as runGit } from "../../packages/core/tests/git-fixture";
 function changedFixture() {
   const fixture = unitWorkerFixture();
   const { root } = fixture;
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  };
   const write = (file: string, text: string) => {
     mkdirSync(join(root, file, ".."), { recursive: true });
     writeFileSync(join(root, file), text);
@@ -61,30 +53,14 @@ test("${name} receives the same working inputs",()=>{expect(value).toBe(2);expec
   // can exercise the old queue's rejection rather than fail at module loading.
   const observer = join(import.meta.dir, "../changed-unit-worker.ts");
   if (existsSync(observer)) cpSync(observer, join(root, "scripts/changed-unit-worker.ts"));
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "Changed selection fixture",
-  );
-  const base = git("rev-parse", "HEAD");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "Changed selection fixture");
+  const base = runGit(root, "rev-parse", "HEAD");
   write("packages/raft/committed.ts", "export const value = 2;\n");
-  git("add", "packages/raft/committed.ts");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "Committed input",
-  );
+  runGit(root, "add", "packages/raft/committed.ts");
+  runGit(root, "commit", "-qm", "Committed input");
   write("packages/raft/staged.ts", "export const value = 2;\n");
-  git("add", "packages/raft/staged.ts");
+  runGit(root, "add", "packages/raft/staged.ts");
   write(
     "packages/raft/staged.ts",
     "export const value = 2;\n// Penelope keeps this additional working edit.\n",
@@ -459,39 +435,15 @@ test("${name} keeps copied output, source, lease and generation private",async()
     "tests/unrelated.test.ts",
     'import {test} from "bun:test";test("UNRELATED_MUST_NOT_RUN",()=>{throw Error("UNRELATED_MUST_NOT_RUN")});\n',
   );
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(child.exitCode, new TextDecoder().decode(child.stderr)).toBe(0);
-    return new TextDecoder().decode(child.stdout).trim();
-  };
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "Prepared source fixture",
-  );
-  const base = git("rev-parse", "HEAD");
+  runGit(root, "init", "-q");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "Prepared source fixture");
+  const base = runGit(root, "rev-parse", "HEAD");
   write("packages/ithaca/src/index.ts", "export const cargo=2;\n");
-  git("add", "packages/ithaca/src/index.ts");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "Committed source input",
-  );
+  runGit(root, "add", "packages/ithaca/src/index.ts");
+  runGit(root, "commit", "-qm", "Committed source input");
   write("packages/troy/src/index.ts", "export const cargo=2;\n");
-  git("add", "packages/troy/src/index.ts");
+  runGit(root, "add", "packages/troy/src/index.ts");
   write("packages/troy/src/index.ts", "export const cargo=2; export const port='Ithaca';\n");
   rmSync(join(root, "remove.txt"));
   write("pending.txt", "Odysseus owns this pending input.\n");
@@ -797,14 +749,6 @@ test("explicit prepared file ${idx}",()=>{
 
 test("changed selections with only ordinary files merge successfully and keep wholly empty selection semantics", async () => {
   const { root, write } = invocationFixture();
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString().trim();
-  };
   try {
     write(
       "scripts/changed-unit-worker.ts",
@@ -828,31 +772,15 @@ test("changed selections with only ordinary files merge successfully and keep wh
         file,
         'import {test,expect} from "bun:test";test("Ithaca selection",()=>expect(true).toBe(true));\n',
       );
-    git("init", "-q");
-    git("add", ".");
-    git(
-      "-c",
-      "user.name=Odysseus",
-      "-c",
-      "user.email=odysseus@example.invalid",
-      "commit",
-      "-qm",
-      "Selection baseline",
-    );
-    const base = git("rev-parse", "HEAD");
+    runGit(root, "init", "-q");
+    runGit(root, "add", ".");
+    runGit(root, "commit", "-qm", "Selection baseline");
+    const base = runGit(root, "rev-parse", "HEAD");
     write(ordinary, readFileSync(join(root, ordinary), "utf8") + "// Changed ordinary fixture.\n");
     for (const empty of [false, true]) {
       if (empty) {
-        git("add", ".");
-        git(
-          "-c",
-          "user.name=Odysseus",
-          "-c",
-          "user.email=odysseus@example.invalid",
-          "commit",
-          "-qm",
-          "Selection complete",
-        );
+        runGit(root, "add", ".");
+        runGit(root, "commit", "-qm", "Selection complete");
       }
       const child = Bun.spawn(
         [process.execPath, "scripts/changed-unit-worker.ts", empty ? "HEAD" : base, "1/1"],

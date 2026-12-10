@@ -11,7 +11,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
  *
  * On the PreToolUse path an edit that passes is applied by returning
  * `updatedInput` with NO `permissionDecision`. Measured against the runtime
- * `MEASURED_RUNTIME` names (scripts/measure-claude-runtime.ts): the
+ * `MEASURED_RUNTIME` names (scripts/measure/measure-claude-runtime.ts): the
  * rewrite applies without a decision, so no path gains an `allow`. The same
  * probe found that matching PreToolUse hooks run in PARALLEL, each sees the
  * ORIGINAL input, and the `updatedInput` of whichever finishes LAST is the

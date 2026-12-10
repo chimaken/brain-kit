@@ -1,7 +1,7 @@
 /**
  * The measurement harness's counting rules, asserted.
  *
- * `scripts/measure-show-block-server.ts` produces a number that goes into a
+ * `scripts/measure/measure-show-block-server.ts` produces a number that goes into a
  * decision record, and a counting hole there is a confident wrong number
  * rather than a visible failure. Two of its rules are pure and cheap to pin,
  * and both were wrong at some point on the way to the recorded number. The
@@ -26,7 +26,7 @@ import {
   escapesBrain,
   EXPECTED_KIND,
   PROMPTS,
-} from "../scripts/measure-show-block-server.ts";
+} from "../scripts/measure/measure-show-block-server.ts";
 
 function tables(...parts: string[]): number {
   return countMarkdownTables(...parts);

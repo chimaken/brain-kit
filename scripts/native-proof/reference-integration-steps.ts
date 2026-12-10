@@ -29,13 +29,13 @@ function result(state: IntegrationState, turn: string, index: number): Ok {
     );
   return value;
 }
-export const sourcePath = (state: IntegrationState, turn: string, index: number) => {
+const sourcePath = (state: IntegrationState, turn: string, index: number) => {
   const value = result(state, turn, index);
   if (!("source" in value) || !value.source.path)
     throw Error(`Integration step ${stepKey(turn, index)} named no worker source path`);
   return value.source.path;
 };
-export const worktree = (state: IntegrationState, turn: string, index: number) => {
+const worktree = (state: IntegrationState, turn: string, index: number) => {
   const value = result(state, turn, index);
   if (!("worktree" in value))
     throw Error(`Integration step ${stepKey(turn, index)} named no worktree`);

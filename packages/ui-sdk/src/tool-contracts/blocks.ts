@@ -192,7 +192,7 @@ const comparisonBlock = (f: BlockFields) =>
       ),
   });
 
-export const COMPARISON_BLOCK_SCHEMA = comparisonBlock(SHIPPED_FIELDS);
+const COMPARISON_BLOCK_SCHEMA = comparisonBlock(SHIPPED_FIELDS);
 
 const statsBlock = (f: BlockFields) =>
   z.object({
@@ -218,7 +218,7 @@ const statsBlock = (f: BlockFields) =>
       ),
   });
 
-export const STATS_BLOCK_SCHEMA = statsBlock(SHIPPED_FIELDS);
+const STATS_BLOCK_SCHEMA = statsBlock(SHIPPED_FIELDS);
 
 const trendBlock = (f: BlockFields) =>
   z.object({
@@ -250,7 +250,7 @@ const trendBlock = (f: BlockFields) =>
     tone: f.tone,
   });
 
-export const TREND_BLOCK_SCHEMA = trendBlock(SHIPPED_FIELDS);
+const TREND_BLOCK_SCHEMA = trendBlock(SHIPPED_FIELDS);
 
 const tableBlock = (f: BlockFields) =>
   z.object({
@@ -283,7 +283,7 @@ const tableBlock = (f: BlockFields) =>
       .describe("Records, one row each."),
   });
 
-export const TABLE_BLOCK_SCHEMA = tableBlock(SHIPPED_FIELDS);
+const TABLE_BLOCK_SCHEMA = tableBlock(SHIPPED_FIELDS);
 
 const barsBlock = (f: BlockFields) =>
   z.object({
@@ -307,7 +307,7 @@ const barsBlock = (f: BlockFields) =>
       .apply(f.restated, "Shares of a whole, largest first unless the order means something."),
   });
 
-export const BARS_BLOCK_SCHEMA = barsBlock(SHIPPED_FIELDS);
+const BARS_BLOCK_SCHEMA = barsBlock(SHIPPED_FIELDS);
 
 const receiptBlock = (f: BlockFields) =>
   z.object({
@@ -328,7 +328,7 @@ const receiptBlock = (f: BlockFields) =>
     footnote: z.string().optional().apply(f.restated, "The scope line: what this receipt covers."),
   });
 
-export const RECEIPT_BLOCK_SCHEMA = receiptBlock(SHIPPED_FIELDS);
+const RECEIPT_BLOCK_SCHEMA = receiptBlock(SHIPPED_FIELDS);
 
 const stepsBlock = (f: BlockFields) =>
   z.object({
@@ -359,7 +359,7 @@ const stepsBlock = (f: BlockFields) =>
       ),
   });
 
-export const STEPS_BLOCK_SCHEMA = stepsBlock(SHIPPED_FIELDS);
+const STEPS_BLOCK_SCHEMA = stepsBlock(SHIPPED_FIELDS);
 
 const timelineBlock = (f: BlockFields) =>
   z.object({
@@ -382,7 +382,7 @@ const timelineBlock = (f: BlockFields) =>
       .apply(f.restated, "What happened, in order."),
   });
 
-export const TIMELINE_BLOCK_SCHEMA = timelineBlock(SHIPPED_FIELDS);
+const TIMELINE_BLOCK_SCHEMA = timelineBlock(SHIPPED_FIELDS);
 
 const scheduleBlock = (f: BlockFields) =>
   z.object({
@@ -409,7 +409,7 @@ const scheduleBlock = (f: BlockFields) =>
       .apply(f.restated, "What is coming, grouped by day."),
   });
 
-export const SCHEDULE_BLOCK_SCHEMA = scheduleBlock(SHIPPED_FIELDS);
+const SCHEDULE_BLOCK_SCHEMA = scheduleBlock(SHIPPED_FIELDS);
 
 const quoteBlock = (f: BlockFields) =>
   z.object({
@@ -422,7 +422,7 @@ const quoteBlock = (f: BlockFields) =>
     icon: f.icon,
   });
 
-export const QUOTE_BLOCK_SCHEMA = quoteBlock(SHIPPED_FIELDS);
+const QUOTE_BLOCK_SCHEMA = quoteBlock(SHIPPED_FIELDS);
 
 const contactBlock = (f: BlockFields) =>
   z.object({
@@ -451,7 +451,7 @@ const contactBlock = (f: BlockFields) =>
     initials: z.string().optional().describe("Derived from the label when absent."),
   });
 
-export const CONTACT_BLOCK_SCHEMA = contactBlock(SHIPPED_FIELDS);
+const CONTACT_BLOCK_SCHEMA = contactBlock(SHIPPED_FIELDS);
 
 /**
  * A page the reader may want to open (#43). The schema bounds the shape; what
@@ -461,7 +461,7 @@ export const CONTACT_BLOCK_SCHEMA = contactBlock(SHIPPED_FIELDS);
  * field: it is derived from `url`, so the model cannot state one that
  * disagrees with where the link goes. Nothing is fetched to render it.
  */
-export const LINK_BLOCK_SCHEMA = z.object({
+const LINK_BLOCK_SCHEMA = z.object({
   kind: z.literal("link"),
   url: z
     .string()
@@ -495,7 +495,7 @@ export const BLOCK_TRACKER_ACTIONS = [
 ] as const;
 
 /** The most events one `tracker` block carries. */
-export const TRACKER_EVENTS_MAX = 20;
+const TRACKER_EVENTS_MAX = 20;
 
 /**
  * Changes the model made to an issue tracker, one line each (#1001). Every
@@ -510,7 +510,7 @@ export const TRACKER_EVENTS_MAX = 20;
  * `link` block's does: the handler rejects a refused one, and the kit draws
  * one that reaches it anyway as withheld.
  */
-export const TRACKER_EVENT_SCHEMA = z
+const TRACKER_EVENT_SCHEMA = z
   .object({
     url: z
       .string()
@@ -540,9 +540,7 @@ export const TRACKER_EVENT_SCHEMA = z
   })
   .strict();
 
-export type TrackerEventInput = z.infer<typeof TRACKER_EVENT_SCHEMA>;
-
-export const TRACKER_BLOCK_SCHEMA = z.object({
+const TRACKER_BLOCK_SCHEMA = z.object({
   kind: z.literal("tracker"),
   events: z
     .array(TRACKER_EVENT_SCHEMA)
@@ -602,12 +600,12 @@ const mapBlock = (f: BlockFields) =>
       ),
   });
 
-export const MAP_BLOCK_SCHEMA = mapBlock(SHIPPED_FIELDS);
+const MAP_BLOCK_SCHEMA = mapBlock(SHIPPED_FIELDS);
 
 export type MapPlace = z.infer<typeof MAP_PLACE_SCHEMA>;
 
 /** Imported file evidence: the surface resolves the original, rather than model-restated coordinates. */
-export const TRACK_BLOCK_SCHEMA = z.object({
+const TRACK_BLOCK_SCHEMA = z.object({
   kind: z.literal("track"),
   source: z.object({
     path: z
@@ -630,13 +628,13 @@ export const TRACK_BLOCK_SCHEMA = z.object({
 // ---------------------------------------------------------------------------
 
 /** The longest follow-up a chip holds: two lines at 320px, never ellipsised. */
-export const SUGGESTION_MAX_LENGTH = 80;
+const SUGGESTION_MAX_LENGTH = 80;
 
 /** The shortest one worth offering. */
-export const SUGGESTION_MIN_LENGTH = 4;
+const SUGGESTION_MIN_LENGTH = 4;
 
 /** At most two: past that it is a menu of the model's ideas. */
-export const SUGGESTIONS_MAX_ITEMS = 2;
+const SUGGESTIONS_MAX_ITEMS = 2;
 
 /**
  * Follow-ups the model offers after its own answer (#40). The data projection
@@ -677,7 +675,7 @@ const suggestionsBlock = (f: BlockFields, rejectUnknown = false) => {
   return rejectUnknown ? block.strict() : block;
 };
 
-export const SUGGESTIONS_BLOCK_SCHEMA = suggestionsBlock(SHIPPED_FIELDS);
+const SUGGESTIONS_BLOCK_SCHEMA = suggestionsBlock(SHIPPED_FIELDS);
 
 /** Supporting local notes, with agent-authored plain-text reasons. */
 const FILES_BLOCK_SCHEMA = z.object({

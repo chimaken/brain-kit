@@ -11,7 +11,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
  * The runtime precedence modelled by `runToolCall` (./helpers/run-tool-call.ts)
  * is not invented: it was measured for #124 with a real `query()`, and is
  * re-measured against the runtime `MEASURED_RUNTIME` names by
- * scripts/measure-claude-runtime.ts, which shows that
+ * scripts/measure/measure-claude-runtime.ts, which shows that
  * (a) a hook's `allow` skips `canUseTool`, (b) a hook's `updatedInput` applies
  * with no decision attached, (c) `canUseTool` then receives the REWRITTEN
  * input, (d) the runtime approves some calls on its own before the callback —

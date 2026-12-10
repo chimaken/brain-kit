@@ -2,7 +2,7 @@
 
 Read this when any command prints `main red at <sha>` — the hosted gate on
 your PR's proof, a cancelled proof run, or a merge workflow run refusing a
-merge — or when `bun scripts/integrate.ts main-status` reports `"red": true`.
+merge — or when `bun scripts/merge/integrate.ts main-status` reports `"red": true`.
 The binding rules are in
 [the CI decision](../../../../docs/decisions/ci-utility.md#red-main-record-and-coordinator).
 
@@ -23,7 +23,7 @@ person's name.
 
 ## Detect
 
-1. Read `bun scripts/integrate.ts main-status --json` at most every 15
+1. Read `bun scripts/merge/integrate.ts main-status --json` at most every 15
    minutes while you hold work that needs proof, and immediately after any
    `main red at <sha>` message. Never tight-poll.
 2. `red: false` means there is nothing to do here. `record.open` is the
@@ -50,7 +50,7 @@ person's name.
    for the same failure on the incident instead of filing a new one:
 
    ```sh
-   bun scripts/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
+   bun scripts/red-main/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
      --kind duplicate --issue <n> --summary "<one line>"
    ```
 
@@ -62,7 +62,7 @@ person's name.
 7. If `record.open.claim` is absent, `null` or expired, try to claim it:
 
    ```sh
-   bun scripts/red-main-incident.ts claim --worker <w> --orchestrator <o>
+   bun scripts/red-main/red-main-incident.ts claim --worker <w> --orchestrator <o>
    ```
 
    The claim is written into the record by compare-and-swap, so exactly one
@@ -73,7 +73,7 @@ person's name.
    a contributor: go to step 12.
 9. As claimant, renew before the term ends (one hour from the last renewal),
    for example with every push or every 30 minutes:
-   `bun scripts/red-main-incident.ts renew --worker <w> --orchestrator <o>`.
+   `bun scripts/red-main/red-main-incident.ts renew --worker <w> --orchestrator <o>`.
    If you stop owning the fix, `release` it so the next orchestrator can claim
    it without waiting for expiry.
 
@@ -91,7 +91,7 @@ person's name.
 11. Record the choice and its rationale on the incident before opening the PR:
 
     ```sh
-    bun scripts/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
+    bun scripts/red-main/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
       --kind decision --choice fix|revert|uncertain --sha <first-bad> \
       --summary "<one line>" --details-file <rationale.md>
     ```
@@ -100,7 +100,7 @@ person's name.
     assessment and, for `uncertain`, what evidence is still missing.
     Then open the PR against `main` with `Refs #<incident>`, and declare it,
     whether it is a fix or a revert:
-    `bun scripts/integrate.ts declare-fix <pr>`. It then follows the normal
+    `bun scripts/merge/integrate.ts declare-fix <pr>`. It then follows the normal
     route — required review, `check:pr`, hosted candidate proof, the
     collisions check and the merge workflow (`gh workflow run merge.yml`, with
     `-f fixes_main_run=<run>` for the expedited proof) — through the
@@ -115,7 +115,7 @@ person's name.
 12. Post what you learn in the fixed format, one comment per finding:
 
     ```sh
-    bun scripts/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
+    bun scripts/red-main/red-main-incident.ts evidence --worker <w> --orchestrator <o> \
       --kind reproduction|bisect|log|ruled-out|fix-attempt \
       --summary "<one line>" [--sha <sha>] [--details-file <file>]
     ```

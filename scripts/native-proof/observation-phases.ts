@@ -196,7 +196,7 @@ export function observationPhases(
 const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
 export const median = (values: number[]) =>
   values.length ? sorted(values)[Math.floor(values.length / 2)]! : null;
-export const p95 = (values: number[]) =>
+const p95 = (values: number[]) =>
   values.length ? sorted(values)[Math.ceil(values.length * 0.95) - 1]! : null;
 const round = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
 

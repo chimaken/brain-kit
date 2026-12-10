@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { dirname, join, resolve } from "node:path";
 import { invocationFixture } from "../../tests/helpers/test-invocation-fixture";
 import { runUnitWorkers } from "../unit-workers";
+import { git } from "../../packages/core/tests/git-fixture";
 
 test("two native private workers attest actual independent builds and reject sibling receipt transplants", async () => {
   const { root, write } = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
@@ -38,24 +39,9 @@ expect(existsSync(join(shared,"${1 - index}.done")),"BOTH_LIVE_WORKER_CONTROLS_C
 });
 `,
     );
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
-  };
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "-qm",
-    "Private invocation fixture",
-  );
+  git(root, "init", "-q");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "Private invocation fixture");
   try {
     await runUnitWorkers(root, files, undefined, reports);
     const receipts = readdirSync(reports)

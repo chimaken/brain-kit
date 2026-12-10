@@ -22,7 +22,7 @@ export interface BrainContext {
   taxonomy: Taxonomy;
 }
 
-export interface InitContextOptions {
+interface InitContextOptions {
   /** Explicit root; default: BRAIN_ROOT env → config-file walk-up → git root → cwd. */
   root?: string;
 }

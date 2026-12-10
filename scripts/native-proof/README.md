@@ -465,7 +465,7 @@ fails `NATIVE_AUTOMATIC_INDEX_COMPLETED: NativeBrainManagerError: Native manager
 outcome is unknown … AbortError` and then `Native hosted proof failed (1)`.
 That is the control failing as designed. The parent prints each of its lines
 behind `expected-failure control | ` (`scripts/expected-failure-log.ts`), and
-`bun scripts/pr-status.ts <pr> --failures --logs <dir>` counts them instead of
+`bun scripts/github/pr-status.ts <pr> --failures --logs <dir>` counts them instead of
 listing them. The plain lines after them are the verdict.
 `Verified expected automatic-index failure …` means the control passed. A
 thrown `NATIVE_INDEX_RELEASE_REPRO_<fact>` means it did not fail as designed:

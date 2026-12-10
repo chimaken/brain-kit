@@ -29,7 +29,7 @@ interface DocumentHeading {
   tokens: number;
 }
 
-export interface ReadPartOptions {
+interface ReadPartOptions {
   /**
    * Heading of the section to return, compared with each heading's visible
    * text (see `visibleText`) under Unicode canonical caseless matching. The
@@ -203,7 +203,7 @@ export function readDocumentPart(text: string, opts: ReadPartOptions): string {
 }
 
 /** One heading of a {@link DocumentScope} outline. */
-export interface ScopeHeading {
+interface ScopeHeading {
   level: number;
   /** The heading's visible text, as `section` matches it. */
   text: string;

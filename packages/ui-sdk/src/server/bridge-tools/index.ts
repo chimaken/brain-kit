@@ -5,20 +5,18 @@
 // import site for both halves.
 
 export { handleAskUser } from "./ask-user.js";
-export { askUserListPayload, askUserListSpec, handleAskUserList } from "./ask-user-list.js";
+export { handleAskUserList } from "./ask-user-list.js";
 
 export { handleGetCurrentLocation } from "./location.js";
 export type { LocationHandlerOptions } from "./location.js";
 
 export { handleRequestImageMarkup } from "./markup.js";
 
-export { handleQueryActivity, wrapUntrustedData } from "./activity.js";
+export { handleQueryActivity } from "./activity.js";
 
 export { handleShowBlock } from "./show-block.js";
 
-export { resolveInRepo } from "./resolve-in-repo.js";
-
-export { handleAskUserRank, askUserRankSpec, askUserRankPayload } from "./ask-user-rank.js";
+export { handleAskUserRank } from "./ask-user-rank.js";
 
 export { handleAskUserForm } from "./ask-user-form.js";
 

@@ -33,10 +33,11 @@ export function ShareBlock({ body, format = "image", title }: ShareBlockProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const filename = sanitizeFilename(title ?? "share");
 
-  const primary = makeAction(root, format, body, filename, title, bodyRef);
-  const secondary: ShareOption[] = ORDER.filter((f) => f !== format).map((f) =>
-    makeAction(root, f, body, filename, title, bodyRef),
-  );
+  const secondary: ShareOption[] = ORDER.filter((f) => f !== format).map((f) => ({
+    id: f,
+    label: FORMAT_LABELS[f],
+    run: () => runFormat(root, f, body, filename, title, bodyRef.current?.innerHTML),
+  }));
 
   return (
     <div className="my-4 overflow-hidden rounded-lg border border-primary/30 bg-primary-fill/[0.04]">
@@ -54,8 +55,10 @@ export function ShareBlock({ body, format = "image", title }: ShareBlockProps) {
             size="sm"
             block={false}
             reach
-            label={primary.label}
-            onClick={() => void primary.run()}
+            label={FORMAT_LABELS[format]}
+            onClick={() =>
+              void runFormat(root, format, body, filename, title, bodyRef.current?.innerHTML)
+            }
           />
           <ShareMenu options={secondary} title="Other formats" />
         </div>
@@ -69,28 +72,13 @@ export function ShareBlock({ body, format = "image", title }: ShareBlockProps) {
   );
 }
 
-function makeAction(
-  root: BrainUiRoot,
-  fmt: ShareBlockFormat,
-  body: string,
-  filename: string,
-  title: string | undefined,
-  bodyRef: React.RefObject<HTMLDivElement | null>,
-): ShareOption {
-  return {
-    id: fmt,
-    label: FORMAT_LABELS[fmt],
-    run: () => runFormat(root, fmt, body, filename, title, bodyRef),
-  };
-}
-
 async function runFormat(
   root: BrainUiRoot,
   fmt: ShareBlockFormat,
   body: string,
   filename: string,
   title: string | undefined,
-  bodyRef: React.RefObject<HTMLDivElement | null>,
+  bodyHtml: string | undefined,
 ): Promise<boolean> {
   switch (fmt) {
     case "image":
@@ -118,7 +106,7 @@ async function runFormat(
         title: title ?? filename,
       });
     case "richtext": {
-      const html = bodyRef.current?.innerHTML ?? `<pre>${escapeHtml(body)}</pre>`;
+      const html = bodyHtml ?? `<pre>${escapeHtml(body)}</pre>`;
       return copyRichText(html, stripMarkdown(body));
     }
   }

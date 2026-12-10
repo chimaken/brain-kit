@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execPath } from "node:process";
-import { observeSurfaceProcess } from "../scripts/turn-surface-stdout";
-import { successfulSurfaceReceipt } from "../scripts/turn-surface-admission";
-import { TurnObservation } from "../scripts/turn-surface-observation";
+import { observeSurfaceProcess } from "../scripts/measure/turn-surface-stdout";
+import { successfulSurfaceReceipt } from "../scripts/measure/turn-surface-admission";
+import { TurnObservation } from "../scripts/measure/turn-surface-observation";
 
 test("native split UTF-8 and final result survive delayed SDK reader and reader throw", async () => {
   const root = mkdtempSync(join(tmpdir(), "surface-stdout-"));

@@ -28,7 +28,7 @@ import { discoverTests } from "../test-shards";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards";
 import { planRepetitions } from "../test-determinism";
 import { localChecks } from "../check-pr";
-import { POST_MERGE_CATEGORIES } from "../red-main";
+import { POST_MERGE_CATEGORIES } from "../red-main/red-main";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const directories: string[] = [];

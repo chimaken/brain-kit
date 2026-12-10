@@ -37,7 +37,7 @@ import type {
   WorkerLimitsStatus,
 } from "@schlessera/brain-ui-sdk/server";
 
-export type { WorkerLimitName, WorkerLimitSource, WorkerLimitsStatus };
+export type { WorkerLimitsStatus };
 
 /** Resolved worker limits. `null` means the host turned the limit off. */
 export interface WorkerResourceLimits {
@@ -59,23 +59,22 @@ export interface WorkerResourceLimits {
   cgroup: boolean;
 }
 
-export const WORKER_LIMIT_SOURCES: Readonly<Record<WorkerLimitName, WorkerLimitSource>> =
-  Object.freeze({
-    processes: "rlimit",
-    data: "rlimit",
-    file_size: "rlimit",
-    open_files: "rlimit",
-    memory: "cgroup",
-    pids: "cgroup",
-    cpu: "cgroup",
-  });
+const WORKER_LIMIT_SOURCES: Readonly<Record<WorkerLimitName, WorkerLimitSource>> = Object.freeze({
+  processes: "rlimit",
+  data: "rlimit",
+  file_size: "rlimit",
+  open_files: "rlimit",
+  memory: "cgroup",
+  pids: "cgroup",
+  cpu: "cgroup",
+});
 
 /** The host configuration variable; see {@link parseWorkerLimits}. */
 export const WORKER_LIMITS_ENV = "BRAIN_UI_WORKER_LIMITS";
 
 const GIB = 1024 ** 3;
 
-export interface WorkerLimitHost {
+interface WorkerLimitHost {
   /**
    * The memory the server and its workers share: physical memory, or less
    * when a cgroup above the server caps it (a `MemoryMax=` unit, a container
@@ -114,7 +113,7 @@ export function cgroupMemoryCeiling(
   return ceiling;
 }
 
-export function currentLimitHost(): WorkerLimitHost {
+function currentLimitHost(): WorkerLimitHost {
   return {
     totalMemory: Math.min(totalmem(), cgroupMemoryCeiling() ?? Infinity),
     cpus: availableParallelism(),
@@ -227,7 +226,7 @@ const PRLIMIT_FLAGS: Record<keyof typeof RLIMIT_ROWS, string> = {
 };
 
 /** This process's hard rlimits, by limit name; `null` for unlimited. */
-export function hardRlimits(
+function hardRlimits(
   limitsFile = "/proc/self/limits",
 ): Partial<Record<keyof typeof RLIMIT_ROWS, number | null>> {
   const out: Partial<Record<keyof typeof RLIMIT_ROWS, number | null>> = {};
@@ -340,7 +339,7 @@ export function limitFailureMessage(hits: readonly WorkerLimitHit[]): string {
 }
 
 /** A human sentence naming each limit, for a log line or a failure message. */
-export function describeLimitHits(hits: readonly WorkerLimitHit[]): string {
+function describeLimitHits(hits: readonly WorkerLimitHit[]): string {
   return hits
     .map((hit) => `${LIMIT_LABEL[hit.limit]} (${formatLimit(hit.limit, hit.value)}, ${hit.source})`)
     .join(", ");
@@ -388,7 +387,7 @@ export interface WorkerLimitsPlan {
 /** Fixed system locations only: the binary must also be visible inside the restricted envelope. */
 const PRLIMIT_PATHS = ["/usr/bin/prlimit", "/bin/prlimit", "/usr/sbin/prlimit", "/sbin/prlimit"];
 
-export function findPrlimit(candidates: readonly string[] = PRLIMIT_PATHS): string | null {
+function findPrlimit(candidates: readonly string[] = PRLIMIT_PATHS): string | null {
   for (const path of candidates) {
     try {
       if (statSync(path).isFile()) return path;
@@ -402,7 +401,7 @@ export function findPrlimit(candidates: readonly string[] = PRLIMIT_PATHS): stri
 export const PRLIMIT_REQUIREMENT =
   "prlimit (util-linux) is missing; it sets each worker's resource limits";
 
-export interface WorkerLimitsPlanOptions {
+interface WorkerLimitsPlanOptions {
   /** The configuration; default: `BRAIN_UI_WORKER_LIMITS`. */
   spec?: string | undefined;
   host?: WorkerLimitHost;

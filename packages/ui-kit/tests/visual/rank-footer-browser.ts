@@ -11,6 +11,7 @@ export const rankFooterFonts: BrowserCommand<[], string> = async () => {
   const { hash } = await readFontLock(root);
   const fonts = await verifyFontCache(
     root,
+    // tmp-path: shared font cache reused across visual captures
     resolve(tmpdir(), "brain-kit-feature-capture-fonts", hash),
   );
   let css = Buffer.from(fonts.css).toString("utf8");

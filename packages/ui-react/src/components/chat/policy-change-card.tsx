@@ -27,7 +27,8 @@ export function PolicyChangeCard({
   const initial = toolCall.policyChange!;
   const [review, setReview] = useState(initial),
     [verified, setVerified] = useState(false),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(() => initial.state === "writing"),
+    [sentState, setSentState] = useState(false);
   const [reader, setReader] = useState(false),
     [readError, setReadError] = useState("");
   const receipt = useRef<HTMLDivElement>(null),
@@ -36,27 +37,46 @@ export function PolicyChangeCard({
   const explicit = useRef(false),
     generation = useRef(0),
     sent = useRef(false);
-  const owner = useRef({ sessionId, epoch: root.authLock.epoch() });
+  const [owner] = useState(() => ({ sessionId, epoch: root.authLock.epoch() }));
   const current = useCallback(
     () =>
-      owner.current.sessionId === root.stores.chat.getState().activeSessionId &&
-      owner.current.epoch === root.authLock.epoch(),
-    [root],
+      owner.sessionId === root.stores.chat.getState().activeSessionId &&
+      owner.epoch === root.authLock.epoch(),
+    [owner, root],
   );
   const terminal = (value: PolicyChangeReview) =>
     !["pending", "writing", "unknown"].includes(value.state);
-  const check = useCallback(async () => {
-    const token = ++generation.current;
-    setReadError("");
-    try {
-      const next = await api.policyProposal(
-        initial.turnId,
-        initial.requestId,
-        owner.current.sessionId,
-      );
+  const [prevSync, setPrevSync] = useState({
+    root,
+    policyChange: toolCall.policyChange,
+  });
+  if (prevSync.root !== root || prevSync.policyChange !== toolCall.policyChange) {
+    setPrevSync({ root, policyChange: toolCall.policyChange });
+    if (
+      toolCall.policyChange &&
+      owner.sessionId === sessionId &&
+      owner.epoch === root.authLock.epoch()
+    ) {
+      setReview(toolCall.policyChange);
+      if (toolCall.policyChange.state === "writing") setBusy(true);
+      else if (terminal(toolCall.policyChange) || toolCall.policyChange.state === "unknown")
+        setBusy(false);
+    }
+  }
+  const applyProposal = useCallback(
+    (next: PolicyChangeReview, token: number) => {
       if (!current() || token !== generation.current) return;
-      if (next.turnId !== initial.turnId || next.requestId !== initial.requestId)
-        throw new Error("Different request receipt");
+      if (next.turnId !== initial.turnId || next.requestId !== initial.requestId) {
+        setReadError(
+          "Could not read this request's receipt. Check again reads the same request; it never repeats the write.",
+        );
+        if (sent.current) {
+          setReview((value) => ({ ...value, state: "unknown" }));
+          setBusy(false);
+        }
+        return;
+      }
+      setReadError("");
       setVerified(true);
       if (sent.current && next.state === "pending") {
         setReview({
@@ -68,7 +88,11 @@ export function PolicyChangeCard({
       } else setReview(next);
       if (next.state === "writing") setBusy(true);
       else if (terminal(next) || next.state === "unknown") setBusy(false);
-    } catch {
+    },
+    [current, initial.requestId, initial.turnId],
+  );
+  const handleProposalError = useCallback(
+    (token: number) => {
       if (!current() || token !== generation.current) return;
       setReadError(
         "Could not read this request's receipt. Check again reads the same request; it never repeats the write.",
@@ -77,23 +101,28 @@ export function PolicyChangeCard({
         setReview((value) => ({ ...value, state: "unknown" }));
         setBusy(false);
       }
-    }
-  }, [api, current, initial.requestId, initial.turnId]);
+    },
+    [current],
+  );
+  const check = useCallback(() => {
+    const token = ++generation.current;
+    setReadError("");
+    void api.policyProposal(initial.turnId, initial.requestId, owner.sessionId).then(
+      (next) => applyProposal(next, token),
+      () => handleProposalError(token),
+    );
+  }, [api, applyProposal, handleProposalError, initial.requestId, initial.turnId, owner.sessionId]);
   useEffect(() => {
-    void check();
+    const token = ++generation.current;
+    void api.policyProposal(initial.turnId, initial.requestId, owner.sessionId).then(
+      (next) => applyProposal(next, token),
+      () => handleProposalError(token),
+    );
     const invalidate = () => {
       generation.current++;
     };
     return invalidate;
-  }, [check]);
-  useEffect(() => {
-    if (toolCall.policyChange && current()) {
-      setReview(toolCall.policyChange);
-      if (toolCall.policyChange.state === "writing") setBusy(true);
-      else if (terminal(toolCall.policyChange) || toolCall.policyChange.state === "unknown")
-        setBusy(false);
-    }
-  }, [current, toolCall.policyChange]);
+  }, [api, applyProposal, handleProposalError, initial.requestId, initial.turnId, owner.sessionId]);
   useEffect(() => {
     if (!busy) return;
     const timer = setTimeout(() => {
@@ -134,7 +163,7 @@ export function PolicyChangeCard({
   const superseded =
     (screenDecision && settled) ||
     (turnEndGuess &&
-      (sent.current ? busy || review.state !== "pending" : settled && review.state !== "declined"));
+      (sentState ? busy || review.state !== "pending" : settled && review.state !== "declined"));
   const voiceReceipt = voiceLocked && !superseded;
   function decide(approved: boolean) {
     if (
@@ -152,6 +181,7 @@ export function PolicyChangeCard({
       sent.current = false;
       return;
     }
+    setSentState(true);
     explicit.current = true;
     setBusy(true);
     setReader(false);

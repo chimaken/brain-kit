@@ -51,7 +51,7 @@ export type IgnoreCommit =
   | { status: "skipped"; reason: string }
   | { status: "failed"; reason: string };
 
-export interface IgnoreResult {
+interface IgnoreResult {
   /** Lines appended to `.gitignore`, in order. */
   added: string[];
   /** Planned lines the file already held. */

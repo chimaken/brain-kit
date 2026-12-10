@@ -168,7 +168,6 @@ export function OutgoingSnapshots() {
   const sends = useRootStore("drafts", (s) => s.sends);
   const viewId = useRootStore("drafts", (s) => s.idFor(sessionId));
   const reviewText = useVoiceStore((s) => s.reviewText);
-  const [announcement, setAnnouncement] = useState("");
   const [deleting, setDeleting] = useState<{ draftId: string; snapshotId: string } | null>(null);
   // The composer's own uploads decide whether it is empty, so Edit follows them.
   const origin = useRootStore("drafts", (s) => s.originOf(viewId));
@@ -209,20 +208,32 @@ export function OutgoingSnapshots() {
   }, [on, draftIds, snapshotLists, sends]);
 
   // Background changes, announced once each; the first look at a chat says nothing.
-  const seen = useRef<Map<string, BubbleKind | "pending"> | null>(null);
-  const userAction = useRef(new Set<string>());
-  useEffect(() => {
-    seen.current = null;
-  }, [sessionId]);
-  useEffect(() => {
-    const before = seen.current;
-    seen.current = kinds;
-    if (!before) return;
+  const [announceState, setAnnounceState] = useState<{
+    sessionId: string | null;
+    seenKinds: Map<string, BubbleKind | "pending">;
+    userActions: ReadonlySet<string>;
+    announcement: string;
+  }>(() => ({
+    sessionId,
+    seenKinds: kinds,
+    userActions: new Set(),
+    announcement: "",
+  }));
+  let announcement = announceState.announcement;
+  if (announceState.sessionId !== sessionId) {
+    setAnnounceState({
+      sessionId,
+      seenKinds: kinds,
+      userActions: new Set(),
+      announcement: announceState.announcement,
+    });
+  } else if (announceState.seenKinds !== kinds) {
+    const before = announceState.seenKinds;
     const notStored: string[] = [];
     let unconfirmed = 0;
     for (const b of bubbles) {
       const was = before.get(b.s.snapshotId);
-      if (was === b.kind || userAction.current.has(b.s.snapshotId)) continue;
+      if (was === b.kind || announceState.userActions.has(b.s.snapshotId)) continue;
       if (
         (b.kind === "failed" || b.kind === "refused") &&
         (was === "held" || was === "sending" || was === "pending" || was === undefined)
@@ -230,7 +241,6 @@ export function OutgoingSnapshots() {
         notStored.push(b.s.why && "file" in b.s.why && b.s.why.file ? b.s.why.file : "");
       if (b.kind === "unconfirmed" && (was === "pending" || was === "sending")) unconfirmed++;
     }
-    userAction.current.clear();
     const parts: string[] = [];
     if (notStored.length) {
       const named = notStored.filter(Boolean);
@@ -244,8 +254,26 @@ export function OutgoingSnapshots() {
           ? "Couldn't confirm a message was sent."
           : `Couldn't confirm ${unconfirmed} messages were sent.`,
       );
-    if (parts.length) setAnnouncement(parts.join(" "));
-  }, [kinds, bubbles]);
+    const nextAnnouncement = parts.length ? parts.join(" ") : announceState.announcement;
+    announcement = nextAnnouncement;
+    setAnnounceState({
+      sessionId,
+      seenKinds: kinds,
+      userActions: new Set(),
+      announcement: nextAnnouncement,
+    });
+  }
+  const recordUserAction = (id: string, said?: string) => {
+    setAnnounceState((prev) => {
+      const nextActions = new Set(prev.userActions);
+      nextActions.add(id);
+      return {
+        ...prev,
+        userActions: nextActions,
+        ...(said ? { announcement: said } : {}),
+      };
+    });
+  };
 
   // Whether the composer holds anything is read only while an Edit depends on it.
   const editable = bubbles.some((b) => EDITABLE.has(b.kind));
@@ -284,10 +312,7 @@ export function OutgoingSnapshots() {
               index={i}
               total={total}
               composerEmpty={composerEmpty}
-              onUserAction={(id, said) => {
-                userAction.current.add(id);
-                if (said) setAnnouncement(said);
-              }}
+              onUserAction={recordUserAction}
               onDelete={() => setDeleting({ draftId: b.draftId, snapshotId: b.s.snapshotId })}
             />
           ))}
@@ -326,11 +351,10 @@ export function OutgoingSnapshots() {
                       // Focus goes to the next snapshot's heading, else the composer (rev 5 §3).
                       const at = bubbles.findIndex((x) => x.s.snapshotId === deleting.snapshotId);
                       const next = bubbles[at + 1] ?? null;
-                      userAction.current.add(deleting.snapshotId);
+                      recordUserAction(deleting.snapshotId, "Unsent message deleted.");
                       root.stores.drafts
                         .getState()
                         .deleteSnapshot(deleting.draftId, deleting.snapshotId);
-                      setAnnouncement("Unsent message deleted.");
                       setDeleting(null);
                       setTimeout(() => {
                         const target = next ? headingOf(next.s.snapshotId) : null;

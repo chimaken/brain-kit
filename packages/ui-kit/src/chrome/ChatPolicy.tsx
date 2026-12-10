@@ -304,7 +304,9 @@ function PolicyPopover(
   const surface = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const latest = useRef(p);
-  latest.current = p;
+  useLayoutEffect(() => {
+    latest.current = p;
+  });
 
   // Absolute, not fixed: only Overlay owns fixed layers in the kit. The
   // popover hangs from the disc in viewport terms, converted to its own

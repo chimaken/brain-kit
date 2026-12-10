@@ -42,7 +42,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** The archive's own manifest, index and marker files; not worker runtime state (#1625). */
 const METADATA_BYTES = 16 * 1024 * 1024;
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-export interface ArchivedSession {
+interface ArchivedSession {
   id: string;
   title: string | null;
   createdAt: number;

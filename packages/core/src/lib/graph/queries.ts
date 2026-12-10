@@ -17,12 +17,7 @@ import {
 } from "./reader.js";
 import type { GraphDirection, GraphEdgeRecord, GraphQueryNode, GraphSubgraph } from "./types.js";
 
-export {
-  DEFAULT_STALE_DAYS,
-  MAX_DISCOVERY_DEPTH,
-  MAX_NEIGHBORHOOD_DEPTH as MAX_EGO_DEPTH,
-  VIRTUAL_ROOT_ID,
-} from "./reader.js";
+export { DEFAULT_STALE_DAYS } from "./reader.js";
 
 interface DocumentRow {
   id: number;
@@ -129,7 +124,7 @@ function walkScene(graph: CliGraph, walk: Walk, cap: number): GraphSubgraph {
   return graph.reader.scene(nodes, graph.edges, cap, walk.truncated);
 }
 
-export interface ClusterGraphOptions {
+interface ClusterGraphOptions {
   /** Restrict to one community. */
   community?: number;
   /** Include nodes with no links at all (default: yes). */
@@ -159,7 +154,7 @@ export function getClusterGraph(db: Database, options: ClusterGraphOptions = {})
   return graph.reader.scene(nodes, graph.edges, graph.reader.profile.sceneNodes);
 }
 
-export interface EgoGraphOptions {
+interface EgoGraphOptions {
   /** Document path at the centre. */
   center: string;
   depth?: number;
@@ -179,7 +174,7 @@ export function getEgoGraph(db: Database, options: EgoGraphOptions): GraphSubgra
   return walkScene(graph, walk, graph.reader.profile.neighborhoodNodes);
 }
 
-export interface DiscoveryGraphOptions {
+interface DiscoveryGraphOptions {
   /** Document path to start from; omitted → the precomputed default root. */
   root?: string;
   direction?: GraphDirection;
@@ -241,11 +236,11 @@ export function getDiscoveryGraph(
   return graph.reader.scene(nodes, edges, graph.reader.profile.sceneNodes);
 }
 
-export interface MaintenanceOptions {
+interface MaintenanceOptions {
   staleDays?: number;
 }
 
-export interface MaintenanceFindings {
+interface MaintenanceFindings {
   staleDays: number;
   /** null when no root is configured — `unreachable` is then not meaningful. */
   root: string | null;
@@ -295,7 +290,7 @@ export function getMaintenanceFindings(
   return { staleDays, root, orphans, unreachable, brokenLinks, stale };
 }
 
-export interface GraphStats {
+interface GraphStats {
   computedAt: string | null;
   root: string | null;
   nodes: number;

@@ -2,42 +2,26 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { git } from "../../core/tests/git-fixture";
 
 const SCRIPT = resolve(import.meta.dir, "../scripts/upstream-report.ts");
 const REFERENCES = "skills/diagram-design/references/";
 
 test("a local two-commit clone produces the pinned grouped report without running clone code", () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-upstream-"));
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "Odysseus",
-        GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
-        GIT_COMMITTER_NAME: "Odysseus",
-        GIT_COMMITTER_EMAIL: "odysseus@example.invalid",
-        GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z",
-        GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(child.exitCode, child.stderr.toString()).toBe(0);
-    return child.stdout.toString().trim();
-  };
   const put = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   };
   try {
-    git("init");
+    git(root, "init");
     put("scripts/verify-geometry.py", "raise RuntimeError('upstream checker executed')\n");
     put("skills/diagram-design/scripts/self_check.py", "# baseline\n");
     put(REFERENCES + "type-old.md", "Old grammar\n");
     put("CHANGELOG.md", "# Changes\n\n## 1.0\nOld entry\n");
-    git("add", ".");
-    git("commit", "-m", "Odysseus baseline");
-    const from = git("rev-parse", "HEAD");
+    git(root, "add", ".");
+    git(root, "commit", "-m", "Odysseus baseline");
+    const from = git(root, "rev-parse", "HEAD");
     put(REFERENCES + "type-relay.md", "Relay grammar\n");
     rmSync(join(root, REFERENCES + "type-old.md"));
     put("scripts/verify-geometry.py", "raise RuntimeError('changed checker executed')\n");
@@ -47,14 +31,14 @@ test("a local two-commit clone produces the pinned grouped report without runnin
     );
     put("scripts/unrelated.py", "raise RuntimeError('unrelated tooling executed')\n");
     put("CHANGELOG.md", "# Changes\n\n## 1.1\nRelay rule\n\n## 1.0\nOld entry\n");
-    git("add", ".");
-    git("commit", "-m", "Odysseus update");
-    const to = git("rev-parse", "HEAD");
+    git(root, "add", ".");
+    git(root, "commit", "-m", "Odysseus update");
+    const to = git(root, "rev-parse", "HEAD");
     // A configured external diff is executable code in the untrusted clone.
     const marker = join(root, "executed");
     put("diff-driver.sh", `#!/bin/sh\nprintf ran > ${marker}\n`);
     chmodSync(join(root, "diff-driver.sh"), 0o700);
-    git("config", "diff.external", join(root, "diff-driver.sh"));
+    git(root, "config", "diff.external", join(root, "diff-driver.sh"));
     // Working-tree-only grammar must not leak into a committed-state report.
     put(REFERENCES + "type-uncommitted.md", "Not committed\n");
     const run = (json: boolean) =>
@@ -92,10 +76,10 @@ test("a local two-commit clone produces the pinned grouped report without runnin
     );
     expect(existsSync(marker), "UPSTREAM_CODE_NEVER_EXECUTED").toBe(false);
     // Missing promisor objects must refuse rather than start a remote helper.
-    git("config", "remote.origin.promisor", "true");
-    git("config", "remote.origin.url", `ext::${join(root, "diff-driver.sh")}`);
-    git("config", "protocol.ext.allow", "always");
-    const blob = git("rev-parse", `${from}:CHANGELOG.md`);
+    git(root, "config", "remote.origin.promisor", "true");
+    git(root, "config", "remote.origin.url", `ext::${join(root, "diff-driver.sh")}`);
+    git(root, "config", "protocol.ext.allow", "always");
+    const blob = git(root, "rev-parse", `${from}:CHANGELOG.md`);
     rmSync(join(root, ".git/objects", blob.slice(0, 2), blob.slice(2)));
     const missing = run(true);
     expect(missing.exitCode).toBe(1);

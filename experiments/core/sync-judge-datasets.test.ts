@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 
-import { FIXTURE_DIR, loadFileSet, loadPairSet } from "../../scripts/measure-sync-judge";
-import { scanTree } from "../../scripts/check-leakage";
+import { FIXTURE_DIR, loadFileSet, loadPairSet } from "../../scripts/measure/measure-sync-judge";
+import { scanTree } from "../../scripts/checks/check-leakage";
 import { planFileBatches, planPairBatches } from "../../packages/core/src/lib/sync/judge";
 import { FILE_DECISIONS, PAIR_DECISIONS } from "../../packages/core/src/lib/sync/types";
 

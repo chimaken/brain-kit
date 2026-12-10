@@ -1,5 +1,5 @@
 /**
- * The leakage gate's own teeth (scripts/check-leakage.ts).
+ * The leakage gate's own teeth (scripts/checks/check-leakage.ts).
  *
  * Every fixture string is constructed at runtime from pieces — never stored
  * whole — because lint covers this file too, and a raw
@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
-import { scanText, scanTree } from "../scripts/check-leakage";
+import { scanText, scanTree } from "../scripts/checks/check-leakage";
 
 const FIRST_NAME = ["al", "ain"].join("");
 const SURNAME = ["schles", "ser"].join("");
@@ -102,7 +102,11 @@ describe("repository", () => {
       writeFileSync(join(root, "image.md"), UPLOAD_IMAGE);
       expect(scanTree(root)).toEqual([{ file: "image.md", line: 1, text: UPLOAD_IMAGE }]);
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../scripts/check-leakage.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../scripts/checks/check-leakage.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });

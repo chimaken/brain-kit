@@ -26,7 +26,7 @@ export function seededRng(seed: number): () => number {
   };
 }
 
-export interface GraphMetrics {
+interface GraphMetrics {
   /** Keyed by document id. */
   byNode: Map<number, NodeMetrics>;
   /** community id → member document ids, ascending. */

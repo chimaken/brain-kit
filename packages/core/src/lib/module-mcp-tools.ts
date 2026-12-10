@@ -39,7 +39,7 @@ const toolDefinitionSchema = z
   })
   .strict();
 
-export interface ModuleToolProblem {
+interface ModuleToolProblem {
   rule: "tool-load" | "tool-annotations" | "tool-schema";
   message: string;
 }
@@ -112,7 +112,7 @@ export async function inspectModuleTool(
 }
 
 /** Resolve all definitions before registration, so a bad module adds no tools. */
-export async function loadModuleTools(
+async function loadModuleTools(
   module: LoadedModule,
 ): Promise<Array<{ name: string; tool: ModuleTool }>> {
   const tools: Array<{ name: string; tool: ModuleTool }> = [];

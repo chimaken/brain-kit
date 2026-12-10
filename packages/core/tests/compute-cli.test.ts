@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 import { BRAIN_BIN, keylessEnv, runCli } from "./cli-harness";
 import { computeBrain, FAULT_CONFIG, type ComputeBrain } from "./helpers/compute/cli-brain";
+import { until } from "../../../tests/helpers/until";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 let box: ComputeBrain;
 let bare: ComputeBrain;
@@ -380,19 +382,20 @@ describe("run", () => {
       },
     );
     const before = new Set(jobIds(box));
-    const deadline = Date.now() + 20_000;
     let id: string | undefined;
-    while (Date.now() < deadline) {
-      id = jobIds(box).find((j) => !before.has(j));
-      if (
-        id &&
-        existsSync(join(box.state, "jobs", id, "job.json")) &&
-        JSON.parse(readFileSync(join(box.state, "jobs", id, "job.json"), "utf8")).state ===
-          "running"
-      )
-        break;
-      await Bun.sleep(50);
-    }
+    await until(
+      () => {
+        id = jobIds(box).find((j) => !before.has(j));
+        return Boolean(
+          id &&
+          existsSync(join(box.state, "jobs", id, "job.json")) &&
+          JSON.parse(readFileSync(join(box.state, "jobs", id, "job.json"), "utf8")).state ===
+            "running",
+        );
+      },
+      "new running job",
+      20_000,
+    );
     expect(id).toBeDefined();
     proc.kill("SIGTERM");
     const [stdout, stderr, code] = await Promise.all([
@@ -425,18 +428,25 @@ describe("a run interrupted or left unclean", () => {
 
   /** Wait until a new job of `faults` is recorded in `state`. */
   async function newJobIn(before: Set<string>, state: string): Promise<string> {
-    const deadline = Date.now() + 20_000;
-    while (Date.now() < deadline) {
-      const id = jobIds(faults).find((j) => !before.has(j));
-      if (
-        id &&
-        existsSync(join(faults.state, "jobs", id, "job.json")) &&
-        JSON.parse(readFileSync(join(faults.state, "jobs", id, "job.json"), "utf8")).state === state
-      )
-        return id;
-      await Bun.sleep(50);
-    }
-    throw new Error(`no new job reached ${state}`);
+    let found: string | undefined;
+    await until(
+      () => {
+        const id = jobIds(faults).find((j) => !before.has(j));
+        if (
+          id &&
+          existsSync(join(faults.state, "jobs", id, "job.json")) &&
+          JSON.parse(readFileSync(join(faults.state, "jobs", id, "job.json"), "utf8")).state ===
+            state
+        ) {
+          found = id;
+          return true;
+        }
+        return false;
+      },
+      `new job to reach ${state}`,
+      20_000,
+    );
+    return found!;
   }
 
   /**
@@ -451,7 +461,7 @@ describe("a run interrupted or left unclean", () => {
     seen = "",
   ): Promise<string> {
     const decoder = new TextDecoder();
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + watchdogMs(10_000);
     while (!seen.includes(needle) && Date.now() < deadline) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<undefined>(

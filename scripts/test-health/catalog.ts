@@ -12,7 +12,7 @@
  * selector scores a file; it is zero for smells the scanner does not emit.
  */
 
-export const LENSES = [
+const LENSES = [
   { id: "cannot-fail", title: "Tests that cannot fail" },
   { id: "overlap", title: "Overlap within and across tiers" },
   { id: "nondeterminism", title: "Non-determinism" },
@@ -24,9 +24,9 @@ export const LENSES = [
 ] as const;
 
 export type LensId = (typeof LENSES)[number]["id"];
-export type Detect = "static" | "runtime" | "judgment";
+type Detect = "static" | "runtime" | "judgment";
 
-export interface Smell {
+interface Smell {
   id: string;
   lens: LensId;
   title: string;
@@ -271,13 +271,7 @@ export const LENS_VERDICTS = ["clean", "findings", "not-applicable"] as const;
 export type LensVerdict = (typeof LENS_VERDICTS)[number];
 
 /** Evidence a `fixed` finding must carry; checked by `validateWorksheet`. */
-export type EvidenceKind =
-  | "mutation"
-  | "obligations"
-  | "coverage"
-  | "stable-runs"
-  | "faster"
-  | "runs";
+type EvidenceKind = "mutation" | "obligations" | "coverage" | "stable-runs" | "faster" | "runs";
 
 /** What a removed, merged or moved test guards, as the finding declares it. */
 export const GUARDS = ["none", "security", "containment"] as const;

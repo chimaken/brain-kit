@@ -26,7 +26,7 @@ import { collectTaggedDocuments, findRedundantTags, findVariantGroups } from "./
 import type { TaggedDocument } from "./tags.js";
 import type { Taxonomy } from "./taxonomy.js";
 
-export interface TagApplyOptions {
+interface TagApplyOptions {
   /** Apply every variant group, not only those whose canonical tag is in `vocabulary`. */
   groups?: boolean;
   /** Also remove tags that repeat the document's type or a directory of its path. */
@@ -45,7 +45,7 @@ export interface TagApplyReport {
 }
 
 /** What the CLI needs beyond the report: the exact bytes each write produced. */
-export interface TagApplyResult {
+interface TagApplyResult {
   report: TagApplyReport;
   /** sha256 of each file's rewritten text, keyed by path. */
   written: Map<string, string>;
@@ -58,7 +58,7 @@ export function contentHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-export interface RenamePlan {
+interface RenamePlan {
   /** Old tag → canonical tag, already resolved to the end of its chain. */
   renames: Map<string, string>;
   /** Tags whose alias chain loops, with the loop spelled out. Files carrying one are skipped. */
@@ -78,7 +78,7 @@ export interface RenamePlan {
  * them, per document and after `redundant` removal, until nothing more
  * joins, so running the plan's result again plans nothing.
  */
-export function planRenames(
+function planRenames(
   docs: TaggedDocument[],
   config: TagsConfig | null,
   groups: boolean,
@@ -141,7 +141,7 @@ export function planRenames(
 }
 
 /** Whether `tag` repeats the document's type or a directory of its path. */
-export function isRedundant(doc: { path: string; type: string | null }, tag: string): boolean {
+function isRedundant(doc: { path: string; type: string | null }, tag: string): boolean {
   return findRedundantTags([{ path: doc.path, type: doc.type, tags: [tag] }]).length > 0;
 }
 
@@ -229,7 +229,7 @@ function locateTags(block: string): Located | null {
 }
 
 /** Per entry: the tag it becomes, or null to drop it. Or a reason to leave the file alone. */
-export type EntryPlan = (tags: string[]) => (string | null)[] | { skip: string };
+type EntryPlan = (tags: string[]) => (string | null)[] | { skip: string };
 
 /** Byte ranges to cut from a flow sequence so the entries at `drop` go, gaps of the others untouched. */
 function flowCuts(items: Token[], drop: boolean[]): [number, number][] {

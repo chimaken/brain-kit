@@ -56,7 +56,7 @@ export interface EnrichmentConfig {
   maxDetailPages: number;
 }
 
-export const DEFAULT_ENRICHMENT: EnrichmentConfig = { concurrency: 4, maxDetailPages: 100 };
+const DEFAULT_ENRICHMENT: EnrichmentConfig = { concurrency: 4, maxDetailPages: 100 };
 
 /**
  * The least time between two detail requests to one host, when the board asks
@@ -105,7 +105,7 @@ export interface BoardEnrichment {
   detailHosts?: readonly string[];
 }
 
-export interface Enricher {
+interface Enricher {
   /** One board. The cap it can spend is whatever the run has left. */
   enrich(board: BoardEnrichment): Promise<EnrichmentStats>;
   /**

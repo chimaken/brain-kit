@@ -106,7 +106,8 @@ const mainSchedstat = () => {
 function defaultOutput(root: string): string {
   return process.env.GITHUB_ACTIONS === "true"
     ? join(root, "tmp/unit-consumer-planning")
-    : join(tmpdir(), "brain-unit-consumer-planning");
+    : // tmp-path: deliberate shared planning-observer location outside GitHub Actions
+      join(tmpdir(), "brain-unit-consumer-planning");
 }
 
 /** Run `call` unchanged and record how its wall time divided between CPU, waiting and the rest. */

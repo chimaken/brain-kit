@@ -116,9 +116,9 @@ const MODELS: ModelCapabilities[] = [
 ];
 
 /** What an OpenAI request sends when the caller states no quality (#3782). */
-export const DEFAULT_OPENAI_QUALITY = "max" as const;
+const DEFAULT_OPENAI_QUALITY = "max" as const;
 /** What a complexity-capable model gets when the caller states none (#3782). */
-export const DEFAULT_OPENAI_COMPLEXITY = "high" as const;
+const DEFAULT_OPENAI_COMPLEXITY = "high" as const;
 
 /** The quality an OpenAI request actually sends: the stated one, or the default. */
 export function openAiRequestQuality(req: ImageRequest): string {
@@ -130,7 +130,7 @@ export function openAiRequestQuality(req: ImageRequest): string {
  * model that takes it, nothing on one that does not. Routing has already
  * refused a stated complexity for such a model.
  */
-export function openAiRequestComplexity(req: ImageRequest, model: string): string | undefined {
+function openAiRequestComplexity(req: ImageRequest, model: string): string | undefined {
   if (!MODELS.find((m) => m.id === model)?.complexityControl) return undefined;
   return req.complexity ?? DEFAULT_OPENAI_COMPLEXITY;
 }

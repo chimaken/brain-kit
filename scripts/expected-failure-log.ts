@@ -4,7 +4,7 @@
  * Some proofs run a control that must fail for one exact reason, then verify
  * that failure. Its output is evidence and stays in the log, which outlives
  * the job's artifacts. Every line it prints carries `EXPECTED_FAILURE_PREFIX`,
- * so neither a reader nor `failingLines` (`scripts/pr-status.ts`) takes its
+ * so neither a reader nor `failingLines` (`scripts/github/pr-status.ts`) takes its
  * designed failure for the job's. The verdict on the control is printed by
  * the parent without the prefix: a control that fails for any other reason
  * still fails the job in plain text (#2921).

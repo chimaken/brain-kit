@@ -13,7 +13,9 @@ export function useSheetSwipe(
   id: symbol,
 ) {
   const latest = useRef(p);
-  latest.current = p;
+  useLayoutEffect(() => {
+    latest.current = p;
+  });
   const cancel = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     if (!p.open || !surface.current) return;

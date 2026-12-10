@@ -10,7 +10,7 @@
  */
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 
-export type HtmlNode = DefaultTreeAdapterTypes.Node;
+type HtmlNode = DefaultTreeAdapterTypes.Node;
 export type HtmlElement = DefaultTreeAdapterTypes.Element;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 
@@ -94,7 +94,7 @@ export function textOf(el: ParentNode): string {
 }
 
 /** A parsed document's `<html>`, `<head>` and `<body>`, which the parser always creates. */
-export interface DocumentParts {
+interface DocumentParts {
   html?: HtmlElement;
   head?: HtmlElement;
   body?: HtmlElement;

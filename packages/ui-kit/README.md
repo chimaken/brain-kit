@@ -10,7 +10,7 @@ without depending on application state. `@schlessera/brain-ui-react` owns that
 state in isolated roots created by `createBrainUiRoot` and selected through
 `BrainUiProvider`; hooks outside a provider use the default application root
 ([UI roots](../ui-react/README.md#ui-roots)). Kit components need neither a root
-nor a provider, and `scripts/check-kit-purity.ts` enforces that separation.
+nor a provider, and `scripts/checks/check-kit-purity.ts` enforces that separation.
 
 ## Status
 

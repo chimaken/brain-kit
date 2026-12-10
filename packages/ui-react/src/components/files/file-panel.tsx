@@ -67,7 +67,6 @@ export function FilePanel({ open, onClose }: { open: boolean; onClose: () => voi
   const panes = useMediaQuery(PANES_QUERY);
   const wasOpen = useRef(false);
   const latestOpen = useRef(open);
-  latestOpen.current = open;
   const returnToEntry = useRef(false);
   const dismiss = useCallback(() => {
     returnToEntry.current = true;
@@ -86,7 +85,10 @@ export function FilePanel({ open, onClose }: { open: boolean; onClose: () => voi
   // generation through the object it captured.
   const lifetime = useRef({ generation: 0 });
   const latestRoot = useRef(root);
-  latestRoot.current = root;
+  useLayoutEffect(() => {
+    latestOpen.current = open;
+    latestRoot.current = root;
+  }, [open, root]);
   useEffect(() => {
     const life = lifetime.current;
     const generation = ++life.generation;

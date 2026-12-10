@@ -21,12 +21,12 @@ question does not come back without evidence, and it agrees with the ruling.
 > goldens. Running the current harness produces a new run, not a reproduction
 > of the table below. The decision against graph ranking remains in force.
 
-`scripts/measure-graph-boost.ts` reruns the keyless retrieval goldens:
+`scripts/measure/measure-graph-boost.ts` reruns the keyless retrieval goldens:
 `packages/core/fixtures/corpus/evals/retrieval.jsonl`, full-text lane,
 heuristic reranker, clock pinned to the set's `now` (2026-07-12). It then
 re-ranks each result list with a multiplicative boost on the documents one
 link away from `context/current-focus.md`, in either direction (`export function boost(`,
-`scripts/measure-graph-boost.ts`). The boost multiplies the final
+`scripts/measure/measure-graph-boost.ts`). The boost multiplies the final
 score, after the reranker, which is where a shipped boost would sit; placed
 there it would apply the same way in every mode. The script refuses to report
 unless its unboosted baseline reproduces `evals/expected-ranks.json` exactly:
@@ -131,6 +131,6 @@ follow-up task is not met, and none is filed.
 A retrieval set from a real, long-lived brain, rather than the 25-document
 fixture, where `current-state` questions fail and the right answer is a focus
 neighbour that a non-neighbour outranks. Measure it with
-`bun scripts/measure-graph-boost.ts` pointed at that set (the script reads the
+`bun scripts/measure/measure-graph-boost.ts` pointed at that set (the script reads the
 fixture today; the boost and the scoring are the parts to reuse), and on the
 vector and hybrid lanes, which this keyless run could not cover.

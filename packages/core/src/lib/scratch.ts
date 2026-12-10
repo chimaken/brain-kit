@@ -64,7 +64,7 @@ export const SCRATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SCRATCH_MAX_BYTES = 1024 * 1024 * 1024;
 
 /** The `.gitignore` line that keeps scratch out of the brain's history. */
-export const SCRATCH_IGNORE_LINE = `${SCRATCH_DIR}/`;
+const SCRATCH_IGNORE_LINE = `${SCRATCH_DIR}/`;
 
 export class ScratchNotIgnoredError extends Error {
   constructor() {
@@ -401,7 +401,7 @@ export interface ScratchReport {
 }
 
 /** Server-managed pin snapshot. The directory marks brains with retained chat history. */
-export const SCRATCH_PINS_FILE = ".brain/scratch-pins/pins.json";
+const SCRATCH_PINS_FILE = ".brain/scratch-pins/pins.json";
 
 export interface ScratchPruneReport extends ScratchReport {
   pinned: { files: number; bytes: number };

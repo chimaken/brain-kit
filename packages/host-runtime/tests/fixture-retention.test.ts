@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,13 +34,12 @@ process.stderr.write("Ithaca complete\n");`,
   const referenceOutput = new Response(outReference).text(),
     referenceErrors = new Response(errReference).text();
   try {
-    const deadline = Date.now() + 2000;
     const partial = () =>
       existsSync(out) &&
       existsSync(err) &&
       readFileSync(out, "utf8").includes("Odysseus partial") &&
       readFileSync(err, "utf8").includes("Athena partial");
-    while (!partial() && Date.now() < deadline) await Bun.sleep(5);
+    await until(partial, "FIXTURE_PARTIAL_OUTPUT_BEFORE_CHILD_EXIT", 2_000);
     expect(partial(), "FIXTURE_PARTIAL_OUTPUT_BEFORE_CHILD_EXIT").toBe(true);
     expect(child.exitCode).toBeNull();
     child.stdin.write("release");

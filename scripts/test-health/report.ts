@@ -15,7 +15,7 @@ import { countSignals } from "./signals";
 import { fileState, type IssueRef } from "./select";
 import { median } from "./measure";
 
-export interface Metrics {
+interface Metrics {
   schemaVersion: 1;
   generatedAt: string;
   sha: string;

@@ -918,8 +918,8 @@ function ListField({
   // Removal stays keyed by position; expansion lives in the session by item
   // path, remapped with the item on move and remove (#3253).
   const [removing, setRemoving] = useState<number | null>(null);
-  const [status, setStatus] = useState("");
-  const [seenLength, setSeenLength] = useState(items.length);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const seenLength = useRef(items.length);
   const list = useRef<HTMLDivElement>(null);
   const addRow = useRef<HTMLDivElement>(null);
   const toggles = useRef(new Map<number, HTMLDivElement | null>());
@@ -932,18 +932,20 @@ function ListField({
     heading?: true;
     confirm?: number;
   } | null>(null);
-  if (seenLength !== items.length) {
-    // Our own add and remove set `seenLength` with the change. Anything else
-    // is the list changing under us: a reload, a migration or a reseed.
-    setSeenLength(items.length);
-    if (focusedIndex.current !== null && focusedIndex.current >= items.length) {
-      focusedIndex.current = null;
-      focusNext.current = { heading: true };
-      setStatus(
-        `${field.label} changed: ${items.length} ${items.length === 1 ? "item" : "items"}.`,
-      );
+
+  useEffect(() => {
+    if (seenLength.current !== items.length) {
+      // Our own add and remove set `seenLength` with the change. Anything else
+      // is the list changing under us: a reload, a migration or a reseed.
+      seenLength.current = items.length;
+      if (focusedIndex.current !== null && focusedIndex.current >= items.length) {
+        focusedIndex.current = null;
+        focusNext.current = { heading: true };
+        if (statusRef.current)
+          statusRef.current.textContent = `${field.label} changed: ${items.length} ${items.length === 1 ? "item" : "items"}.`;
+      }
     }
-  }
+  }, [items.length, field.label]);
 
   useEffect(() => {
     const target = focusNext.current;
@@ -1004,9 +1006,9 @@ function ListField({
   function remove(index: number, title: string) {
     onChange(items.filter((_, i) => i !== index));
     remapVariants((at) => (at === index ? null : at > index ? at - 1 : at));
-    setSeenLength(items.length - 1);
+    seenLength.current = items.length - 1;
     setRemoving(null);
-    setStatus(`Removed ${title}.`);
+    if (statusRef.current) statusRef.current.textContent = `Removed ${title}.`;
     // The next record slides into this position; else the previous; else Add.
     focusNext.current =
       index + 1 < items.length
@@ -1034,9 +1036,7 @@ function ListField({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focusedIndex.current = null;
       }}
     >
-      <p className="sr-only" role="status">
-        {status}
-      </p>
+      <p ref={statusRef} className="sr-only" role="status" />
       {items.map((item, index) => {
         const title =
           String(
@@ -1211,7 +1211,7 @@ function ListField({
             const described = { ...field, kind: "record" as const };
             const item = seed(itemSchema, described);
             onChange([...items, item]);
-            setSeenLength(items.length + 1);
+            seenLength.current = items.length + 1;
             setItemOpen(items.length, true);
             focusNext.current = { field: items.length };
           }}

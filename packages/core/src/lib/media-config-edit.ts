@@ -21,7 +21,7 @@ export class MediaConfigNotLiteral extends Error {
   readonly code = "config-not-literal";
 }
 
-export interface MediaPolicyLists {
+interface MediaPolicyLists {
   track: string[];
   ignore: string[];
 }

@@ -1,8 +1,8 @@
-// The two guards `scripts/sync-project.ts` runs before it touches the board:
+// The two guards `scripts/github/sync-project.ts` runs before it touches the board:
 // which repositories it covers, and whether its token can do the job.
 
 import { describe, expect, test } from "bun:test";
-import { REPOS, missingScopes, scopesFromHeaders } from "../sync-project.ts";
+import { REPOS, missingScopes, scopesFromHeaders } from "../github/sync-project.ts";
 
 describe("REPOS", () => {
   test("covers the three public repositories and nothing else (AGENTS.md, the five repositories)", () => {

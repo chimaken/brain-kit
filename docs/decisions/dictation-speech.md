@@ -14,7 +14,7 @@ than an inaccessible interface being frozen.
 
 ## Dictation and conversation have separate authority
 
-The [conversation interaction proposal](../plans/voice-conversation.md) and
+The [conversation interaction proposal](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/voice-conversation.md) and
 [two-engine conversation decision](live-conversation.md) preserve phase-1
 dictation. Its provider mints connection material; its client captures audio
 and reports partial/final text. Neither receives tool execution or permission
@@ -227,7 +227,7 @@ Neutral clean-end explanations remain the separate [#1258](https://github.com/sc
 configured dictation providers, chosen independently of the live-conversation
 service and the chat model, with Google's dedicated streaming
 `gemini-3.5-transcribe-live` model and its SMART mode among them. The
-[selectable-dictation plan](../plans/selectable-dictation.md) holds the schemas,
+[selectable-dictation plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/selectable-dictation.md) holds the schemas,
 states and proof split. This section records what binds.
 
 The maintainer ruled on 2026-11-08 in

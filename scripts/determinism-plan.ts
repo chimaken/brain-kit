@@ -30,7 +30,7 @@ export const BUDGET_SECONDS: number = DETERMINISM_PARTITIONS.capacitySeconds;
 /** A file without a reviewed weight costs the small-file default (scripts/test-shards.ts). */
 const UNWEIGHTED_SECONDS = 0.1;
 
-export interface FileRepetitions {
+interface FileRepetitions {
   file: string;
   weightSeconds: number;
   weighted: boolean;

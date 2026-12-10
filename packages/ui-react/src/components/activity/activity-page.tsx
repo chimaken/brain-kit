@@ -224,9 +224,7 @@ export function ActivityPage() {
   const now = Date.now();
   const sortedOpen = useMemo(
     () => groupDecisions(openDecisions, inboxThreads, now).flatMap((g) => g.items.map((i) => i.id)),
-    // `now` moves every render; the score's age term changes by days, so the
-    // order is recomputed when the records change, not on every tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `now` moves every render; the score's age term changes by days, so recompute only when the records change.
     [openDecisions, inboxThreads],
   );
   // Rows that replace a card in place: an answer's outcome, including a

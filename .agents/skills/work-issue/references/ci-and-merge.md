@@ -5,7 +5,7 @@ installed `gh` help; use their help again if an interface changes.
 Use finite queries/log exports and bounded waits, with user updates during
 monitoring. Write commands plainly: where `rtk` is installed, its hook
 compresses their output without being asked, and a `rtk proxy` or `rtk bypass`
-prefix switches that off. `bun scripts/pr-status.ts <pr>` reads a pull
+prefix switches that off. `bun scripts/github/pr-status.ts <pr>` reads a pull
 request's head, live base, checks, `proof` and failures in one line of JSON;
 the raw `gh` commands below are what it reads, for when you need more than it
 prints. The CI policy these commands check is
@@ -42,7 +42,7 @@ runtimes, failures/cancellations and unexpected skips leave proof unfinished.
 Keep drafts cheap and batch pushes. Ready synchronize runs fast feedback and
 leaves `proof` nonpassing; convert to draft and mark ready after the final push
 to request candidate confirmation. Open/reopen ready events also request it.
-For heavy iteration on a draft, run `bun scripts/request-heavy-feedback.ts
+For heavy iteration on a draft, run `bun scripts/merge/request-heavy-feedback.ts
 <pr>` (`--json` prints the run identity). It dispatches the PR's affected heavy
 categories at its live head, and refuses a ready, closed, foreign or moved
 head. A newer request or push cancels the earlier run, and admission waits
@@ -90,7 +90,7 @@ blocks with shell error checking enabled; a failed comparison stops the merge
 decision. PR `baseRefOid` is not a substitute for the live Git reference.
 
 ```sh
-bun scripts/pr-status.ts <pr>
+bun scripts/github/pr-status.ts <pr>
 git fetch origin main
 git show --no-patch --format='%H %P %T' <liveBase>
 ```
@@ -155,7 +155,7 @@ For GitHub Actions, follow the check's run link and inspect its SHA, event,
 attempt, jobs and failed steps. These commands help locate and diagnose it:
 
 ```sh
-bun scripts/pr-status.ts <pr> --failures --logs <dir>
+bun scripts/github/pr-status.ts <pr> --failures --logs <dir>
 gh run view <run-id> --repo schlessera/brain-kit --json headSha,status,conclusion,jobs,url,attempt
 gh run view <run-id> --repo schlessera/brain-kit --attempt <attempt-number> --log-failed
 ```
@@ -316,7 +316,7 @@ squashes, the workflow checks, from the same code `integrate.ts` used:
   endurance) refuses nothing
   ([hybrid ruling](../../../../docs/decisions/ci-utility.md#hybrid-post-merge-heavy-proof)).
   Do not retry; follow [the red-main incident steps](red-main.md) and resume
-  when `bun scripts/integrate.ts main-status` reports green.
+  when `bun scripts/merge/integrate.ts main-status` reports green.
 - **Milestones**, before and after the squash.
 - **The `check:pr` receipt.** A PR with no receipt is refused, and so is one
   whose skipped, timed-out or preempted checks map to hosted categories the
@@ -326,7 +326,7 @@ squashes, the workflow checks, from the same code `integrate.ts` used:
 - **The recorded independent review** of a PR that touches
   `packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/` or
   `packages/core/` ([ruling](../../../../docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
-  `bun scripts/review-receipt.ts check <pr>` prints the same decision without
+  `bun scripts/merge/review-receipt.ts check <pr>` prints the same decision without
   changing anything.
 - **The proof-system lane.** A proof-system candidate
   (`bun scripts/proof-system.ts classify --base <merge-base> --head <head>`)
@@ -335,14 +335,14 @@ squashes, the workflow checks, from the same code `integrate.ts` used:
   green, and until its PR body has an `## Off-main qualification` section
   linking a replay or dispatch run on the exact head, or on an ancestor with no
   proof-system change after it. Read the window with
-  `bun scripts/integrate.ts lane --json`; product candidates and declared
+  `bun scripts/merge/integrate.ts lane --json`; product candidates and declared
   red-main fixes are never held
   ([proof-system lane](../../../../docs/decisions/ci-utility.md#lane-and-qualification-gates)).
 - **The hosted evidence.** A PR outside the core packages takes the
   [fast lane](../../../../docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages):
   the newest exact-head CI run has no failed or cancelled job except `proof`,
   and the newest contract run passed (`gh pr diff <pr> --name-only | bun
-  scripts/fast-lane.ts` prints the lane). A core-package PR needs exact-head
+  scripts/merge/fast-lane.ts` prints the lane). A core-package PR needs exact-head
   ready confirmation; add `-f confirm=true` and the workflow requests it and
   waits for it inside the queue, so no other merge moves main meanwhile. A
   body edit or a label change starts a fresh contract run; edit the body
@@ -365,7 +365,7 @@ rewrites the reviewed commits and discards the record's coverage. A refresh
 that needed a conflict resolution also needs a new review.
 
 While main is red, a fix or targeted revert PR for the incident is declared
-with `bun scripts/integrate.ts declare-fix <pr>` and merges through the same
+with `bun scripts/merge/integrate.ts declare-fix <pr>` and merges through the same
 workflow. A declared fix of test-level failures may instead use the expedited
 proof, `-f fixes_main_run=<run-id>`
 ([decision](../../../../docs/decisions/merge-workflow-expedited-fixes.md)): the
@@ -398,7 +398,7 @@ Immediately re-read head/state/reviews/checks and query live main again.
 Keep the verified head/base/tree from the passing combined-state inspection:
 
 ```sh
-bun scripts/pr-status.ts <pr> --expect-head "$verified_head" --expect-base "$verified_base"
+bun scripts/github/pr-status.ts <pr> --expect-head "$verified_head" --expect-base "$verified_base"
 git fetch origin main
 ```
 

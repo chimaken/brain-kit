@@ -177,7 +177,7 @@ function decodeCursor(cursor: unknown): CursorState {
 }
 
 /** What a page's selection read from one index snapshot, before it is bounded. */
-export interface DocumentPageSelection {
+interface DocumentPageSelection {
   /** Up to `limit` rows in page order. */
   rows: Array<PagedDocument & { updated: string; asset_type: string | null }>;
   /** Whether rows beyond `limit` exist. */

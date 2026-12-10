@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -32,33 +33,23 @@ const ENV = {
 function fixture(files: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-proof-system-"));
   directories.push(dir);
-  const git = (...args: string[]) => {
-    // Command-scoped, so an environment-scoped signing setting cannot reach these fixture commits (#3485).
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
-      cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
-      env: ENV,
-    });
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-    return result.stdout.toString().trim();
-  };
+  const repoGit = (...args: string[]) => runGit(dir, ...args);
   const commit = (changes: Record<string, string | null>, message: string) => {
     for (const [path, content] of Object.entries(changes)) {
       if (content === null) {
-        git("rm", "-q", "--", path);
+        repoGit("rm", "-q", "--", path);
         continue;
       }
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content);
-      git("add", "--", path);
+      repoGit("add", "--", path);
     }
-    git("commit", "-q", "--allow-empty", "-m", message);
-    return git("rev-parse", "HEAD");
+    repoGit("commit", "-q", "--allow-empty", "-m", message);
+    return repoGit("rev-parse", "HEAD");
   };
-  git("init", "-q", "-b", "main");
+  repoGit("init", "-q", "-b", "main");
   const base = commit(files, "The fleet leaves Troy");
-  return { dir, base, commit, git };
+  return { dir, base, commit, git: repoGit };
 }
 
 const TEST_FILE = [

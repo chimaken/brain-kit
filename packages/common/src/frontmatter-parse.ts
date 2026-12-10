@@ -9,7 +9,7 @@
 // hands back a shallow copy of the cached file for byte-identical input:
 // two documents then share one nested `data`, a parse that threw once returns
 // `{}` the second time, and the cache never evicts. Passing an options object
-// skips the cache entirely, so every parse here does. scripts/check-frontmatter-parse.ts
+// skips the cache entirely, so every parse here does. scripts/checks/check-frontmatter-parse.ts
 // refuses any other import of gray-matter.
 
 import matter from "gray-matter";

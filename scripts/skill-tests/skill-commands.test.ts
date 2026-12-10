@@ -72,12 +72,12 @@ describe("how the skills write commands", () => {
 });
 
 describe("the tracker commands the skills name", () => {
-  const queue = read("scripts/issue-queue.ts"),
-    status = read("scripts/pr-status.ts");
+  const queue = read("scripts/github/issue-queue.ts"),
+    status = read("scripts/github/pr-status.ts");
   const text =
     TRACKER_SKILLS.map(read).join("\n") + read(".agents/skills/test-health/references/landing.md");
-  const queued = invocations(text, "issue-queue.ts"),
-    statused = invocations(text, "pr-status.ts");
+  const queued = invocations(text, "github/issue-queue.ts"),
+    statused = invocations(text, "github/pr-status.ts");
 
   test("both scripts are invoked often enough for this check to mean something", () => {
     expect(queued.length).toBeGreaterThanOrEqual(12);
@@ -134,8 +134,8 @@ describe("the tracker commands the skills name", () => {
 });
 
 describe("the review commands the skills name", () => {
-  const source = read("scripts/review-receipt.ts");
-  const named = invocations(TRACKER_SKILLS.map(read).join("\n"), "review-receipt.ts");
+  const source = read("scripts/merge/review-receipt.ts");
+  const named = invocations(TRACKER_SKILLS.map(read).join("\n"), "merge/review-receipt.ts");
 
   test("the review step is written down with its commands", () => {
     expect(named.length).toBeGreaterThanOrEqual(4);

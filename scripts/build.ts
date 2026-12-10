@@ -12,7 +12,7 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // its dependent. The root tsconfig.build.json is the solution config that
 // references every package, for `tsc -b` over the whole graph. What consumers
 // get from dist is checked separately, after this script, by
-// scripts/check-dist-types.ts. The packages come from their manifests, in the
+// scripts/checks/check-dist-types.ts. The packages come from their manifests, in the
 // same dependency-first order the release publishes them
 // (scripts/publishable-packages.ts).
 //

@@ -34,11 +34,13 @@ export function useStorage(root: BrainUiRoot) {
   // keyed to root and auth epoch by StorageTab.
   const [inventory] = useState(() => createStorageInventory({ api, authLock: root.authLock }));
   const status = useStore(inventory, (s) => s.status),
+    statusReceivedAt = useStore(inventory, (s) => s.statusReceivedAt),
     snapshot = useStore(inventory, (s) => s.snapshot),
     error = useStore(inventory, (s) => s.error),
     capability = useStore(inventory, (s) => s.capability),
     maintenance = useStore(inventory, (s) => s.maintenance),
     receipt = useStore(inventory, (s) => s.receipt),
+    receiptReceivedAt = useStore(inventory, (s) => s.receiptReceivedAt),
     announcement = useStore(inventory, (s) => s.announcement);
   // The store's actions: created with it, so stable for the pane's lifetime.
   const { setError, setSnapshot, setReceipt, setAnnouncement, acceptStatus, current } =
@@ -78,10 +80,8 @@ export function useStorage(root: BrainUiRoot) {
   const threshold = Number(larger) * 1_000_000,
     validThreshold = larger.trim() !== "" && Number.isSafeInteger(threshold) && threshold >= 0;
   const content = snapshot?.roots.find((row) => row.category === "content")?.id;
-  useEffect(() => {
-    setCursor(undefined);
-    setSmaller(false);
-  }, [
+  const snapshotId = snapshot?.id;
+  const [queryScope, setQueryScope] = useState({
     owner,
     metric,
     parent,
@@ -93,16 +93,103 @@ export function useStorage(root: BrainUiRoot) {
     filtering,
     larger,
     where,
-    snapshot?.id,
-  ]);
-  useEffect(() => {
-    if (!snapshot || (filtering && !validThreshold)) {
+    snapshotId,
+  });
+  const queryChanged =
+    queryScope.owner !== owner ||
+    queryScope.metric !== metric ||
+    queryScope.parent !== parent ||
+    queryScope.search !== search ||
+    queryScope.sort !== sort ||
+    queryScope.direction !== direction ||
+    queryScope.fileSort !== fileSort ||
+    queryScope.fileDirection !== fileDirection ||
+    queryScope.filtering !== filtering ||
+    queryScope.larger !== larger ||
+    queryScope.where !== where ||
+    queryScope.snapshotId !== snapshotId;
+  const canFetch = Boolean(snapshot && (!filtering || validThreshold));
+  const [fetchScope, setFetchScope] = useState({
+    api,
+    snapshot,
+    owner,
+    metric,
+    parent,
+    search,
+    sort,
+    direction,
+    fileSort,
+    fileDirection,
+    cursor,
+    filtering,
+    threshold,
+    validThreshold,
+    where,
+    content,
+  });
+  const fetchChanged =
+    fetchScope.api !== api ||
+    fetchScope.snapshot !== snapshot ||
+    fetchScope.owner !== owner ||
+    fetchScope.metric !== metric ||
+    fetchScope.parent !== parent ||
+    fetchScope.search !== search ||
+    fetchScope.sort !== sort ||
+    fetchScope.direction !== direction ||
+    fetchScope.fileSort !== fileSort ||
+    fetchScope.fileDirection !== fileDirection ||
+    fetchScope.cursor !== cursor ||
+    fetchScope.filtering !== filtering ||
+    !Object.is(fetchScope.threshold, threshold) ||
+    fetchScope.validThreshold !== validThreshold ||
+    fetchScope.where !== where ||
+    fetchScope.content !== content;
+  if (queryChanged) {
+    setQueryScope({
+      owner,
+      metric,
+      parent,
+      search,
+      sort,
+      direction,
+      fileSort,
+      fileDirection,
+      filtering,
+      larger,
+      where,
+      snapshotId,
+    });
+    setCursor(undefined);
+    setSmaller(false);
+  } else if (fetchChanged) {
+    setFetchScope({
+      api,
+      snapshot,
+      owner,
+      metric,
+      parent,
+      search,
+      sort,
+      direction,
+      fileSort,
+      fileDirection,
+      cursor,
+      filtering,
+      threshold,
+      validThreshold,
+      where,
+      content,
+    });
+    if (!canFetch) {
       setFiles(null);
       setLoading(false);
-      return;
+    } else {
+      setLoading(true);
     }
+  }
+  useEffect(() => {
+    if (!snapshot || (filtering && !validThreshold)) return;
     const controller = new AbortController();
-    setLoading(true);
     setError(null);
     if (filtering) {
       void api
@@ -436,6 +523,7 @@ export function useStorage(root: BrainUiRoot) {
   }, [inventory, receipt, maintenanceReceipt]);
   return {
     status,
+    statusReceivedAt,
     snapshot,
     newest,
     overSelectionLimit,
@@ -485,6 +573,7 @@ export function useStorage(root: BrainUiRoot) {
     clearSelection: () => setSelected({}),
     inspect,
     receipt,
+    receiptReceivedAt,
     reviewOpen,
     setReviewOpen,
     reviewChanged,

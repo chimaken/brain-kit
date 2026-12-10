@@ -1,6 +1,6 @@
 import { useBrainUiRoot } from "../../root-context.js";
 import { IconButton } from "@schlessera/brain-ui-kit";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Share2, Loader2, Check, AlertCircle } from "../icons.js";
 import { cn } from "../../lib/utils.js";
 
@@ -47,6 +47,22 @@ function visibleSpan(element: HTMLElement): { left: number; right: number } {
   return { left, right };
 }
 
+function CustomTrigger({
+  renderTrigger,
+  onClick,
+  busy,
+  status,
+  icon,
+}: {
+  renderTrigger: NonNullable<ShareMenuProps["renderTrigger"]>;
+  onClick: () => void;
+  busy: boolean;
+  status: Status;
+  icon: React.ReactNode;
+}) {
+  return renderTrigger({ onClick, busy, status, icon });
+}
+
 export function ShareMenu({ options, title = "Share", className, renderTrigger }: ShareMenuProps) {
   const root = useBrainUiRoot();
   const lifetime = useRef(0);
@@ -55,25 +71,31 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   // The menu hangs from the trigger's right edge; a trigger near the left of a
   // narrow or clipped lane opens it from its left edge instead, so no option is cut off.
   const [align, setAlign] = useState<"end" | "start">("end");
-  useLayoutEffect(() => {
-    if (!open) {
-      setAlign("end");
-      return;
-    }
-    const menu = menuRef.current;
-    if (!menu || align !== "end") return;
-    if (menu.getBoundingClientRect().left < visibleSpan(menu).left - 0.5) setAlign("start");
-  }, [open, align]);
 
-  useEffect(() => {
-    lifetime.current++;
+  const [prevRoot, setPrevRoot] = useState(root);
+  if (prevRoot !== root) {
+    setPrevRoot(root);
     setOpen(false);
     setStatus("idle");
     setError(null);
+    setAlign("end");
+  }
+  if (!open && align !== "end") {
+    setAlign("end");
+  }
+
+  const measureMenu = useCallback((menu: HTMLDivElement | null) => {
+    if (!menu) return;
+    if (menu.getBoundingClientRect().left < visibleSpan(menu).left - 0.5) {
+      setAlign("start");
+    }
+  }, []);
+
+  useEffect(() => {
+    lifetime.current++;
     const invalidate = () => {
       lifetime.current++;
       clearTimeout(timer.current);
@@ -159,7 +181,13 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
       title={error ?? undefined}
     >
       {renderTrigger ? (
-        renderTrigger({ onClick: handleTrigger, busy: status === "busy", status, icon })
+        <CustomTrigger
+          renderTrigger={renderTrigger}
+          onClick={handleTrigger}
+          busy={status === "busy"}
+          status={status}
+          icon={icon}
+        />
       ) : (
         <IconButton
           size="sm"
@@ -173,7 +201,7 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
       )}
       {open && !single && (
         <div
-          ref={menuRef}
+          ref={measureMenu}
           role="menu"
           data-align={align}
           className={cn(

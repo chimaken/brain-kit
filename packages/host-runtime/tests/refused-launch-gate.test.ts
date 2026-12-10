@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   existsSync,
   mkdirSync,
@@ -81,16 +82,15 @@ const childrenOf = (pid: number) => {
  * gate released has written its marker by then.
  */
 async function sandboxesDead(gated: { pid: number; start: string | undefined }[]) {
-  const deadline = Date.now() + 10_000;
   const running = ({ pid, start }: { pid: number; start: string | undefined }) => {
     const fields = stat(pid);
     return fields !== undefined && fields[19] === start && !["Z", "X", "x"].includes(fields[0]!);
   };
-  while (gated.some(running)) {
-    if (Date.now() >= deadline)
-      throw Error(`GATED_SANDBOX_NEVER_DIED ${JSON.stringify(gated.filter(running))}`);
-    await Bun.sleep(5);
-  }
+  await until(
+    () => !gated.some(running),
+    () => `GATED_SANDBOX_NEVER_DIED ${JSON.stringify(gated.filter(running))}`,
+    10_000,
+  );
 }
 
 function delayedKills<T extends { kill(signal?: NodeJS.Signals | number): void }>(child: T): T {
@@ -200,9 +200,12 @@ test("closing an unreleased gate kills a sandbox whose status was never read", a
   const supervisor: WorkerStatusSupervisor = delayedKills(child);
   try {
     // Wait until bubblewrap has forked its gated sandbox process.
-    const deadline = Date.now() + 5_000;
     const children = () => childrenOf(child.pid);
-    while (!children() && child.exitCode === null && Date.now() < deadline) await Bun.sleep(5);
+    await until(
+      () => Boolean(children()) || child.exitCode !== null,
+      "bubblewrap to fork its sandbox",
+      5_000,
+    );
     expect(children(), "bubblewrap forked its sandbox").not.toBe("");
     const gated = children()
       .split(/\s+/)

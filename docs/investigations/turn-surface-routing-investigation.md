@@ -15,7 +15,7 @@ independent commands reproduce its complete JSON byte-for-byte.
 
 ```sh
 bun install --frozen-lockfile
-bun scripts/measure-turn-surface-keyless.ts > mechanics.json
+bun scripts/measure/measure-turn-surface-keyless.ts > mechanics.json
 bun run test experiments/turn-surface-routing.test.ts
 ```
 
@@ -57,9 +57,9 @@ registration is [createBrainUiMcpServer at measured source](https://github.com/s
 is (`discoverSkills`, `packages/core/src/lib/skills/discover.ts`), and
 project emission is (`claudeEmitter`, `packages/core/src/lib/skills/emitters/claude.ts`).
 The probe connects the returned production server instance through
-(`connectSurface`, `scripts/turn-surface-routing.ts`), rather than
+(`connectSurface`, `scripts/measure/turn-surface-routing.ts`), rather than
 asserting the factory alone. Core inventory starts its real source entry
-through (`connectBrainSurface`, `scripts/turn-surface-fixture.ts`).
+through (`connectBrainSurface`, `scripts/measure/turn-surface-fixture.ts`).
 Inventory uses a separate production turn instance; returned turns retain
 their fresh MCP transport. Fallback tests connect and inspect the actual
 returned entry, so the inventory cannot occupy that transport unnoticed.
@@ -73,7 +73,7 @@ without silently treating absent observations as zero.
 
 ## Private router and comparison controls
 
-(`routePreparedTurn`, `scripts/turn-surface-routing.ts`) is an
+(`routePreparedTurn`, `scripts/measure/turn-surface-routing.ts`) is an
 unregistered research helper. Routing is disabled unless `enabled` is true.
 It consumes an already assembled turn; it does not start the SDK. The
 existing (`createJevClient`, `packages/ui-server/src/classification/jev-client.ts`) retains its
@@ -83,7 +83,7 @@ An overdue answer is discarded. This bounded preparation classifies text
 requests: a string prompt, or a stream holding a single user message whose
 content is text only. Production streams interactive prompts, and a stream
 can be read only once, so the router
-(`readStreamedPrompt`, `scripts/turn-surface-routing.ts`) hands
+(`readStreamedPrompt`, `scripts/measure/turn-surface-routing.ts`) hands
 on a stream that yields the same message objects, in order, once each; the
 user bytes the provider receives do not change. Attachment, multi-message and
 failed streams return `unsupported_input`, and a stream still open at the
@@ -133,7 +133,7 @@ in baseline, hint and load-set, and is absent in hard-prune. Deliberately
 wrong and needless skill suggestions remain visible in the scripted output.
 These are controlled inputs, not measured wrong-load or tool-use rates.
 
-(`scoreCalls`, `scripts/turn-surface-routing.ts`) parses bridge calls
+(`scoreCalls`, `scripts/measure/turn-surface-routing.ts`) parses bridge calls
 against the shipping contracts, excludes subagent calls and excludes
 incomplete turns. Its controls contain a valid call, an invalid call, a
 delegated call and an incomplete turn. The output reserves live input/cache

@@ -301,7 +301,7 @@ export const DOCUMENT_BLOCKS: readonly DocumentBlock[] = [
 ];
 
 /** Classes set on `<body>`. */
-export const SWITCH_CLASSES = ["doc--editorial", "doc--compact"] as const;
+const SWITCH_CLASSES = ["doc--editorial", "doc--compact"] as const;
 
 /** Classes the shell or the markdown pipeline emits itself; authors rarely write them. */
 const SHELL_CLASSES = ["remote-image", "mermaid-figure"] as const;

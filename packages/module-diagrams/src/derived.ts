@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-export const BUILD_GENERATOR = "brain-diagram-build-v1";
+const BUILD_GENERATOR = "brain-diagram-build-v1";
 export function sourceHash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
-export interface DerivedIdentity {
+interface DerivedIdentity {
   id: string;
   source: string;
   document: string;

@@ -20,7 +20,9 @@ export function useSessionProfile(
   const root = useBrainUiRoot();
   const key = `${root.apiBase()}|${epoch}|${sessionId ? "session" : "draft"}|${sessionId ?? draftId}`;
   const owner = useRef(key);
-  owner.current = key;
+  useEffect(() => {
+    owner.current = key;
+  }, [key]);
   const version = useRef(0);
   const pending = useRef<string | null>(null);
   const [refresh, setRefresh] = useState(0);

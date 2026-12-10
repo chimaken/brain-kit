@@ -7,6 +7,7 @@ import { chmodSync, chownSync, mkdirSync, writeFileSync, existsSync, readdirSync
 import { join } from "node:path";
 import { serveNativeBrainManager } from "../../../host-runtime/src/server/native-brain-manager.js";
 import { hostOutputStagingLimits } from "../../../host-runtime/src/server/worker-state-limits.js";
+import { until } from "../../../../tests/helpers/until.js";
 const brain = "/brain-fixture/brain";
 const sharedGit = process.argv.includes("--shared-git");
 const defaultPhase = defaultIdentityPhase(process.argv.slice(2));
@@ -127,7 +128,7 @@ if (process.argv[2] === "--index-child") {
   for (const owned of [brain, join(brain, "notes"), join(brain, ".brain"), join(brain, ".brain/scratch"),
     join(brain, "node_modules"), join(brain, "node_modules/.bin"), join(brain, "brain.config.ts"),
     join(brain, ".gitignore"), join(brain, "notes/voyage.md"), cli]) chownSync(owned, 21001, 21001);
-  const git = ["/usr/bin/setpriv", "--reuid=21001", "--regid=21001", "--clear-groups", "/usr/bin/env", "HOME=/identity-server-private",
+  const gitArgv = ["/usr/bin/setpriv", "--reuid=21001", "--regid=21001", "--clear-groups", "/usr/bin/env", "HOME=/identity-server-private",
     ...(sharedGit ? ["/bin/sh", "-c", 'umask 0002; exec "$@"', "shared-git-command"] : []), "/usr/bin/git"];
   if (sharedGit) {
     expect(existsSync(join(brain, ".git")), "SHARED_GIT_CREATED_FRESH_WITHOUT_PRIVATE_METADATA_REWRITE").toBe(false);
@@ -135,13 +136,13 @@ if (process.argv[2] === "--index-child") {
     chmodSync(brain, 0o2775);
     command(["/usr/bin/setpriv", "--reuid=21001", "--regid=21001", "--clear-groups", "/usr/bin/env", "HOME=/identity-server-private", "/bin/sh", "-c",
       'umask 0002; exec /usr/bin/git init --shared=group -q "$1"', "shared-git-init", brain]);
-  } else command([...git, "init", "-q", brain]);
-  command([...git, "-C", brain, "add", "--", "brain.config.ts", ".gitignore", "notes/voyage.md"]);
-  const staged = Bun.spawnSync([...git, "-C", brain, "diff", "--cached", "--quiet"], { stdout: "pipe", stderr: "pipe" });
+  } else command([...gitArgv, "init", "-q", brain]);
+  command([...gitArgv, "-C", brain, "add", "--", "brain.config.ts", ".gitignore", "notes/voyage.md"]);
+  const staged = Bun.spawnSync([...gitArgv, "-C", brain, "diff", "--cached", "--quiet"], { stdout: "pipe", stderr: "pipe" });
   expect([0, 1], staged.stderr.toString()).toContain(staged.exitCode);
-  if (staged.exitCode === 1) command([...git, "-C", brain, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Prepare the Ithaca voyage"]);
+  if (staged.exitCode === 1) command([...gitArgv, "-C", brain, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Prepare the Ithaca voyage"]);
   chmodSync(brain, 0o2775); chmodSync(join(brain, "notes"), 0o2775); chmodSync(join(brain, ".brain"), 0o2775); chmodSync(join(brain, ".brain/scratch"), 0o2775);
-  if (privateGitInputs) command([...git, "-C", brain, "config", "core.hooksPath", "private-hooks"]);
+  if (privateGitInputs) command([...gitArgv, "-C", brain, "config", "core.hooksPath", "private-hooks"]);
   if (sharedGit) {
     const nodes = [".git", ".git/objects", ".git/refs", ".git/config", ".git/HEAD", ".git/index", ".git/COMMIT_EDITMSG"].map(path => {
       const info = lstatSync(join(brain, path));
@@ -152,7 +153,7 @@ if (process.argv[2] === "--index-child") {
       if (info.isDirectory()) expect(info.mode & 0o2000, "INITIAL_SHARED_GIT_SETGID").toBe(0o2000);
       return { path, uid: info.uid, gid: info.gid, mode: (info.mode & 0o7777).toString(8) };
     });
-    expect(command([...git, "-C", brain, "config", "core.sharedRepository"]).trim()).toBe("1");
+    expect(command([...gitArgv, "-C", brain, "config", "core.sharedRepository"]).trim()).toBe("1");
     console.log(JSON.stringify({ initialDocumentedSharedGit: { serverUid: 21001, workerUid: 21002, sharedGid: 21001, nodes } }));
     // Deliberately present host-only Git credentials and a failing global hook.
     // The real credential-free consumer must neither read nor select them.
@@ -224,16 +225,14 @@ if (process.argv[2] === "--index-child") {
     }
   } finally {
     foreign.stop(true); for (const relay of restrictedRelays) relay.stop(true); await service.close();
-    const deadline = Date.now() + IDENTITY_CLEANUP_TIMEOUT_MS;
-    for (;;) {
+    await until(() => {
       const records = readdirSync("/run/brain-identity-fixture");
       const sources = existsSync("/run/brain-identity-mounts") ? readdirSync("/run/brain-identity-mounts") : [];
       const workers = readdirSync("/proc").filter(name => /^[0-9]+$/.test(name)).filter(name => {
         try { const status = readFileSync(`/proc/${name}/status`, "utf8"); return /^Uid:\s+21002\s/m.test(status) && !/^State:\s+Z/m.test(status); } catch { return false; }
       });
-      if (!records.length && !sources.length && !workers.length) { console.log(JSON.stringify({ ordinaryIdentityCleanup: "pass", records: 0, sources: 0, workers: 0 })); break; }
-      if (Date.now() > deadline) throw Error("ORDINARY_IDENTITY_OWNED_RESOURCES_REMAIN");
-      await Bun.sleep(20);
-    }
+      if (!records.length && !sources.length && !workers.length) { console.log(JSON.stringify({ ordinaryIdentityCleanup: "pass", records: 0, sources: 0, workers: 0 })); return true; }
+      return false;
+    }, "ORDINARY_IDENTITY_OWNED_RESOURCES_REMAIN", IDENTITY_CLEANUP_TIMEOUT_MS);
   }
 }

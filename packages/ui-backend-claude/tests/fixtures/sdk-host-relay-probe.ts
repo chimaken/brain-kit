@@ -179,6 +179,7 @@ if (separateIdentity) console.error = (...args: unknown[]) => {
   } else originalConsoleError(...args);
 };
 try {
+  // attempt-loop: runs a fixed sequence of conversation turns, not a polling wait
   for (let turn = 0; turn < (inspectProof || permissionProof || settingsProof ? 1 : SDK_RELAY_TURN_COUNT); turn++) {
     observePhase("turn-start", turn);
     if (turn === 1) save(access[1]!);

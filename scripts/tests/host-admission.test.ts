@@ -1,6 +1,7 @@
 // Host-wide admission for heavy local commands (#2943): separate worktrees on
 // one machine share a limited number of slots instead of timing out together.
 import { afterEach, describe, expect, test } from "bun:test";
+import { until as waitUntil } from "../../tests/helpers/until";
 import {
   existsSync,
   mkdirSync,
@@ -115,13 +116,8 @@ function entries(ledger: string): AdmissionEntry[] {
   }
 }
 
-async function until(condition: () => boolean, what: string, ms = 10_000) {
-  const deadline = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await Bun.sleep(10);
-  }
-}
+const until = (condition: () => boolean, what: string, ms = 10_000) =>
+  waitUntil(condition, what, ms);
 
 const holding = (ledger: string) =>
   entries(ledger).filter((entry) => entry.state === "holding" && entry.child);

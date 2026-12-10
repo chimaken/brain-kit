@@ -15,7 +15,7 @@ import { jsxDEV } from "react/jsx-dev-runtime";
  *
  * Unconditional, not gated on an environment flag. `process.env` is refused
  * inside a package outside its `src/config/env.ts` chokepoint and
- * `import.meta.env` is refused everywhere (`scripts/check-env-access.ts`), and
+ * `import.meta.env` is refused everywhere (`scripts/checks/check-env-access.ts`), and
  * this is a developer error either way — the DC runtime warned unconditionally
  * too.
  */

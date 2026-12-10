@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react";
 import {
@@ -334,14 +335,21 @@ function useMarkDetail(path: string | null): [DetailState, () => void, (mark: Ma
   });
   const [retry, setRetry] = useState(0);
   const revision = marks?.revision ?? 0;
+  const [prevFetch, setPrevFetch] = useState({ root, path, revision, retry });
+  if (
+    prevFetch.root !== root ||
+    prevFetch.path !== path ||
+    prevFetch.revision !== revision ||
+    prevFetch.retry !== retry
+  ) {
+    setPrevFetch({ root, path, revision, retry });
+    if (path && !(state.path === path && state.detail.status === "ready")) {
+      setState({ path, detail: { status: "checking" } });
+    }
+  }
   useEffect(() => {
     if (!path) return;
     let live = true;
-    setState((current) =>
-      current.path === path && current.detail.status === "ready"
-        ? current
-        : { path, detail: { status: "checking" } },
-    );
     void readMark(root, path).then((reply) => {
       if (!live) return;
       setState({
@@ -483,13 +491,7 @@ async function settle(
 }
 
 /** The dialog body's actions, stacked where they don't fit side by side at 320px. */
-function Actions({
-  cancelRef,
-  children,
-}: {
-  cancelRef: RefObject<HTMLDivElement | null>;
-  children: ReactNode;
-}) {
+function Actions({ cancelRef, children }: { cancelRef: Ref<HTMLDivElement>; children: ReactNode }) {
   return (
     <div
       className="mt-4 flex flex-wrap-reverse justify-end gap-2 any-pointer-coarse:gap-y-4 [&>*]:min-w-[120px] [&>*]:flex-1 tablet:[&>*]:flex-none"
@@ -501,14 +503,6 @@ function Actions({
 }
 /** The kit Button is a `role="button"` element, not a native button. */
 const CONTROL = '[role="button"], button';
-/** A ref whose current is the first control inside `wrap`: Cancel, for the Overlay's initial focus. */
-function firstButton(wrap: RefObject<HTMLElement | null>): RefObject<HTMLElement | null> {
-  return {
-    get current() {
-      return wrap.current?.querySelector<HTMLElement>(CONTROL) ?? null;
-    },
-  } as RefObject<HTMLElement | null>;
-}
 
 function PhaseLine({ phase }: { phase: DialogPhase }) {
   const text =
@@ -555,7 +549,10 @@ function ConfirmDialog({
 }) {
   const root = useBrainUiRoot();
   const [phase, setPhase] = useState<DialogPhase>({ kind: "confirm" });
-  const wrap = useRef<HTMLDivElement>(null);
+  const cancelControl = useRef<HTMLElement | null>(null);
+  const attachActions = useCallback((node: HTMLDivElement | null) => {
+    cancelControl.current = node?.querySelector<HTMLElement>(CONTROL) ?? null;
+  }, []);
   const live = useRef(true);
   useEffect(
     () => () => {
@@ -591,7 +588,7 @@ function ConfirmDialog({
       size="md"
       title={title}
       closedBy={busy ? "none" : "any"}
-      initialFocus={firstButton(wrap)}
+      initialFocus={cancelControl}
       onClose={() => {
         if (!busy) onCancel();
       }}
@@ -641,7 +638,7 @@ function ConfirmDialog({
           </>
         )}
         <PhaseLine phase={phase} />
-        <Actions cancelRef={wrap}>
+        <Actions cancelRef={attachActions}>
           <Button
             tone="ghost"
             size="md"
@@ -695,9 +692,10 @@ export function useUntrustedToolbar(
     landing.current === "button" && button.current?.isConnected ? button.current : titleOf();
 
   // Switching files closes the dialog and sends nothing. A reload of the same file keeps it.
-  useEffect(() => {
-    if (dialog && dialog.path !== filePath) setDialog(null);
-  }, [filePath, dialog]);
+  if (dialog && dialog.path !== filePath) {
+    setDialog(null);
+  }
+  const activeDialog = dialog && dialog.path === filePath ? dialog : null;
   const announce = (text: string) => marks?.announce(text);
 
   let control: ReactNode = null,
@@ -747,10 +745,10 @@ export function useUntrustedToolbar(
     }
   }
   const reader = detail.status === "ready" ? !detail.mark.canClear : true;
-  const dialogNode = dialog ? (
+  const dialogNode = activeDialog ? (
     <ConfirmDialog
-      intent={dialog.intent}
-      path={dialog.path}
+      intent={activeDialog.intent}
+      path={activeDialog.path}
       reader={reader}
       returnTo={returnTo}
       onCancel={() => {
@@ -759,19 +757,19 @@ export function useUntrustedToolbar(
       }}
       onSignedOut={() => setDialog(null)}
       onGone={() => {
-        void root.stores.file.getState().openFile(dialog.path);
+        void root.stores.file.getState().openFile(activeDialog.path);
       }}
       onDone={(mark, already) => {
         setDialog(null);
         if (mark) apply(mark);
-        if (dialog.intent === "mark") {
+        if (activeDialog.intent === "mark") {
           announce(
             already ? "This file was already marked untrusted." : `${fileName} marked untrusted`,
           );
           landing.current = mark?.canClear ? "button" : "title";
         } else {
           announce(already ? "This mark was already cleared." : "Untrusted mark cleared");
-          if (!mark) apply({ path: dialog.path, marked: false, canClear: true });
+          if (!mark) apply({ path: activeDialog.path, marked: false, canClear: true });
           landing.current = "button";
         }
         void marks?.changed();
@@ -859,20 +857,21 @@ export function MarkedUntrustedList({
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     void marks?.refresh();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const toRow = (path: string | null) => {
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- focus heading and refresh once on mount; re-running when marks updates would loop or steal focus.
+  }, []);
+  const toRow = useCallback((path: string | null) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-mark-row]") ?? [])];
     (rows.find((row) => row.dataset.markRow === path) ?? heading.current)?.focus({
       preventScroll: true,
     });
-  };
+  }, []);
   // The clear settles after awaits, outside any discrete event, so its
   // `setClearing(null)` commits in a later task. Until then the modal dialog
   // keeps the list inert, and a frame can come first: focus after the commit
   // instead (#3665, the #3657 class).
   useEffect(() => {
     if (cleared) toRow(cleared.next);
-  }, [cleared]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cleared, toRow]);
   if (!marks) return null;
   const list = marks.list;
   const owner = list.status === "ready" && list.canClear;

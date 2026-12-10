@@ -4,7 +4,7 @@ import { sumModelUsage } from "@schlessera/brain-ui-sdk/protocol";
 /** A measured request, identified by the runtime's supported OTLP source.
  * Model names, transcript titles and cumulative remainders are not provenance.
  */
-export interface ClaudeTitleUsageReceipt {
+interface ClaudeTitleUsageReceipt {
   receiptId: string;
   source: "generate_session_title";
   usage: TurnUsage;

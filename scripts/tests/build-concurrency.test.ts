@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   chmodSync,
   existsSync,
@@ -122,9 +123,11 @@ process.exitCode=code;
     void child.exited.then(() => {
       exited = true;
     });
-    const deadline = Date.now() + 15_000;
-    while (!existsSync(join(root, "peer-ready")) && !exited && Date.now() < deadline)
-      await Bun.sleep(10);
+    await until(
+      () => existsSync(join(root, "peer-ready")) || exited,
+      "peer-ready or early exit",
+      15_000,
+    );
     const peerReady = existsSync(join(root, "peer-ready"));
     if (!peerReady && exited) writeFileSync(release, "");
     expect(
@@ -141,8 +144,11 @@ process.exitCode=code;
     }
     // The window starts only once alpha's compiler has actually failed, so it
     // always follows the error it is about.
-    while (!existsSync(join(root, "alpha-exited")) && !exited && Date.now() < deadline)
-      await Bun.sleep(10);
+    await until(
+      () => existsSync(join(root, "alpha-exited")) || exited,
+      "alpha-exited or early exit",
+      15_000,
+    );
     expect(
       existsSync(join(root, "alpha-exited")) && readFileSync(join(root, "alpha-exited"), "utf8"),
       "FAILING_COMPILER_EXITED_BEFORE_WINDOW",
@@ -209,12 +215,15 @@ process.exitCode=code;
         }
       };
       const start = identity()?.[19];
-      const deadline = Date.now() + 5_000;
       let current = identity();
-      while (current && current[19] === start && current[0] !== "Z" && Date.now() < deadline) {
-        await Bun.sleep(10);
-        current = identity();
-      }
+      await until(
+        () => {
+          current = identity();
+          return !current || current[19] !== start || current[0] === "Z";
+        },
+        "OWNED_COMPILER_PEER_EXIT_CONFIRMED",
+        5_000,
+      );
       expect(
         !current || current[19] !== start || current[0] === "Z",
         "OWNED_COMPILER_PEER_EXIT_CONFIRMED",

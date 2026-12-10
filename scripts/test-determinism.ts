@@ -54,9 +54,6 @@ export {
   DEFAULT_REPETITIONS,
   FLOOR_REPETITIONS,
   planRepetitions,
-  repetitionsFor,
-  type FileRepetitions,
-  type RepetitionPlan,
 } from "./determinism-plan";
 
 /** A burner outlives its parent by one slice at most, and never this long. */
@@ -66,7 +63,7 @@ export const REPORT_KIND = "brain-test-determinism";
 const JUNIT_PATH = "tmp/determinism-junit.xml";
 const DEADLINE_PRELOAD = "scripts/test-deadline-preload.ts";
 
-export interface Failure {
+interface Failure {
   file: string | null;
   repetition: number | null;
   test: string | null;
@@ -182,7 +179,7 @@ export function burnerSource(parent: number, lifetimeMs = BURNER_LIFETIME_MS): s
   return `const parent=${parent},end=Date.now()+${lifetimeMs};for(;;){const slice=Date.now()+${BURNER_SLICE_MS};while(Date.now()<slice);if(process.ppid!==parent||Date.now()>end)process.exit(0);}`;
 }
 
-export interface Burners {
+interface Burners {
   pids: number[];
   stop(): void;
 }
@@ -219,7 +216,7 @@ export function startBurners(count: number, lifetimeMs = BURNER_LIFETIME_MS): Bu
   return { pids: children.map((child) => child.pid), stop };
 }
 
-export interface RunOptions {
+interface RunOptions {
   root: string;
   files: readonly string[];
   base?: string | null;
@@ -478,7 +475,7 @@ export function summaryMarkdown(report: Report): string {
 const USAGE =
   "usage: bun scripts/test-determinism.ts (--base <ref> | <test file>...) [--json] [--report <path>] [--repetitions <n>] [--budget-seconds <n>] [--burners <n>] [--deadline-factor <n>]";
 
-export interface Arguments {
+interface Arguments {
   base?: string;
   files: string[];
   json: boolean;

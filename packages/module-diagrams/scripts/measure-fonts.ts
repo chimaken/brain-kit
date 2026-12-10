@@ -71,9 +71,9 @@ const updated = `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCE
 ${body}
 };
 ${current.slice(end)}`;
-const formatter = Bun.file(join(root, "scripts/check-oxfmt.ts"));
+const formatter = Bun.file(join(root, "scripts/checks/check-oxfmt.ts"));
 const source = (await formatter.exists())
-  ? (await import("../../../scripts/check-oxfmt")).formatGeneratedTypeScript(
+  ? (await import("../../../scripts/checks/check-oxfmt")).formatGeneratedTypeScript(
       root,
       "skin.ts",
       updated,

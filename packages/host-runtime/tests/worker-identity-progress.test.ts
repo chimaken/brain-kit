@@ -1,5 +1,6 @@
 // #3664: a separate-UID readiness timeout names the supervisor's last recorded setup step.
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   chmodSync,
   existsSync,
@@ -196,14 +197,17 @@ test("the real supervisor records each setup step it reaches: a helper that neve
   });
   try {
     const record = `${readyPath(broker)}.progress`;
-    const deadline = Date.now() + 10_000;
-    while (!broker.setupProgress(spawnedAt).startsWith("step: launch-sent")) {
-      if (supervisor.exitCode !== null || Date.now() >= deadline)
-        throw new Error(
-          `supervisor never recorded launch-sent: ${broker.setupProgress(spawnedAt)}`,
-        );
-      await Bun.sleep(5);
-    }
+    await until(
+      () => {
+        if (supervisor.exitCode !== null)
+          throw new Error(
+            `supervisor never recorded launch-sent: ${broker.setupProgress(spawnedAt)}`,
+          );
+        return broker.setupProgress(spawnedAt).startsWith("step: launch-sent");
+      },
+      () => `supervisor to record launch-sent: ${broker.setupProgress(spawnedAt)}`,
+      10_000,
+    );
     // The host's real wait reaches its own deadline and reads the same record.
     const refusal = await runWorkerStepsAsync(
       broker.readySteps(supervisor.pid, Date.now() + 200),

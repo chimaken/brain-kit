@@ -29,5 +29,3 @@ export function availableModels(cfg: ImagesConfig, env?: NodeJS.ProcessEnv): Mod
     .flatMap((p) => p.models)
     .filter((m) => !disabled.has(m.id));
 }
-
-export { geminiProvider, openaiProvider };

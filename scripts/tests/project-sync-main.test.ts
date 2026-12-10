@@ -1,4 +1,4 @@
-// `scripts/sync-project.ts` end to end: `main()` with `runtime.gh` replaced by
+// `scripts/github/sync-project.ts` end to end: `main()` with `runtime.gh` replaced by
 // a fake GitHub that holds a board and a tracker in memory. Each test drives
 // the real orchestration (arguments, scope check, enumeration, the sweep, the
 // per-event path) and reads back the calls it made and the writes it did.
@@ -14,7 +14,7 @@ import {
   isOwnNotice,
   main,
   runtime,
-} from "../sync-project.ts";
+} from "../github/sync-project.ts";
 
 interface FakeIssue {
   repo: string;

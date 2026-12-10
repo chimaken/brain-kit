@@ -28,7 +28,7 @@ import {
   oxfmtFiles,
   type PublicationHooks,
   runOxfmt,
-} from "../check-oxfmt";
+} from "../checks/check-oxfmt";
 import { git } from "../lib/git";
 import { listTree, withSourceCache } from "../lib/source";
 
@@ -259,7 +259,7 @@ test.skipIf(process.platform !== "linux")("a bind-mounted fixture keeps its sour
 
   const probe = `
     import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-    import { runOxfmt } from ${JSON.stringify(pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href)};
+    import { runOxfmt } from ${JSON.stringify(pathToFileURL(join(ROOT, "scripts/checks/check-oxfmt.ts")).href)};
     const [root, source, fixture, receipt, formatter] = process.argv.slice(1);
     const original = lstatSync(source, { bigint: true });
     const mounted = lstatSync(fixture, { bigint: true });
@@ -417,7 +417,7 @@ test.each(["absolute", "relative"] as const)(
     mkdirSync(temporary);
     writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
     git(dir, ["add", "--", file]);
-    const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+    const module = pathToFileURL(join(ROOT, "scripts/checks/check-oxfmt.ts")).href;
     const source = `
     const { runOxfmt } = await import(${JSON.stringify(module)});
     const root = ${JSON.stringify(dir)};
@@ -1112,7 +1112,7 @@ test.each(["style", "read error"] as const)(
     const input = kind === "style" ? "export const   port='Ithaca';\n" : Buffer.from([0xff]);
     writeFileSync(join(dir, file), input);
     git(dir, ["add", "--", file]);
-    const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+    const module = pathToFileURL(join(ROOT, "scripts/checks/check-oxfmt.ts")).href;
     const source = `
     const { runOxfmt } = await import(${JSON.stringify(module)});
     process.exit(runOxfmt(${JSON.stringify(dir)}, "check", { binary: [${JSON.stringify(OXFMT_BIN)}] }));
@@ -1205,7 +1205,7 @@ test.each([
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {
   const dir = fixtureRepo();
-  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+  const module = pathToFileURL(join(ROOT, "scripts/checks/check-oxfmt.ts")).href;
   const source = `const { formatGeneratedTypeScript } = await import(${JSON.stringify(module)});
     process.stdout.write(formatGeneratedTypeScript(${JSON.stringify(ROOT)}, "odysseus.ts", "export const   port='Ithaca';\\n"));`;
   const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], {
@@ -1258,7 +1258,7 @@ test("config, lint registration, and .git-blame-ignore-revs stay wired", () => {
   );
 
   expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "LINT_REGISTERED").toContain(
-    '"check-oxfmt.ts"',
+    '"checks/check-oxfmt.ts"',
   );
 
   const blame = git(ROOT, [

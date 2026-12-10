@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type {
   CSSProperties,
@@ -56,6 +56,10 @@ const labelOf = (f: PendingFollowUp) => f.label?.trim() || followUpLabel(f.text)
 const ITEM = '[data-pill][role="button"], [data-pending-summary]';
 
 type Reveal = { id: string; via: "hover" | "focus" | "tap" } | null;
+
+const noopSubscribe = () => () => {};
+const isClient = () => typeof document !== "undefined" && document.body !== null;
+const isServer = () => false;
 
 /**
  * Pending follow-ups: the right half of the shared row above the composer
@@ -120,9 +124,7 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
   // A revealed follow-up that leaves takes its popover with it.
   const shownIds = (mode === "pills" ? p.followUps : p.followUps.slice(0, 1)).map((f) => f.id);
   const revealedGone = reveal !== null && (mode === "keyboard" || !shownIds.includes(reveal.id));
-  useEffect(() => {
-    if (revealedGone) setReveal(null);
-  }, [revealedGone]);
+  if (revealedGone) setReveal(null);
 
   // A tap outside closes a popover a tap opened. Blur covers most of it, but
   // a tap on something that cannot take focus moves no focus at all.
@@ -144,10 +146,9 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
   const drawn = `${mode}:${shownIds.join("\n")}`;
   const groupFocusProps = useStripFocus({ group, item: ITEM, drawn, sheet, roving });
 
-  // The live region is portalled once mounted: there is no document to
+  // The live region is portalled on the client: there is no document to
   // portal into while rendering on a server.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(noopSubscribe, isClient, isServer);
   const live = mounted
     ? createPortal(
         <div className="bk-sr-only" aria-live="polite" data-pending-live="">

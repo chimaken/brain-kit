@@ -24,7 +24,7 @@ import type { FileAuditState } from "./ledger";
 import { neighboursOf, type Affinity, type Neighbour } from "./neighbours";
 
 /** `unfinished`: audited at its current content, but the audit deferred work on the file for budget or proof. */
-export type FileState = "never" | "stale" | "unfinished" | "fresh";
+type FileState = "never" | "stale" | "unfinished" | "fresh";
 export type Mode = "hot" | "sweep";
 
 export interface IssueRef {
@@ -34,7 +34,7 @@ export interface IssueRef {
   assigned: boolean;
 }
 
-export interface Candidate {
+interface Candidate {
   row: Row;
   state: FileState;
   auditedAt: string | null;
@@ -55,7 +55,7 @@ export interface Cluster {
   neighbours: Neighbour[];
 }
 
-export interface Plan {
+interface Plan {
   runId: string;
   profile: string;
   mode: Mode;

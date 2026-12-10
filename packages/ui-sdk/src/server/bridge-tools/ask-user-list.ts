@@ -9,7 +9,7 @@ import type { AskUserListResult, BackendBridge } from "../backend.js";
  * keyed by the one and names the other. Refused here, before any card is
  * drawn, so the model reads which duplicate to fix.
  */
-export function askUserListSpec(input: AskUserListInput): AskUserListSpec {
+function askUserListSpec(input: AskUserListInput): AskUserListSpec {
   const ids = new Set<string>();
   for (const item of input.items) {
     if (ids.has(item.id)) {
@@ -50,10 +50,7 @@ export function askUserListSpec(input: AskUserListInput): AskUserListSpec {
  * less trusted of the two. Every item without a kept answer is skipped, in
  * item order, so `answers` and `skipped` always partition the list.
  */
-export function askUserListPayload(
-  spec: AskUserListSpec,
-  result: AskUserListResult,
-): AskUserListPayload {
+function askUserListPayload(spec: AskUserListSpec, result: AskUserListResult): AskUserListPayload {
   const labels = new Set(spec.scale.map((o) => o.label));
   const answers: Record<string, string> = {};
   const skipped: string[] = [];

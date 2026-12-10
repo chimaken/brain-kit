@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { createComputeService } from "@schlessera/brain/internal";
 
 import { createBoatProvider } from "../src/provider";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { fakeBoat, type FakeBoat } from "./helpers/fake-boat";
 import { KEY } from "./helpers/context";
 
@@ -58,10 +59,12 @@ function service(
 }
 
 async function finish(svc: ReturnType<typeof service>, id: string) {
-  for (let i = 0; i < 20; i++) {
+  const deadline = Date.now() + watchdogMs(2_000);
+  for (;;) {
     const status = await svc.status(CALLER, id);
     if (!status.ok) throw new Error(status.code);
     if (status.job.terminal && status.job.cleanup.state === "released") return status.job;
+    if (Date.now() >= deadline) break;
     await Bun.sleep(5);
   }
   throw new Error("the job did not finish");

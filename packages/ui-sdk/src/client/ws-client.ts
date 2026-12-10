@@ -63,7 +63,7 @@ export const LIVENESS_RESPONSE_MS = 5_000;
  * wait on it forever: no probe runs on a socket that never opened, and
  * `reconnectNow()` does nothing while one is connecting.
  */
-export const CONNECT_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 10_000;
 
 /** Close code for a socket this client abandoned as half-open. */
 export const STALE_SOCKET_CLOSE_CODE = 4000;
@@ -714,8 +714,4 @@ export class BrainUiClient {
       this.connect();
     }, delay);
   }
-}
-
-export function createBrainUiClient(options: BrainUiClientOptions): BrainUiClient {
-  return new BrainUiClient(options);
 }

@@ -32,6 +32,7 @@ import {
 } from "../src/server/worker-identity-reader.js";
 import { processStateLedger } from "../src/server/worker-state-budget.js";
 import { hostOutputStagingLimits } from "../src/server/worker-state-limits.js";
+import { until } from "../../../tests/helpers/until.js";
 
 if (process.getuid?.() !== 21001 || !existsSync("/usr/local/bin/identity-helper"))
   throw Error("IDENTITY_QUALIFICATION_REQUIRES_DISPOSABLE_CONTAINER_SERVER_UID");
@@ -43,13 +44,6 @@ chmodSync(brain, 0o2775);
 const MIB = 1024 * 1024;
 let cases = 0;
 const sleep = (ms: number) => Bun.sleep(ms);
-async function until(condition: () => boolean, label: string, timeout = 5000) {
-  const deadline = Date.now() + timeout;
-  while (!condition()) {
-    if (Date.now() >= deadline) throw Error(label);
-    await sleep(20);
-  }
-}
 function workerPids(): number[] {
   return readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))

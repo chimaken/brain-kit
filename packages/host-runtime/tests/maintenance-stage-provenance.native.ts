@@ -1,6 +1,7 @@
 /** Observe only the existing disposable manager's stage and reader authority. */
 import { createHash } from "node:crypto";
 import { expect } from "bun:test";
+import { until } from "../../../tests/helpers/until.js";
 import {
   chmodSync,
   existsSync,
@@ -409,12 +410,14 @@ sys.exit(0 if r["declaredOutput"] in ["written","not-requested"] else 2)
       peerStderr = new Response(listener.stderr).text();
     let result: unknown;
     try {
-      const deadline = Date.now() + 5000;
-      while (!attempt(() => lstatSync(ready)).hasOwnProperty("value")) {
-        if (Date.now() > deadline || listener.exitCode !== null)
-          throw Error("MAINTENANCE_PEER_LISTENER_NOT_READY");
-        await Bun.sleep(10);
-      }
+      await until(
+        () => {
+          if (listener.exitCode !== null) throw Error("MAINTENANCE_PEER_LISTENER_NOT_READY");
+          return attempt(() => lstatSync(ready)).hasOwnProperty("value");
+        },
+        "MAINTENANCE_PEER_LISTENER_NOT_READY",
+        5_000,
+      );
       try {
         const readable = await runMaintenanceWorker({
           brainPath: brain,

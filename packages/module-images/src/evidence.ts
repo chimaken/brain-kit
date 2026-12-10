@@ -62,16 +62,13 @@ export const POLICY_PREFERENCE = [
 ] as const;
 
 /** Gemini fallbacks, in the order the public arenas put them (as of 2026-08-17). */
-export const MEASURED_FALLBACK = [
+const MEASURED_FALLBACK = [
   "gemini-3.1-flash-image",
   "gemini-3-pro-image",
   "gemini-3.1-flash-lite-image",
 ] as const;
 
 export const DEFAULT_PREFERENCE: readonly string[] = [...POLICY_PREFERENCE, ...MEASURED_FALLBACK];
-
-/** The model an ordinary request gets when OpenAI is available. */
-export const DEFAULT_MODEL = POLICY_PREFERENCE[0];
 
 /**
  * The quick-illustration tier: a throwaway picture where fidelity is not the
@@ -88,12 +85,7 @@ export const DRAFT_MODEL = "gemini-3.1-flash-lite-image";
  * and a 24-point edge on one row of one vendor's self-published table is not
  * enough to override a stated preference. Recorded here so the finding is not
  * lost, and so re-adding it is a decision rather than a rediscovery.
- */
-export const UNENCODED_EXCEPTIONS = {
-  stylization: { winner: "gemini-3-pro-image", over: "gpt-image-2", margin: "1054 vs 1030" },
-} as const;
-
-/**
+ *
  * Claims that did NOT survive checking, kept so they are not re-introduced:
  *
  * - "Gemini is better at text inside images." This module shipped that rule,
@@ -123,4 +115,3 @@ export const UNENCODED_EXCEPTIONS = {
  *   Elo over Nano Banana Pro. Two credible arenas, opposite verdicts: treated
  *   as roughly tied, which is why editing gets no exception entry.
  */
-export const NOT_ENCODED = null;

@@ -4,6 +4,7 @@
  * not a property an argv array can demonstrate.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -129,10 +130,7 @@ describe("aborting a wrapped spawn kills the process group", () => {
     await proc.exited;
 
     // The grandchild is what a plain `proc.kill()` would have left running.
-    const gone = Date.now() + 10_000;
-    while (alive(childPid) && Date.now() < gone) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => !alive(childPid), "grandchild process to exit", 10_000);
     expect(alive(childPid)).toBe(false);
   }, 30_000);
 
@@ -159,13 +157,18 @@ test("the environment variable name is the one the packages document", () => {
  * reports alive for as long as this test's own process group lives.
  */
 async function childPidFrom(path: string): Promise<number> {
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const text = existsSync(path) ? readFileSync(path, "utf-8").trim() : "";
-    if (/^[1-9]\d*$/.test(text)) return Number(text);
-    if (Date.now() > deadline) throw new Error(`no pid in ${path} after 10 s`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
+  let pid = 0;
+  await until(
+    () => {
+      const text = existsSync(path) ? readFileSync(path, "utf-8").trim() : "";
+      if (!/^[1-9]\d*$/.test(text)) return false;
+      pid = Number(text);
+      return true;
+    },
+    `pid in ${path}`,
+    10_000,
+  );
+  return pid;
 }
 
 /** `kill -0`: is this pid still there? */
@@ -211,10 +214,7 @@ describe("the cancellation helper", () => {
     killWrapped(proc, { wrapper, killer });
     await proc.exited;
 
-    const gone = Date.now() + 10_000;
-    while (alive(childPid) && Date.now() < gone) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => !alive(childPid), "grandchild process to exit", 10_000);
     expect(alive(childPid)).toBe(false);
 
     // SIGTERM is passed as TERM: the helper's interface takes a bare name.
@@ -293,10 +293,7 @@ describe("failures of the helper itself are not mistaken for success", () => {
     chmodSync(trapped, 0o755);
 
     const proc = Bun.spawn([trapped], { stdout: "ignore", stderr: "ignore" });
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(ready) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => existsSync(ready), "trapped child ready marker", 10_000);
 
     killWrapped(proc, {}, "SIGKILL");
     await proc.exited;

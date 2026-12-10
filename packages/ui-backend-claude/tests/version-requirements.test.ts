@@ -1,5 +1,6 @@
 import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -232,7 +233,7 @@ test("API prompt waits for a successful SDK handshake with a runtime requirement
     signal: new AbortController().signal,
     bridge: h.bridge,
   });
-  for (let n = 0; n < 100 && !complete; n++) await Bun.sleep(10);
+  await until(() => Boolean(complete), "SDK handshake callback", 1_000);
   expect(h.calls).toHaveLength(1);
   expect(h.released).toHaveLength(0);
   complete({});

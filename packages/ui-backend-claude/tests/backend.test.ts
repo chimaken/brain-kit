@@ -1,5 +1,6 @@
 import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
 import { expect, test, describe } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import type { query, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInfo, ServerMessage } from "@schlessera/brain-ui-sdk";
 import type {
@@ -674,15 +675,6 @@ const governedNativeTurn: Partial<StartTurnRequest> = {
 };
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
-
-/** Spin until `pred` holds, so a test never races a background acquire/emit. */
-async function until(pred: () => boolean, tries = 200): Promise<void> {
-  for (let i = 0; i < tries; i++) {
-    if (pred()) return;
-    await new Promise((r) => setTimeout(r, 1));
-  }
-  throw new Error("until: condition never became true");
-}
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;

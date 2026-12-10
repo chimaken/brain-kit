@@ -75,7 +75,7 @@ export function computeFingerprint(
   return createHash("sha256").update(input).digest("hex").slice(0, 16);
 }
 
-export interface DedupStats {
+interface DedupStats {
   checked: number;
   duplicates_found: number;
 }

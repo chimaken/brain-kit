@@ -7,7 +7,7 @@
  * The SDK bundles the Claude Code release it ships with, and the lockfile pins
  * the SDK, so a deployment built from this lockfile runs exactly that pair —
  * and bumping the SDK here fails this test until somebody re-runs
- * `scripts/measure-claude-runtime.ts` and updates the constant with its output
+ * `scripts/measure/measure-claude-runtime.ts` and updates the constant with its output
  * (docs/decisions/claude-code-runtime.md).
  *
  * The SDK is located the way the backend loads it: resolved from the
@@ -60,7 +60,7 @@ function runtimeDrift(
 }
 
 describe("the measured runtime", () => {
-  test("is the one installed — re-run scripts/measure-claude-runtime.ts when this fails", () => {
+  test("is the one installed — re-run scripts/measure/measure-claude-runtime.ts when this fails", () => {
     expect(runtimeDrift(MEASURED_RUNTIME, installed())).toEqual([]);
   });
 

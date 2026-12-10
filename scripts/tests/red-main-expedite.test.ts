@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { emptyRedMain, openRed, type RedFailure } from "../red-main";
+import { emptyRedMain, openRed, type RedFailure } from "../red-main/red-main";
 import {
   expeditedProblems,
   expeditedTests,
@@ -7,7 +7,7 @@ import {
   probeReceipt,
   PROBE_RECEIPT,
   type ProbeEvidence,
-} from "../red-main-expedite";
+} from "../red-main/red-main-expedite";
 
 const NOW = Date.parse("2026-07-12T00:00:00Z"),
   BASE = "b".repeat(40),

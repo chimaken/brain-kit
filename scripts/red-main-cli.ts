@@ -8,10 +8,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { changedFiles, planChecks, proofSelections, redMainSnapshot, workspaces } from "./ci-plan";
-import { githubServerTime, RedMainStore } from "./red-main-store";
-import { coordinate, type CoordinatorIO, type WorkflowRun } from "./red-main-coordinator";
-import { gateDecision, type Category } from "./red-main";
-import { PROBE_RECEIPT } from "./red-main-expedite";
+import { githubServerTime, RedMainStore } from "./red-main/red-main-store";
+import { coordinate, type CoordinatorIO, type WorkflowRun } from "./red-main/red-main-coordinator";
+import { gateDecision, type Category } from "./red-main/red-main";
+import { PROBE_RECEIPT } from "./red-main/red-main-expedite";
 import { gh as ghCommand } from "./lib/gh";
 
 const CLI_GH = {
@@ -57,7 +57,7 @@ export function isAncestor(ancestor: string, descendant: string, cwd = root): bo
 }
 
 /** Whether a failure belongs to the squash's own affected closure; null when the graph cannot say. */
-export function inClosure(
+function inClosure(
   sha: string,
   failure: { test: string | null; category: Category },
 ): boolean | null {

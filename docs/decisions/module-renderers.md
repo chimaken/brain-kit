@@ -8,7 +8,7 @@ module that adapts the editorial method of the MIT-licensed
 the brain-kit design system. The renderer seam and the module ship as one body of
 work, with no interim release where the module renders through hand-written
 SVG files and `<img>`. The design and its ordering are in
-[the plan](../plans/module-renderers.md), and the work in
+[the plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/module-renderers.md), and the work in
 [its epic](https://github.com/schlessera/brain-kit/issues/2079).
 
 This reverses the sentence "A module supplies data and CLI actions, never React
@@ -287,7 +287,7 @@ module therefore carries the notice in
 `packages/module-diagrams/LICENSE`, under a "Portions adapted from
 diagram-design" section after brain-kit's own MIT text. This adds nothing to the
 leakage gate: it already skips files named `LICENSE`
-(`const EXCLUDED_FILES`, `scripts/check-leakage.ts`), and every package's
+(`const EXCLUDED_FILES`, `scripts/checks/check-leakage.ts`), and every package's
 `LICENSE` already holds a real copyright line.
 
 Links to a public open-source project may contain its owner's handle,

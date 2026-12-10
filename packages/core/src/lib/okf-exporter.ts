@@ -15,7 +15,7 @@ import { assertScratchWritable, isInScratch, pruneScratch, writeScratchFile } fr
 import type { Taxonomy } from "./taxonomy.js";
 import { createWikiLinkResolver } from "./indexer/links.js";
 
-export interface OkfExportOptions {
+interface OkfExportOptions {
   root: string;
   taxonomy: Taxonomy;
   /** Repo-relative output directory. Defaults to `okf-dist`. */
@@ -28,7 +28,7 @@ export interface OkfExportOptions {
   copyAssets?: boolean;
 }
 
-export interface OkfDegradedLink {
+interface OkfDegradedLink {
   file: string;
   link: string;
 }
@@ -45,7 +45,7 @@ export interface OkfExportReport {
   warnings: string[];
 }
 
-export interface OkfCheckIssue {
+interface OkfCheckIssue {
   severity: "error" | "warning";
   path: string;
   message: string;

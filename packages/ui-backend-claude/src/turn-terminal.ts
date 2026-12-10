@@ -21,7 +21,7 @@ export interface TurnRefusal {
 }
 
 /** The worker hooks the terminal waits for and consults, bound once the SDK turn is built. */
-export interface TurnTerminalWorker {
+interface TurnTerminalWorker {
   finishWorker?: () => Promise<void>;
   workerFailure?: () => TurnFailure | undefined;
   workerStartFailure?: () => unknown;
@@ -271,7 +271,7 @@ export class TurnFailureEscape {
   }
 }
 
-export interface TurnTerminalInputs {
+interface TurnTerminalInputs {
   frames: TurnFrames;
   /** The host's own cancellation signal. */
   hostSignal: AbortSignal;

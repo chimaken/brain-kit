@@ -70,7 +70,7 @@ interface RawJob {
   labels?: string[];
   steps?: RawStep[];
 }
-export interface TimingJob {
+interface TimingJob {
   id: number;
   name: string;
   category: string;
@@ -145,7 +145,7 @@ const CATEGORIES = [
 const SHA = /^[a-f0-9]{40}$/;
 const validSeconds = (x: unknown): x is number =>
   typeof x === "number" && Number.isFinite(x) && x >= 0;
-export function category(name: string): string {
+function category(name: string): string {
   return name
     .replace(/ \(.*\)$/, "")
     .replace(/^(?:integrated or exhaustive proof|draft gates)$/, "proof");

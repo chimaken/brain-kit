@@ -87,7 +87,6 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
   // Once the app has connected, never unmount the UI again — an intermittent
   // drop must not destroy rendered chat state. Show a banner instead.
   const [connectedRoot, setConnectedRoot] = useState<BrainUiRoot | null>(null);
-  const everConnected = connectedRoot === root;
 
   const supported = useLocalCaptureSupport();
   const [captureRoot, setCaptureRoot] = useState<BrainUiRoot | null>(null);
@@ -101,18 +100,20 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
     workers?.addEventListener?.("controllerchange", update);
     return () => workers?.removeEventListener?.("controllerchange", update);
   }, [root]);
-  useEffect(() => {
-    if (vpnStatus === "connected" && captureRoot !== root) setConnectedRoot(root);
-  }, [vpnStatus, root, captureRoot]);
+  if (vpnStatus === "connected" && captureRoot !== root && connectedRoot !== root) {
+    setConnectedRoot(root);
+  }
+  const everConnected =
+    connectedRoot === root || (vpnStatus === "connected" && captureRoot !== root);
   const canCapture =
     supported === true && root.partitions !== null && root.localCapture?.durable === true;
   const localMode =
     captureRoot === root ||
     (!everConnected && vpnStatus === "unreachable" && controlled && canCapture);
+  if (localMode && captureRoot !== root) {
+    setCaptureRoot(root);
+  }
   const { successfulProbeCount, localStatus } = useVpnStatus(localMode);
-  useEffect(() => {
-    if (localMode) setCaptureRoot(root);
-  }, [root, localMode]);
 
   const pushRebind = useRef(newPushRebind());
 

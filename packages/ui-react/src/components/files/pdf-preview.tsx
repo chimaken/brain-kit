@@ -30,13 +30,29 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
   const [doc, setDoc] = useState<PdfDocument | null>(null);
   // Bumped when the worker under the open document goes away, to open it again.
   const [attempt, setAttempt] = useState(0);
+  const [prevOpenKey, setPrevOpenKey] = useState({
+    rawUrl,
+    mtime: content.mtime,
+    root,
+    attempt,
+  });
+  if (
+    prevOpenKey.rawUrl !== rawUrl ||
+    !Object.is(prevOpenKey.mtime, content.mtime) ||
+    prevOpenKey.root !== root ||
+    prevOpenKey.attempt !== attempt
+  ) {
+    setPrevOpenKey({ rawUrl, mtime: content.mtime, root, attempt });
+    setDoc(null);
+  }
   const unsupported = useRef(onUnsupported);
-  unsupported.current = onUnsupported;
+  useEffect(() => {
+    unsupported.current = onUnsupported;
+  }, [onUnsupported]);
 
   useEffect(() => {
     let cancelled = false;
     let opened: PdfDocument | null = null;
-    setDoc(null);
     const reopen = () => {
       if (!cancelled) setAttempt((n) => n + 1);
     };
@@ -98,7 +114,9 @@ function PdfPages({
   const [ratio, setRatio] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState<number | null>(null);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,7 +182,9 @@ function PdfPage({
   const near = useNearViewport(boxRef);
   const [ratio, setRatio] = useState(placeholderRatio);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -234,7 +254,9 @@ function PdfPageViewer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

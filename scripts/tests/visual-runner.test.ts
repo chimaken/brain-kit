@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 import {
   chmod,
   copyFile,
@@ -99,9 +100,9 @@ async function invoke(
     await mkdir(dirname(alias), { recursive: true });
     await symlink(resolve(root, "packages", domain), alias);
   }
-  const git = Bun.which("git");
-  if (!git) throw new Error("visual runner source preparation requires Git");
-  await symlink(git, resolve(root, "commands/git"));
+  const gitBin = Bun.which("git");
+  if (!gitBin) throw new Error("visual runner source preparation requires Git");
+  await symlink(gitBin, resolve(root, "commands/git"));
   const gitEnv = {
     PATH: resolve(root, "commands"),
     HOME: root,
@@ -110,31 +111,18 @@ async function invoke(
     GIT_TEMPLATE_DIR: resolve(root, "template"),
   };
   await mkdir(resolve(root, "template"));
-  for (const args of [
-    ["init", "-q"],
-    ["add", "scripts", "packages", "package.json", "bun.lock", "tsconfig.json", "bunfig.toml"],
-    [
-      "-c",
-      "user.name=Odysseus",
-      "-c",
-      "user.email=odysseus@example.com",
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "commit.gpgSign=false",
-      "commit",
-      "-qm",
-      "owned wrapper source fixture",
-    ],
-  ]) {
-    const result = Bun.spawnSync([git, ...args], {
-      cwd: root,
-      env: gitEnv,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode) throw Error(result.stderr.toString());
-  }
+  runGit(root, "init", "-q", `--template=${resolve(root, "template")}`);
+  runGit(
+    root,
+    "add",
+    "scripts",
+    "packages",
+    "package.json",
+    "bun.lock",
+    "tsconfig.json",
+    "bunfig.toml",
+  );
+  runGit(root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "owned wrapper source fixture");
   const flock = Bun.which("flock");
   if (!flock) throw new Error("visual runner tests require flock");
   await symlink(flock, resolve(root, "commands/flock"));

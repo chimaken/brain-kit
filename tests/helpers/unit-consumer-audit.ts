@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { workspaces } from "../../scripts/ci-plan";
 import { discoverTests } from "../../scripts/test-shards";
+import { gitResult } from "../../packages/core/tests/git-fixture";
 
 export interface AuditedImport {
   importer: string;
@@ -22,12 +23,9 @@ export function auditUnitConsumers(
   root: string,
   browserEntrypoints: readonly string[],
 ): AuditedImport[] {
-  const git = Bun.spawnSync(
-    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (git.exitCode) throw new Error(new TextDecoder().decode(git.stderr));
-  const tracked = new Set(new TextDecoder().decode(git.stdout).split("\0").filter(Boolean));
+  const listed = gitResult(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z");
+  if (listed.code) throw new Error(listed.stderr);
+  const tracked = new Set(listed.stdout.split("\0").filter(Boolean));
   const paths = [...tracked].filter((path) => /\.[cm]?[jt]sx?$/.test(path));
   const tests = discoverTests(root, ["packages", "tests"]),
     leaves = new Set(tests);

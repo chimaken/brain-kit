@@ -6,7 +6,7 @@
 // one. These assertions pin the rule that keeps that from happening.
 
 import { describe, expect, test } from "bun:test";
-import { statusFor } from "../sync-project.ts";
+import { statusFor } from "../github/sync-project.ts";
 
 const labelled = (...names: string[]) => ({ labels: names.map((name) => ({ name })) });
 

@@ -34,12 +34,12 @@ interface MdNode {
 const parser = unified().use(remarkParse).use(remarkGfm);
 
 /** Which input a unit or section was cut from. */
-export type Side = "base" | "ours" | "theirs";
+type Side = "base" | "ours" | "theirs";
 
-export type UnitKind = "block" | "item" | "head" | "row" | "table" | "entry";
+type UnitKind = "block" | "item" | "head" | "row" | "table" | "entry";
 
 /** The table a head, a row or a whole table belongs to. */
-export interface TableShape {
+interface TableShape {
   /** The header's cells, normalized and joined: two tables with the same header are the same table. */
   key: string;
   /** Header row and delimiter row, as written. */
@@ -442,9 +442,9 @@ export function headingTexts(text: string): string[] {
 }
 
 /** Frontmatter nested deeper than this is left for a human. */
-export const MAX_FRONTMATTER_DEPTH = 64;
+const MAX_FRONTMATTER_DEPTH = 64;
 /** Nor one whose aliases expand it past this many values ("billion laughs"). */
-export const MAX_FRONTMATTER_VALUES = 100_000;
+const MAX_FRONTMATTER_VALUES = 100_000;
 
 /**
  * Why a frontmatter value cannot be merged, or null when it can. YAML
@@ -628,7 +628,7 @@ function isSuccessor(prev: Unit, next: Unit): boolean {
  * items of one list or two rows of one table. A row whose table did not come
  * with it gets its table's header, so it stays a row.
  */
-export function emitUnits(units: Unit[]): string {
+function emitUnits(units: Unit[]): string {
   let out = "";
   let prev: Unit | null = null;
   for (const unit of units) {
@@ -670,7 +670,7 @@ export function emitSection(heading: string, lead: string, units: Unit[]): strin
 }
 
 /** One section of the merged body, and whether it is a source section taken whole. */
-export interface OutSection {
+interface OutSection {
   key: string;
   text: string;
   /** Set when `text` is a source section verbatim: which one, and the key that followed it there. */

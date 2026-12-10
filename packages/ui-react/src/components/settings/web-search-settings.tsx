@@ -1,5 +1,5 @@
 import { Callout } from "@schlessera/brain-ui-kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { WebSearchConfig } from "../../lib/api-client.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { WebSearchChain } from "./web-search-chain.js";
@@ -37,38 +37,47 @@ export function WebSearchSection({
   const [keyDraft, setKeyDraft] = useState("");
   const [savedFlash, setSavedFlash] = useState(false);
 
-  const reload = useCallback(async () => {
-    const generation = lifetime.current;
-    try {
-      const next = await api.webSearchConfig();
-      if (generation !== lifetime.current) return;
-      setConfig(next);
-      onPresence?.(next.configured);
-      setError(null);
-    } catch (err) {
-      if (generation === lifetime.current) {
-        setError(err instanceof Error ? err.message : "Could not load web-search settings");
-        onPresence?.(true);
-      }
-    }
-  }, [api, onPresence]);
-
-  useEffect(() => {
-    lifetime.current++;
+  const [scope, setScope] = useState({ active, root, api, onPresence });
+  if (
+    scope.active !== active ||
+    scope.root !== root ||
+    scope.api !== api ||
+    scope.onPresence !== onPresence
+  ) {
+    setScope({ active, root, api, onPresence });
     setConfig(null);
-    onPresence?.(null);
     setError(null);
     setBusy(false);
     setOpenKey(null);
     setKeyDraft("");
     setSavedFlash(false);
-    if (active) void reload();
+  }
+
+  useEffect(() => {
+    const generation = ++lifetime.current;
+    onPresence?.(null);
+    if (active) {
+      void api
+        .webSearchConfig()
+        .then((next) => {
+          if (generation !== lifetime.current) return;
+          setConfig(next);
+          onPresence?.(next.configured);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (generation === lifetime.current) {
+            setError(err instanceof Error ? err.message : "Could not load web-search settings");
+            onPresence?.(true);
+          }
+        });
+    }
     const invalidate = () => {
       lifetime.current++;
       if (flashTimer.current !== null) clearTimeout(flashTimer.current);
     };
     return invalidate;
-  }, [active, root, reload, onPresence]);
+  }, [active, root, api, onPresence]);
 
   async function update(change: {
     enabled?: Record<string, boolean>;

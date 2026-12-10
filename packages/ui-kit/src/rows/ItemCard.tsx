@@ -208,7 +208,9 @@ function ActionsMenu({ title, actions }: { title: string; actions: readonly Item
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
-  items.current.length = actions.length;
+  useEffect(() => {
+    items.current.length = actions.length;
+  }, [actions.length]);
   useEffect(() => {
     if (open) items.current[0]?.focus();
   }, [open]);

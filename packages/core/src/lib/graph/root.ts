@@ -11,9 +11,9 @@ import type { GraphRoot } from "./types.js";
  * deliberately absent: it addresses a human arriving at the repo, not the
  * knowledge graph.
  */
-export const DEFAULT_ROOT_CANDIDATES = ["AGENTS.md", "CLAUDE.md"];
+const DEFAULT_ROOT_CANDIDATES = ["AGENTS.md", "CLAUDE.md"];
 
-export interface ResolveGraphRootOptions {
+interface ResolveGraphRootOptions {
   /** Brain repo root on disk. */
   root: string;
   /** Supplies `graph.root` from brain.config plus the wiki-link dir anchors. */

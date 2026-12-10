@@ -1,4 +1,4 @@
-// The rules of the citation checker, `scripts/check-citations.ts`, on in-memory
+// The rules of the citation checker, `scripts/checks/check-citations.ts`, on in-memory
 // trees, plus what holds for the real records: no citation into a private
 // repository, and the convention's own example is a citation that passes.
 //
@@ -21,7 +21,7 @@ import {
   failing as failsCheck,
   rewriteRecords,
   summarize,
-} from "../scripts/check-citations.ts";
+} from "../scripts/checks/check-citations.ts";
 
 /** An in-memory tree, so the rules are exercised without touching real files. */
 function tree(files: Record<string, string>): Tree {
@@ -62,7 +62,11 @@ describe("all documentation", () => {
   });
 
   test("the convention's own example is a symbol-only citation that holds", () => {
-    for (const file of ["AGENTS.md", "docs/decisions/README.md", "scripts/check-citations.ts"]) {
+    for (const file of [
+      "AGENTS.md",
+      "docs/decisions/README.md",
+      "scripts/checks/check-citations.ts",
+    ]) {
       const text = readFileSync(join(ROOT, file), "utf8");
       const example = text.match(/\(`enforcementHook`, `[^`]+`\)/)?.[0];
       expect({ file, example }).toEqual({
@@ -76,11 +80,14 @@ describe("all documentation", () => {
 
   test("bun run lint runs the checker on every PR, which accepts the root lint passes", () => {
     expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "CITATIONS_IN_LINT").toContain(
-      '"check-citations.ts"',
+      '"checks/check-citations.ts"',
     );
-    const run = Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ROOT], {
-      cwd: ROOT,
-    });
+    const run = Bun.spawnSync(
+      [process.execPath, join(ROOT, "scripts/checks/check-citations.ts"), ROOT],
+      {
+        cwd: ROOT,
+      },
+    );
     expect(run.stdout.toString().trim()).toBe(summarize(checkRecords()).join("\n").trim());
   });
 });
@@ -401,7 +408,9 @@ describe("what the check cannot verify is reported, not skipped", () => {
   });
 
   test("the command prints the summary of the real records (#303)", () => {
-    const run = Bun.spawnSync(["bun", join(ROOT, "scripts/check-citations.ts")], { cwd: ROOT });
+    const run = Bun.spawnSync(["bun", join(ROOT, "scripts/checks/check-citations.ts")], {
+      cwd: ROOT,
+    });
     const expected = summarize(checkRecords()).join("\n");
     expect(expected).toContain("citation(s):");
     expect(run.stdout.toString().trim()).toBe(expected.trim());
@@ -663,7 +672,7 @@ describe("--write converts line citations to symbol-only form", () => {
     writeFileSync(docPath, "See (`sailHome`, `src/voyage.ts:2-4`).\n");
     expect(Bun.spawnSync(["git", "init", "--quiet"], { cwd: dir }).exitCode).toBe(0);
     const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ...args], {
+      Bun.spawnSync([process.execPath, join(ROOT, "scripts/checks/check-citations.ts"), ...args], {
         cwd: ROOT,
         stdout: "pipe",
         stderr: "pipe",

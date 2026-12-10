@@ -1,7 +1,7 @@
 /**
  * The schema attribution's counting rules, asserted (#155, D47).
  *
- * `scripts/attribute-show-block-schema.ts` produces the figures D47 quotes
+ * `scripts/measure/attribute-show-block-schema.ts` produces the figures D47 quotes
  * about what `show_block`'s schema spends, and a counting hole there is a
  * confident wrong number. So the columns are asserted as values worked out by
  * hand on fixtures that exercise the hard cases — descriptions inside arrays,
@@ -28,7 +28,7 @@ import {
   sharingSaving,
   stripProse,
   variantsOf,
-} from "../scripts/attribute-show-block-schema.ts";
+} from "../scripts/measure/attribute-show-block-schema.ts";
 
 /** An enum long enough that sharing it would pay at enough sites. */
 const SHARED = {

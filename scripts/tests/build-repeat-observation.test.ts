@@ -20,6 +20,7 @@ import {
 } from "../build-repeat-observation";
 import { buildReceipt } from "../build-receipt";
 import { BUILD_INPUTS, copyScriptClosure } from "../../tests/helpers/script-closure";
+import { git } from "../../packages/core/tests/git-fixture";
 
 const repo = resolve(import.meta.dir, "../..");
 function fixture() {
@@ -37,36 +38,10 @@ function fixture() {
   write("packages/raft/tsconfig.build.json", "{}");
   write("packages/raft/src/index.ts", "export const cargo = 1;\n");
   symlinkSync(join(repo, "node_modules"), join(root, "node_modules"), "dir");
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync(
-      ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args],
-      {
-        cwd: root,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-        env: {
-          ...process.env,
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_SYSTEM: "/dev/null",
-        },
-      },
-    );
-    expect(child.exitCode, child.stderr.toString()).toBe(0);
-  };
-  git("init", "--template=");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.com",
-    "commit",
-    "-m",
-    "Record the raft fixture",
-  );
-  return { root, write, git };
+  git(root, "-c", "core.hooksPath=/dev/null", "init", "--template=");
+  git(root, "-c", "core.hooksPath=/dev/null", "add", ".");
+  git(root, "-c", "core.hooksPath=/dev/null", "commit", "-m", "Record the raft fixture");
+  return { root, write };
 }
 
 test("output identity observes actual path, mode and bytes and refuses aliases", () => {
@@ -108,12 +83,26 @@ test("output identity observes actual path, mode and bytes and refuses aliases",
 });
 
 test("fixed workload context observes real source changes without executing Git hooks or inferring cleanliness", () => {
-  const { root, write, git } = fixture();
+  const { root, write } = fixture();
   try {
     write("observer-hook.sh", '#!/bin/sh\ntouch "git-observer-hook-ran"\n');
     chmodSync(join(root, "observer-hook.sh"), 0o755);
-    git("config", "core.fsmonitor", join(root, "observer-hook.sh"));
-    git("config", "filter.observer.clean", join(root, "observer-hook.sh"));
+    git(
+      root,
+      "-c",
+      "core.hooksPath=/dev/null",
+      "config",
+      "core.fsmonitor",
+      join(root, "observer-hook.sh"),
+    );
+    git(
+      root,
+      "-c",
+      "core.hooksPath=/dev/null",
+      "config",
+      "filter.observer.clean",
+      join(root, "observer-hook.sh"),
+    );
     write(".gitattributes", "*.ts filter=observer\n");
     const original = observedBuildContext(root, ["raft"]);
     expect(original.state, "REAL_GIT_SOURCE_AND_COMPILER_ENTRY_CONTEXT_AVAILABLE").toBe("known");

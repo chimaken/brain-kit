@@ -10,11 +10,11 @@ import { bashCommand } from "@schlessera/brain-ui-sdk/internal";
  * `updatedInput` and NO decision still rewrites the call, and the rewritten
  * input is what the permission path then sees (measured for #124, and
  * against the runtime MEASURED_RUNTIME names by
- * scripts/measure-claude-runtime.ts). The
+ * scripts/measure/measure-claude-runtime.ts). The
  * grant was therefore a side effect, and under an enforced allowlist it is the
  * side effect that gets dropped — the rewrite, which is the point, stays.
  */
-export interface RewriteHookOptions {
+interface RewriteHookOptions {
   /**
    * Whether this hook may grant the call outright. False when the turn
    * declared `enforceAllowedTools` and the tool is not on its allowlist: the
@@ -33,7 +33,7 @@ export interface RewriteHookOptions {
    * command that raises a per-use confirmation: matching PreToolUse hooks run
    * in parallel, each sees the ORIGINAL input, and the `updatedInput` of
    * whichever finishes last is what executes (measured for #145, and against
-   * MEASURED_RUNTIME by scripts/measure-claude-runtime.ts). A rewrite of the
+   * MEASURED_RUNTIME by scripts/measure/measure-claude-runtime.ts). A rewrite of the
    * original could therefore land over an approved edit of it.
    */
   leaveAlone?: (input: unknown) => boolean;

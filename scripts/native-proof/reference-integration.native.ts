@@ -46,7 +46,7 @@ import { poolIo, poolIoDelta, type PoolIo } from "./pool-io.js";
  * names the worst of the four measurements beside it. Health and WebSocket samples cover every
  * turn from its message to its settled idle status.
  */
-export const INTEGRATED_TOLERANCES = Object.freeze({
+const INTEGRATED_TOLERANCES = Object.freeze({
   /** Measured p95 2.3–6.1 ms, max 9.7–86.4 ms. */
   healthP95Ms: 50,
   healthMaxMs: 500,

@@ -96,7 +96,7 @@ export function savedModel(entries: FileEntry[]): { provider: string; id: string
 }
 
 /** The host-only parts of a session's environment, never serialized into its worker. */
-export type PiWorkerHostEnv = Pick<
+type PiWorkerHostEnv = Pick<
   SessionEnv,
   | "workerSandbox"
   | "workerProviderMasks"
@@ -108,7 +108,7 @@ export type PiWorkerHostEnv = Pick<
   | "toolExecution"
 >;
 
-export interface PiWorkerAdmissionRequest {
+interface PiWorkerAdmissionRequest {
   backend: CreatePiBackendOptions;
   env: SessionEnv;
   declared: Model<any> | undefined;
@@ -122,7 +122,7 @@ export interface PiWorkerAdmissionRequest {
 }
 
 /** An admitted worker: what it may receive and the reservation that admitted it. */
-export interface PiWorkerAdmission {
+interface PiWorkerAdmission {
   agentDir: string;
   /** Native agent state files the worker receives, by name; syncAuth keeps auth.json current. */
   agentFiles: Record<string, string>;
@@ -328,7 +328,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
   };
 }
 
-export interface PiWorkerLaunchRequest {
+interface PiWorkerLaunchRequest {
   prepared?: () => void;
   backend: CreatePiBackendOptions;
   env: SessionEnv;
@@ -342,7 +342,7 @@ export interface PiWorkerLaunchRequest {
 }
 
 /** A started worker, its resolved sandbox and the note its agent reads. */
-export interface LaunchedPiWorker {
+interface LaunchedPiWorker {
   child: LaunchedWorker;
   sandbox: WorkerSandbox;
   sandboxNote: string;
@@ -681,7 +681,7 @@ export async function launchPiWorker(request: PiWorkerLaunchRequest): Promise<La
   return { child, sandbox, sandboxNote, turnTemp };
 }
 
-export interface PiWorkerSupervision {
+interface PiWorkerSupervision {
   /** Frees the worker's turn temp once; a refused close is retried by the next call. */
   closeTurnTemp(): Promise<void>;
   /** Locks the worker holds, by lock id; all are released when it exits. */

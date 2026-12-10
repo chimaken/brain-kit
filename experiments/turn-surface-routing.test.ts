@@ -10,15 +10,15 @@ import {
   scoreCalls,
   serializedTurn,
   type Arm,
-} from "../scripts/turn-surface-routing.js";
+} from "../scripts/measure/turn-surface-routing.js";
 import {
   connectBrainSurface,
   createFixture,
   fixtureTurn,
   scriptedAnswers,
   STABLE_BRIDGE_ROSTER,
-} from "../scripts/turn-surface-fixture.js";
-import { measureKeyless } from "../scripts/measure-turn-surface-keyless.js";
+} from "../scripts/measure/turn-surface-fixture.js";
+import { measureKeyless } from "../scripts/measure/measure-turn-surface-keyless.js";
 
 const BLOCK = "mcp__brain-ui__show_block";
 const quote = { block: { kind: "quote", quote: "Inspect the mast before sailing." } };

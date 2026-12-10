@@ -73,6 +73,10 @@ const header: CSSProperties = {
 };
 
 export function ImageEditorFrame(p: ImageEditorFrameProps) {
+  return <ImageEditorFrameView {...p} />;
+}
+
+function ImageEditorFrameView({ stageRef, ...p }: ImageEditorFrameProps) {
   const titleId = useId();
   const subtitleId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -169,7 +173,7 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
         </div>
 
         <div
-          ref={p.stageRef}
+          ref={stageRef}
           style={{
             position: "relative",
             display: "flex",

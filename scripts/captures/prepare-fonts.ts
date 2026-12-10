@@ -24,7 +24,7 @@ const TRANSIENT_ERROR_CODES = new Set([
   "UND_ERR_SOCKET",
 ]);
 
-export interface PrepareFontCacheOptions {
+interface PrepareFontCacheOptions {
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;

@@ -24,7 +24,7 @@ export const NO_ANSWER_CLASS = "no-answer";
 export const MIN_POOL = 20;
 
 /** MRR is cut at this rank. */
-export const MRR_CUTOFF = 10;
+const MRR_CUTOFF = 10;
 
 export type EvalMode = "fts" | "vector" | "hybrid";
 
@@ -71,7 +71,7 @@ const selectSchema = z
   .strict()
   .refine((s) => s.after === undefined || s.before === undefined, "give after or before, not both");
 
-export type Selector = z.infer<typeof selectSchema>;
+type Selector = z.infer<typeof selectSchema>;
 
 /** Whether `value` is a date the set format accepts (as for the header's `now`). */
 export function parseEvalDate(value: string): boolean {
@@ -131,7 +131,7 @@ export class EvalSetError extends Error {
   }
 }
 
-export interface ParsedSet {
+interface ParsedSet {
   header: SetHeader | null;
   queries: EvalQuery[];
 }
@@ -369,10 +369,10 @@ export function aggregate(mode: EvalMode, outcomes: QueryOutcome[], ks: number[]
 }
 
 /** A query this long or longer is contamination on its own when a document quotes it. */
-export const CONTAMINATION_MIN_WORDS = 4;
+const CONTAMINATION_MIN_WORDS = 4;
 
 /** This many of the set's queries in one document is contamination at any length. */
-export const CONTAMINATION_MIN_QUERIES = 3;
+const CONTAMINATION_MIN_QUERIES = 3;
 
 /** Lowercase with every whitespace run collapsed to one space. */
 function normalizeText(text: string): string {
@@ -500,7 +500,7 @@ export function selectPaths(
 }
 
 /** The largest `--budgets` value accepted, in tokens. */
-export const MAX_BUDGET = 1_000_000;
+const MAX_BUDGET = 1_000_000;
 
 /** Parse `--budgets 1000,4000,8000` into sorted, distinct positive integers up to MAX_BUDGET. */
 export function parseBudgets(raw: string): number[] {

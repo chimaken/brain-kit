@@ -3,6 +3,7 @@ import {
   prepareFixtureWorkerSandbox as prepareWorkerSandbox,
 } from "./helpers/worker-startup-view-fixture.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   appendFileSync,
   existsSync,
@@ -402,9 +403,11 @@ describe("turn temp (#1655, #1703)", () => {
         worker.state?.close();
       });
       const state = worker.state!.root;
-      const deadline = Date.now() + 5_000;
-      while (!existsSync(join(state, "transcript.jsonl")) && Date.now() < deadline)
-        await Bun.sleep(10);
+      await until(
+        () => existsSync(join(state, "transcript.jsonl")),
+        "worker transcript.jsonl",
+        5_000,
+      );
       expect(readFileSync(join(state, "transcript.jsonl"), "utf8")).toBe("Calypso: private.");
       // No exclusion: only the mount boundary keeps the promotion out of runtime state.
       const p = promoter({ brain: f.brain, tmp: worker.turnTemp!.root });

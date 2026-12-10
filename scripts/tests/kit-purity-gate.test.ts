@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { scanKit, scanSource } from "../check-kit-purity.ts";
+import { scanKit, scanSource } from "../checks/check-kit-purity.ts";
 
 const VIOLATIONS: [string, number, string][] = [
   [
@@ -89,7 +89,7 @@ describe("ui-kit purity gate", () => {
       ).toEqual(files.map((file) => ({ file, line: 2, column: 1, rule: 2, symbol: "fetch" })));
       for (const finding of findings) expect(finding.message).toContain("prop");
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-kit-purity.ts"), root],
+        cmd: [process.execPath, resolve(import.meta.dir, "../checks/check-kit-purity.ts"), root],
         stdout: "pipe",
         stderr: "pipe",
       });

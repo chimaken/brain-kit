@@ -23,7 +23,7 @@ import { acknowledgedPropagation } from "./propagation-state.js";
 /** Milliseconds per day. */
 const MS_PER_DAY = 86_400_000;
 
-export interface AuditOptions {
+interface AuditOptions {
   /** Explicit canonical automation policy; audit only reads matching Markdown receipts. */
   propagationConfig?: PropagationConfig;
   /** Wall clock to measure ages against — injected for deterministic tests. */
@@ -102,7 +102,7 @@ export function loadAuditDocs(db: Database): AuditDoc[] {
     .all() as AuditDoc[];
 }
 
-export interface StaleDoc {
+interface StaleDoc {
   doc: AuditDoc;
   ageDays: number;
   threshold: number;
@@ -240,7 +240,7 @@ function canonicalDoc(docs: AuditDoc[], taxonomy: Taxonomy, key: string): AuditD
   return doc && doc.status !== "archived" ? doc : null;
 }
 
-export interface BudgetOverrun {
+interface BudgetOverrun {
   doc: AuditDoc;
   key: string;
   tokens: number;
@@ -263,7 +263,7 @@ export function findBudgetOverruns(docs: AuditDoc[], taxonomy: Taxonomy): Budget
   return over;
 }
 
-export interface OverdueReview {
+interface OverdueReview {
   doc: AuditDoc;
   /** The day the review was due. */
   due: string;
@@ -305,7 +305,7 @@ export function findOverdueReviews(
   return [...overdue.values()];
 }
 
-export interface PastDate {
+interface PastDate {
   /** 1-based line number in `text`. */
   line: number;
   /** The earliest ISO date on the line. */
@@ -356,7 +356,7 @@ function bodyLineOffset(root: string | undefined, doc: AuditDoc): number | null 
   }
 }
 
-export interface FactDrift {
+interface FactDrift {
   doc: AuditDoc;
   key: string;
   found: string;
@@ -513,7 +513,7 @@ export const REPEATED_TEXT_MIN_CHARS = 200;
 /** A paragraph found in at least this many documents is reported as repeated. */
 export const REPEATED_TEXT_MIN_DOCS = 5;
 
-export interface RepeatedText {
+interface RepeatedText {
   /** The paragraph, whitespace collapsed. */
   text: string;
   /** The documents that carry it, in path order. */
@@ -548,7 +548,7 @@ function candidateParagraphs(content: string): string[] {
  * another non-archived document shares, with the paths of the others. An
  * archived copy is history, not a second current document.
  */
-export function findDuplicateTitles(docs: AuditDoc[]): Array<{ doc: AuditDoc; others: string[] }> {
+function findDuplicateTitles(docs: AuditDoc[]): Array<{ doc: AuditDoc; others: string[] }> {
   const byTitle = new Map<string, AuditDoc[]>();
   for (const doc of docs) {
     if (doc.status === "archived") continue;
@@ -621,10 +621,10 @@ export function findRepeatedText(docs: AuditDoc[]): RepeatedText[] {
 }
 
 /** Examples a grouped finding carries, at most. */
-export const MARKER_EXAMPLES = 3;
+const MARKER_EXAMPLES = 3;
 
 /** `[TODO: …]` and `[VERIFY: …]` markers, each list in source order. */
-export function findMarkers(content: string): { todo: string[]; verify: string[] } {
+function findMarkers(content: string): { todo: string[]; verify: string[] } {
   return {
     todo: content.match(/\[TODO:[^\]]*\]/g) ?? [],
     verify: content.match(/\[VERIFY:[^\]]*\]/g) ?? [],
@@ -638,7 +638,7 @@ function markerSummary(kind: string, markers: string[]): string {
   return `${counted}${markers.length > shown.length ? `, the first ${shown.length}` : ""}: ${shown.join(", ")}`;
 }
 
-export interface BrokenLink {
+interface BrokenLink {
   doc: AuditDoc;
   /** The wiki-link target as written, anchor included. */
   target: string;
@@ -650,7 +650,7 @@ export interface BrokenLink {
  * link with the resolver and alias rules `brain validate` uses, so the two
  * agree about which links are broken, and `brain stats` counts the same rows.
  */
-export function findBrokenLinks(db: Database, docs: AuditDoc[]): BrokenLink[] {
+function findBrokenLinks(db: Database, docs: AuditDoc[]): BrokenLink[] {
   const byId = new Map(docs.map((d) => [d.id, d]));
   const rows = db.prepare("SELECT source_id, target FROM links WHERE target_id IS NULL").all() as {
     source_id: number;
@@ -665,7 +665,7 @@ export function findBrokenLinks(db: Database, docs: AuditDoc[]): BrokenLink[] {
   return broken.sort((a, b) => order(a.doc.path, b.doc.path) || order(a.target, b.target));
 }
 
-export interface AuditTotals {
+interface AuditTotals {
   errors: number;
   warnings: number;
   infos: number;

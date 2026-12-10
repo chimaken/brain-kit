@@ -25,13 +25,13 @@
 import { resolve } from "node:path";
 
 export const PARTITIONS = [
-  "tsconfig.check.package-tests.json",
-  "tsconfig.check.runtime-tests.json",
-  "tsconfig.check.server-tests.json",
-  "tsconfig.check.ui.json",
-  "tsconfig.check.scripts.json",
-  "tsconfig.check.tests.json",
-  "tsconfig.check.experiments.json",
+  "tsconfig/package-tests.json",
+  "tsconfig/runtime-tests.json",
+  "tsconfig/server-tests.json",
+  "tsconfig/ui.json",
+  "tsconfig/scripts.json",
+  "tsconfig/tests.json",
+  "tsconfig/experiments.json",
 ] as const;
 
 /** Partitions checked at once. Each peaks near 2.2 GiB, so two stay well under the old single 6 GiB heap. */

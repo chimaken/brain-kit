@@ -35,12 +35,14 @@ export function SyncPolicyReview({ frame }: { frame: SyncPolicyReviewFrame }) {
   const root = useBrainUiRoot();
   const [review, setReview] = useState(frame.review);
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [submitted, setSubmitted] = useState(false);
   const sent = useRef(false),
     receipt = useRef<HTMLDivElement>(null);
   async function decide(approve: boolean) {
     if (sent.current || busy || review.state !== "pending") return;
     sent.current = true;
+    setSubmitted(true);
     setBusy(true);
     setError("");
     try {
@@ -69,7 +71,7 @@ export function SyncPolicyReview({ frame }: { frame: SyncPolicyReviewFrame }) {
       queueMicrotask(() => receipt.current?.focus({ preventScroll: true }));
     }
   }
-  const pending = review.state === "pending" && !busy && !sent.current;
+  const pending = review.state === "pending" && !busy && !submitted;
   return (
     <div
       data-sync-policy-review

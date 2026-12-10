@@ -102,7 +102,7 @@ export function namespaceComplete(rows: readonly MountRow[]): boolean {
   );
 }
 
-export type Resolution = { row: MountRow } | { ambiguous: string };
+type Resolution = { row: MountRow } | { ambiguous: string };
 
 /**
  * The kernel's walk through mount points for a symlink-free absolute name:

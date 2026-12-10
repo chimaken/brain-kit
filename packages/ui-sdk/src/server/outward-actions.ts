@@ -20,7 +20,7 @@ export interface OutwardClassification {
   opaque?: true;
 }
 /** Neither shipped backend supplies built-in mail/calendar/booking/payment MCP descriptors. */
-export const BUILTIN_OUTWARD_MCP_DESCRIPTORS: readonly {
+const BUILTIN_OUTWARD_MCP_DESCRIPTORS: readonly {
   tool: string;
   target: string;
   effect: string;

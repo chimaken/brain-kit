@@ -1,5 +1,6 @@
 /** Real fork/FIFO ordering controls. Surrogates prove ordering, not historical allocation or frequency. */
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { until as waitUntil } from "../../../tests/helpers/until.js";
 import * as fs from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -128,12 +129,12 @@ function controlLabelRead(read: () => string): () => void {
   };
 }
 async function until(predicate: () => boolean, ms = 2000): Promise<boolean> {
-  const deadline = performance.now() + ms;
-  while (performance.now() < deadline) {
-    if (predicate()) return true;
-    await Bun.sleep(2);
+  try {
+    await waitUntil(predicate, "condition", ms);
+    return true;
+  } catch {
+    return predicate();
   }
-  return predicate();
 }
 const outerProgram = String.raw`
 import os,sys,signal,threading

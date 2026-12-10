@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { proofCadence, planChecks, proofSelections } from "../ci-plan";
-import { requireCandidate, validateCandidate } from "../candidate-proof";
+import { requireCandidate, validateCandidate } from "../merge/candidate-proof";
 import type { API } from "../proof-api";
 
 const actual = {

@@ -21,9 +21,9 @@ import { assess } from "./sync/assess.js";
 import { matchesAnyPattern } from "./tool-leftovers.js";
 
 /** The class a policy gives a file, as far as the lists decide it: null is sync's ordinary rules. */
-export type MediaListClass = "TRACK" | "ARTIFACT" | "SENSITIVE" | null;
+type MediaListClass = "TRACK" | "ARTIFACT" | "SENSITIVE" | null;
 
-export interface MediaMatch {
+interface MediaMatch {
   path: string;
   /** Bytes on disk, or null when the file is gone or unreadable. */
   bytes: number | null;

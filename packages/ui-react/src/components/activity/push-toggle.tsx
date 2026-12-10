@@ -18,13 +18,17 @@ export function PushToggle() {
   const lifetime = useRef(new AbortController());
   const [state, setState] = useState<PushState>("unsupported");
   const [busy, setBusy] = useState(false);
+  const [prevKey, setPrevKey] = useState({ root, api });
+  if (prevKey.root !== root || prevKey.api !== api) {
+    setPrevKey({ root, api });
+    setState("unsupported");
+    setBusy(false);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     lifetime.current = controller;
-    setState("unsupported");
-    setBusy(false);
     void (async () => {
       if (
         !("Notification" in window) ||

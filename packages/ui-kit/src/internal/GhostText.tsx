@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 
 import { color, font } from "../tokens.js";
 
@@ -368,31 +360,47 @@ export function ghostLength(
   return previous ?? hint ?? typical;
 }
 
+function shallowEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+  const keysA = Object.keys(a as Record<string, unknown>);
+  const keysB = Object.keys(b as Record<string, unknown>);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (
+      !Object.hasOwn(b, key) ||
+      !Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+    )
+      return false;
+  }
+  return true;
+}
+
 /**
  * What this item last showed — its text lengths, and any frame fact a ghost
  * needs, like a file row's kind — for the next time it loads: every
  * committed ready render records them, mid-handoff included, so a re-fetch
  * that starts before the last handoff ended still sizes from the newest data.
- * Written on commit, never during render.
+ * Kept in state so an abandoned render never leaks into the next load.
  */
 export function useLastLengths<T extends object>(ready: boolean, lengths: T): Partial<T> {
-  const last = useRef<Partial<T>>({});
-  useLayoutEffect(() => {
-    if (ready) last.current = lengths;
-  });
-  return last.current;
+  const [last, setLast] = useState<Partial<T>>(() => (ready ? lengths : {}));
+  if (ready && !shallowEqual(last, lengths)) {
+    setLast(lengths);
+  }
+  return last;
 }
 
 /**
  * The ghost lengths as they were while loading, held through the handoff: the
  * outgoing ghost is the one that was on screen, not one re-sized from the data
- * that just replaced it. Held on commit, so a loading render React abandons
+ * that just replaced it. Kept in state so a loading render React abandons
  * never becomes the ghost that fades out.
  */
 export function useLoadingValue<T>(loading: boolean, value: T): T {
-  const held = useRef(value);
-  useLayoutEffect(() => {
-    if (loading) held.current = value;
-  });
-  return loading ? value : held.current;
+  const [held, setHeld] = useState(value);
+  if (loading && !shallowEqual(held, value)) {
+    setHeld(value);
+  }
+  return loading ? value : held;
 }

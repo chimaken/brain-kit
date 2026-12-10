@@ -1,8 +1,8 @@
 /** The server-side merge (#5259): every merge gate, writes only with the app token. */
 import { expect, test } from "bun:test";
-import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
-import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
-import { receiptBlock, type CheckReceipt } from "../check-receipt";
+import { emptyRedMain, openRed, type RedMainRecord } from "../red-main/red-main";
+import { fixProbeTitle, PROBE_RECEIPT } from "../red-main/red-main-expedite";
+import { receiptBlock, type CheckReceipt } from "../checks/check-receipt";
 import {
   CLOSE_WAIT,
   fastLaneCoverage,
@@ -11,7 +11,7 @@ import {
   runLand,
   UPDATE_WAIT_MS,
   type LandIO,
-} from "../land";
+} from "../merge/land";
 
 const REPO = "odysseus/brain-kit",
   URL = `https://github.com/${REPO}`;
@@ -680,7 +680,7 @@ test("expedited evidence that never completes is refused at its bound, never mer
   expect(writes.some((args) => args[1] === "merge")).toBe(false);
 });
 
-// The shared gates (`scripts/merge-gates.ts`) through the merge workflow: the cases integrate.ts's own suites proved
+// The shared gates (`scripts/merge/merge-gates.ts`) through the merge workflow: the cases integrate.ts's own suites proved
 // until the lease retired (#3269, #3271, #2940).
 for (const [label, options, refusal] of [
   [

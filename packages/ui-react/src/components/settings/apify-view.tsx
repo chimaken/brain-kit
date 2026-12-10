@@ -77,7 +77,7 @@ export function ApifyView(props: ApifyViewProps) {
       <span className="sr-only" role="status" aria-live="polite">
         {props.announcement}
       </span>
-      <ProviderCard {...props} card={card} busy={busy} />
+      <ProviderCard {...props} card={card} busy={busy} headingRef={props.headings.provider} />
       {!off && (
         <>
           <ModeGroup
@@ -102,9 +102,15 @@ export function ApifyView(props: ApifyViewProps) {
           />
         </>
       )}
-      <Grants {...props} off={off} busy={busy} editable={editable} />
-      {!off && <Limits {...props} />}
-      <Today {...props} />
+      <Grants
+        {...props}
+        off={off}
+        busy={busy}
+        editable={editable}
+        headingRef={props.headings.grants}
+      />
+      {!off && <Limits {...props} headingRef={props.headings.limits} />}
+      <Today {...props} headingRef={props.headings.today} />
     </div>
   );
 }
@@ -120,13 +126,19 @@ function ProviderCard({
   onConfirmAccount,
   onReview,
   onOpenPolicy,
-  headings,
-  ...rest
-}: ApifyViewProps & { card: ApifyProviderCard; busy: boolean }) {
+  onApprove,
+  onDecline,
+  onCheckProposal,
+  headingRef,
+}: ApifyViewProps & {
+  card: ApifyProviderCard;
+  busy: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   const enabled = read.policy.enabled;
   return (
     <section aria-labelledby="apify-provider-heading" className="space-y-2">
-      <h4 id="apify-provider-heading" ref={headings.provider} tabIndex={-1} className={HEADING}>
+      <h4 id="apify-provider-heading" ref={headingRef} tabIndex={-1} className={HEADING}>
         Apify · {card.label}
       </h4>
       <Surface
@@ -216,15 +228,9 @@ function ProviderCard({
           {edit?.target === "enabled" && (
             <EditState
               edit={edit}
-              {...rest}
-              read={read}
-              checking={checking}
-              onTurn={onTurn}
-              onCheck={onCheck}
-              onConfirmAccount={onConfirmAccount}
-              onReview={onReview}
-              onOpenPolicy={onOpenPolicy}
-              headings={headings}
+              onApprove={onApprove}
+              onDecline={onDecline}
+              onCheckProposal={onCheckProposal}
             />
           )}
         </div>
@@ -304,7 +310,14 @@ function ModeGroup(
           </button>
         ))}
       </div>
-      {pending && <EditState {...props} edit={edit} />}
+      {pending && (
+        <EditState
+          edit={edit}
+          onApprove={props.onApprove}
+          onDecline={props.onDecline}
+          onCheckProposal={props.onCheckProposal}
+        />
+      )}
     </section>
   );
 }
@@ -318,12 +331,19 @@ function Grants({
   onRevoke,
   onRevokeActor,
   onOpenPolicy,
-  headings,
-  ...rest
-}: ApifyViewProps & { off: boolean; busy: boolean; editable: boolean }) {
+  onApprove,
+  onDecline,
+  onCheckProposal,
+  headingRef,
+}: ApifyViewProps & {
+  off: boolean;
+  busy: boolean;
+  editable: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
     <section aria-labelledby="apify-grants-heading" className="space-y-2">
-      <h4 id="apify-grants-heading" ref={headings.grants} tabIndex={-1} className={HEADING}>
+      <h4 id="apify-grants-heading" ref={headingRef} tabIndex={-1} className={HEADING}>
         Approved Actors · {read.actor_approvals?.length ?? 0}
       </h4>
       <p className={LINE}>
@@ -401,12 +421,10 @@ function Grants({
                 </div>
                 {edit?.target === target && (
                   <EditState
-                    {...rest}
-                    read={read}
                     edit={edit}
-                    onRevoke={onRevoke}
-                    onOpenPolicy={onOpenPolicy}
-                    headings={headings}
+                    onApprove={onApprove}
+                    onDecline={onDecline}
+                    onCheckProposal={onCheckProposal}
                   />
                 )}
               </li>
@@ -430,12 +448,16 @@ function Grants({
   );
 }
 
-function Limits({ read, onOpenPolicy, headings }: ApifyViewProps) {
+function Limits({
+  read,
+  onOpenPolicy,
+  headingRef,
+}: ApifyViewProps & { headingRef?: Ref<HTMLHeadingElement> }) {
   const limits = read.policy.limits,
     budgets = read.policy.budgets;
   return (
     <section aria-labelledby="apify-limits-heading" className="space-y-2">
-      <h4 id="apify-limits-heading" ref={headings.limits} tabIndex={-1} className={HEADING}>
+      <h4 id="apify-limits-heading" ref={headingRef} tabIndex={-1} className={HEADING}>
         Limits
       </h4>
       {limits ? (
@@ -492,11 +514,16 @@ function Limits({ read, onOpenPolicy, headings }: ApifyViewProps) {
   );
 }
 
-function Today({ read, stale, onOpenActivity, headings }: ApifyViewProps) {
+function Today({
+  read,
+  stale,
+  onOpenActivity,
+  headingRef,
+}: ApifyViewProps & { headingRef?: Ref<HTMLHeadingElement> }) {
   const summary = spendSummary(read.spend);
   return (
     <section aria-labelledby="apify-today-heading" className="space-y-2">
-      <h4 id="apify-today-heading" ref={headings.today} tabIndex={-1} className={HEADING}>
+      <h4 id="apify-today-heading" ref={headingRef} tabIndex={-1} className={HEADING}>
         Today
       </h4>
       <ApifySpendBody read={read} summary={summary} stale={stale} />
@@ -569,7 +596,9 @@ function EditState({
   onApprove,
   onDecline,
   onCheckProposal,
-}: ApifyViewProps & { edit: ApifyEdit | null }) {
+}: Pick<ApifyViewProps, "onApprove" | "onDecline" | "onCheckProposal"> & {
+  edit: ApifyEdit | null;
+}) {
   if (!edit) return null;
   if (edit.phase === "proposing")
     return (

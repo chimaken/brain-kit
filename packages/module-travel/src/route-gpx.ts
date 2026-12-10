@@ -9,4 +9,4 @@ export {
   trimRoute,
   writeGpx,
 } from "@schlessera/brain-geo";
-export type { RoutePoint, RouteGeometry, RouteMetrics } from "@schlessera/brain-geo";
+export type { RouteGeometry, RouteMetrics } from "@schlessera/brain-geo";

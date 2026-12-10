@@ -23,7 +23,9 @@ export function useDestinationPress(
   const press = useUIStore((s) => s.destinationPress);
   const seen = useRef({ store, press });
   const handler = useRef(onPress);
-  handler.current = onPress;
+  useEffect(() => {
+    handler.current = onPress;
+  }, [onPress]);
   useEffect(() => {
     if (seen.current.store !== store) {
       seen.current = { store, press };

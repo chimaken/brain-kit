@@ -7,7 +7,7 @@
  */
 import { stats } from "./ci-timing-stats";
 import type { PullObservation } from "./ci-throughput";
-import { RED_MAIN_REF } from "./red-main-store";
+import { RED_MAIN_REF } from "./red-main/red-main-store";
 /** Where the record lived before it moved to its own ref (#5259); archives naming it stay valid. */
 const FORMER_REF = "refs/heads/brain-integration-reservation";
 import {
@@ -18,14 +18,14 @@ import {
   type Category,
   type RedFailure,
   type RedMainRecord,
-} from "./red-main";
+} from "./red-main/red-main";
 
 export const RED_MAIN_ARCHIVE = "red-main.json";
 /** The hosted gate's step in ci.yml's metadata job (#2942). */
 export const GATE_STEP = "Refuse doomed proof while main is red";
 /** The coordinator prints this line with the PR runs it cancelled. */
-export const COORDINATOR_MARKER = "BRAIN_RED_MAIN ";
-export const COORDINATOR_WORKFLOW = "red-main.yml";
+const COORDINATOR_MARKER = "BRAIN_RED_MAIN ";
+const COORDINATOR_WORKFLOW = "red-main.yml";
 /** The coordinator that opens a record starts before the record's server timestamp. */
 const COORDINATOR_LEAD_MS = 30 * 60_000;
 /** Bounds one history walk; a longer walk is an acquisition error, never a silent truncation. */
@@ -35,7 +35,7 @@ const PROBES = ["pending", "passed", "failed", "unavailable"] as const;
 type Probe = (typeof PROBES)[number];
 type Escalation = "repeated-suspected-flake" | "probe-reproduced";
 
-export interface IncidentFailure {
+interface IncidentFailure {
   test: string | null;
   category: Category;
   reasons: string[];
@@ -45,7 +45,7 @@ export interface IncidentFailure {
   escalated: Escalation | null;
   priorSuspectRun: number | null;
 }
-export interface IncidentObservation {
+interface IncidentObservation {
   /** The record's opening run, which also keys its incident issue marker. */
   run: number;
   opened: number;
@@ -60,7 +60,7 @@ export interface IncidentObservation {
   cleared: { at: number; run: number | null } | null;
   sources: string[];
 }
-export interface FlakeObservation {
+interface FlakeObservation {
   test: string;
   category: Category;
   run: number;
@@ -542,7 +542,7 @@ interface Attempt {
 }
 const CI_PATH = ".github/workflows/ci.yml";
 const consumed = (s: Attempt) => s.jobs.reduce((sum, job) => sum + (job.seconds ?? 0), 0);
-export const gateRefused = (s: Attempt) =>
+const gateRefused = (s: Attempt) =>
   s.run.path === CI_PATH &&
   s.run.event === "pull_request" &&
   s.jobs.some(
@@ -589,7 +589,7 @@ function stopped(
   };
 }
 
-export interface RedMainInputs {
+interface RedMainInputs {
   archives: RedMainArchive[];
   coordinator: CoordinatorObservation[];
   snapshots: Attempt[];

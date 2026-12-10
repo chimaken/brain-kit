@@ -1,5 +1,6 @@
 import { launchFixtureAgentWorker as launchAgentWorker } from "./helpers/worker-startup-view-fixture.js";
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   existsSync,
   linkSync,
@@ -302,11 +303,10 @@ describe("turn_temp purge (#1703)", () => {
         worker.state?.close();
       });
       const output = new Response(worker.stdout as unknown as ReadableStream).text();
-      const deadline = Date.now() + 5_000;
       const ready = () =>
         existsSync(join(worker.state!.root, "transcript.jsonl")) &&
         existsSync(join(worker.turnTemp!.root, "scratchpad.txt"));
-      while (!ready() && Date.now() < deadline) await Bun.sleep(10);
+      await until(ready, "worker to create both transcript and scratchpad before purge", 5_000);
       expect(ready(), "worker created both transcript and scratchpad before purge").toBe(true);
       const access: TurnTempAccess = {
         root: () => worker.turnTemp!.root,

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { git } from "../../packages/core/tests/git-fixture";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { CheckPlan } from "../ci-plan";
-import { RED_MAIN_REF, RedMainStore } from "../red-main-store";
+import { RED_MAIN_REF, RedMainStore } from "../red-main/red-main-store";
 import {
   addSuspect,
   classifyFailure,
@@ -24,7 +25,7 @@ import {
   settleSuspect,
   type RedFailure,
   type RedMainRecord,
-} from "../red-main";
+} from "../red-main/red-main";
 import { coordinatorCancellations } from "../ci-red-main";
 import {
   coordinate,
@@ -35,7 +36,7 @@ import {
   type Job,
   type Snapshot,
   type WorkflowRun,
-} from "../red-main-coordinator";
+} from "../red-main/red-main-coordinator";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const scratch: string[] = [];
@@ -88,24 +89,6 @@ function crowdedSuspects(active: boolean) {
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-red-main-"));
   scratch.push(dir);
-  const git = (cwd: string, ...args: string[]) => {
-    const p = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "Odysseus",
-        GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
-        GIT_COMMITTER_NAME: "Odysseus",
-        GIT_COMMITTER_EMAIL: "odysseus@example.invalid",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-      },
-    });
-    expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-    return new TextDecoder().decode(p.stdout).trim();
-  };
   return { dir, git };
 }
 
@@ -540,8 +523,8 @@ describe("red-main record", () => {
     writeFileSync(
       script,
       `import { existsSync, writeFileSync } from "node:fs";
-      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main-store.ts"))};
-      import { openRed, emptyRedMain } from ${JSON.stringify(join(ROOT, "scripts/red-main.ts"))};
+      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main/red-main-store.ts"))};
+      import { openRed, emptyRedMain } from ${JSON.stringify(join(ROOT, "scripts/red-main/red-main.ts"))};
       const [root, number, barrier] = process.argv.slice(2), store = new RedMainStore(root), snapshot = store.read();
       writeFileSync(barrier + number, "ready"); while (!existsSync(barrier + "1") || !existsSync(barrier + "2")) await Bun.sleep(5);
       if (number === "2") while (!existsSync(barrier + "published")) await Bun.sleep(5);
@@ -654,7 +637,7 @@ describe("main selection includes the open red set", () => {
     );
     // Shim every sibling module the planner imports, read from its source: a hand list missed ./proof-shards (#4108).
     const siblings = [...planner.matchAll(/from "\.\/([\w/-]+)"/g)].map((match) => match[1]!);
-    expect(siblings, "PLANNER_SIBLINGS_FOUND").toContain("red-main");
+    expect(siblings, "PLANNER_SIBLINGS_FOUND").toContain("red-main/red-main");
     for (const name of siblings) {
       mkdirSync(join(dir, "scripts", name, ".."), { recursive: true });
       writeFileSync(

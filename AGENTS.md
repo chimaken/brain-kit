@@ -132,7 +132,7 @@ on, links to or describes them.
   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`).
   `bun run lint` checks every citation under `docs/` on every PR: the file must
   exist and contain the anchor, and a `path:line` into a live file fails
-  (`bun scripts/check-citations.ts --write` converts one whose anchor is still
+  (`bun scripts/checks/check-citations.ts --write` converts one whose anchor is still
   there). Historical evidence is a GitHub permalink pinned to a full
   40-character commit SHA. The rules are in
   [docs/decisions/README.md](docs/decisions/README.md#citing-code)

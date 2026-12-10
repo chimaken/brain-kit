@@ -5,7 +5,7 @@
  * gray-matter, called without options, answers byte-identical input from
  * `matter.cache` with a shallow copy of one shared file object. This file is
  * the one test allowed to import gray-matter directly (see
- * scripts/check-frontmatter-parse.ts): it seeds and reads that cache to prove
+ * scripts/checks/check-frontmatter-parse.ts): it seeds and reads that cache to prove
  * the helper neither consults nor grows it. Core's
  * tests/frontmatter-parse.test.ts runs the same twins through the real
  * indexer and archiver.

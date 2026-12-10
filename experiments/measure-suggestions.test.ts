@@ -17,9 +17,9 @@ import {
   suggestionSchemaCost,
   answerEndsInQuestion,
   type SuggestionTurn,
-} from "../scripts/measure-suggestions.ts";
-import type { JsonObject } from "../scripts/attribute-show-block-schema.ts";
-import { listedShowBlock } from "../scripts/show-block-schema-forms.ts";
+} from "../scripts/measure/measure-suggestions.ts";
+import type { JsonObject } from "../scripts/measure/attribute-show-block-schema.ts";
+import { listedShowBlock } from "../scripts/measure/show-block-schema-forms.ts";
 const temporaryBrains: string[] = [];
 afterEach(async () => {
   for (const brain of temporaryBrains.splice(0)) await rm(brain, { recursive: true, force: true });
@@ -176,8 +176,8 @@ describe("the arms that the two backends actually load", () => {
       [
         process.execPath,
         "--preload",
-        join(import.meta.dir, "../scripts/measure-suggestions-preload.ts"),
-        join(import.meta.dir, "../scripts/measure-show-block-server.ts"),
+        join(import.meta.dir, "../scripts/measure/measure-suggestions-preload.ts"),
+        join(import.meta.dir, "../scripts/measure/measure-show-block-server.ts"),
         "--inspect-suggestions",
       ],
       {
@@ -225,7 +225,7 @@ describe("the arms that the two backends actually load", () => {
 
 test("the server instrument counts parsed top-level calls over a real socket", async () => {
   const { runOnce, observedRuntimeVersions } =
-    await import("../scripts/measure-show-block-server.ts");
+    await import("../scripts/measure/measure-show-block-server.ts");
   const { createFixtureApp: createApp } =
     await import("../packages/ui-server/tests/helpers/native-app-fixture.ts");
   const { resolveServerConfig } = await import("../packages/ui-server/src/config/env.ts");

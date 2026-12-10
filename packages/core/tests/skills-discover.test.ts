@@ -141,6 +141,7 @@ describe("discoverSkills edge cases", () => {
   test("missing dirs yield no skills and no throw", () => {
     const { skills, warnings } = discoverSkills(
       { root: mkTmp("bf-empty-"), modules: [] },
+      // tmp-path: names a skills directory that must not exist
       { coreSkillsDir: join(tmpdir(), "definitely-not-here-xyz") },
     );
     expect(skills).toEqual([]);

@@ -20,9 +20,9 @@ import {
   WORKSPACE_BUILD_ARTIFACT,
   WORKSPACE_BUILD_CONSUMERS,
   workflowProblems,
-} from "../check-ci-workflows.ts";
-import { ACTION_PINS, actionPinProblems, pinned } from "../action-pins.ts";
-import { expandWorkflow, loadActions } from "../workflow-actions.ts";
+} from "../checks/check-ci-workflows.ts";
+import { ACTION_PINS, actionPinProblems, pinned } from "../github/action-pins.ts";
+import { expandWorkflow, loadActions } from "../merge/workflow-actions.ts";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards.ts";
 import { git } from "../../packages/core/tests/git-fixture";
 const ROOT = resolve(import.meta.dir, "../..");
@@ -59,7 +59,7 @@ const REPO = "schlessera/brain-kit";
 test("confirmation metadata cannot omit identity admission or apply it to draft feedback", () => {
   const source = read("ci.yml");
   const guard =
-    /      - name: Validate requested candidate before product proof\n[\s\S]*?        run: bun scripts\/candidate-proof.ts\n/;
+    /      - name: Validate requested candidate before product proof\n[\s\S]*?        run: bun scripts\/merge\/candidate-proof.ts\n/;
   expect(source).toMatch(guard);
   expect(workflowProblems(source.replace(guard, ""), "ci.yml").join("\n")).toContain(
     "confirmation admission must validate identity",
@@ -272,7 +272,7 @@ describe("the authoritative jobs retain their important phases", () => {
     expect(metadata).toContain("bun scripts/ci-plan.ts");
     expect(metadata).toContain("bun run lint");
     expect(metadata).toContain("bun scripts/env-docs.ts --check");
-    expect(metadata).toContain("bun scripts/check-changeset-packages.ts");
+    expect(metadata).toContain("bun scripts/checks/check-changeset-packages.ts");
     expect(ci.jobs.verify!.steps.filter((s) => s.run).map((s) => s.run)).toContain(
       "bun scripts/ci-runner.ts",
     );
@@ -304,7 +304,7 @@ describe("the authoritative jobs retain their important phases", () => {
     expect(checkout?.with?.ref).toBe("${{ github.event.pull_request.head.sha }}");
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
     const command = job.steps.find((s) => s.run)!;
-    expect(command.run).toBe('bun scripts/check-contract-pr.ts --declared-base "$HEAD_SHA"');
+    expect(command.run).toBe('bun scripts/checks/check-contract-pr.ts --declared-base "$HEAD_SHA"');
     expect(command.env?.PR_NUMBER).toBe("${{ github.event.pull_request.number }}");
     expect(command.env?.GH_TOKEN).toBe("${{ github.token }}");
     expect(command.env?.PR_TITLE).toBe("${{ github.event.pull_request.title }}");
@@ -372,6 +372,7 @@ describe("runtime environment setup and proof budgets", () => {
       expect(summary.env).toEqual({
         SETUP_OUTCOME: "${{ steps.runtime_setup.outcome }}",
         PROOF_OUTCOME: "${{ steps.runtime_proof.outcome }}",
+        PROOF_LIMIT_MINUTES: String(proofMinutes),
       });
       expect(setup.id).toBe("runtime_setup");
       expect(proof.id).toBe("runtime_proof");
@@ -392,6 +393,7 @@ describe("runtime environment setup and proof budgets", () => {
               GITHUB_STEP_SUMMARY: output,
               SETUP_OUTCOME: setupOutcome!,
               PROOF_OUTCOME: proofOutcome!,
+              PROOF_LIMIT_MINUTES: String(proofMinutes),
             },
             stdout: "pipe",
             stderr: "pipe",
@@ -630,19 +632,14 @@ describe("the contract gate compares each PR with the base it declares (#2650)",
   let pulls: Record<string, { status: number; body?: Json }> = {};
   let server: ReturnType<typeof Bun.serve>;
 
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  };
   const write = (file: string, text: string) => {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), text);
   };
   const commit = (message: string) => {
-    git("add", "-A");
-    git("commit", "-qm", message);
-    return git("rev-parse", "HEAD");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", message);
+    return git(repo, "rev-parse", "HEAD");
   };
   const pull = (number: number, base: string, head: string, baseRepo = REPO): Obj => ({
     number,
@@ -652,29 +649,29 @@ describe("the contract gate compares each PR with the base it declares (#2650)",
 
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "contract-declared-base-"));
-    git("init", "-q", "-b", "main");
-    git("config", "user.email", "odysseus@example.com");
-    git("config", "user.name", "Odysseus");
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "odysseus@example.com");
+    git(repo, "config", "user.name", "Odysseus");
     write(
-      "scripts/check-contract-pr.ts",
-      readFileSync(join(ROOT, "scripts/check-contract-pr.ts"), "utf8"),
+      "scripts/checks/check-contract-pr.ts",
+      readFileSync(join(ROOT, "scripts/checks/check-contract-pr.ts"), "utf8"),
     );
     write("scripts/lib/git.ts", readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"));
     write("docs/integration-contract.md", "Index\n");
     write(COMPONENT, "Ithaca harbour v1\n");
     write(OWN, "Wire v1\n");
     const trunk = commit("trunk");
-    git("checkout", "-qb", LOWER);
+    git(repo, "checkout", "-qb", LOWER);
     write(COMPONENT, "Ithaca harbour v2\n");
     const lower = commit("lower layer changes the HTTP contract");
-    git("checkout", "-qb", "upper");
+    git(repo, "checkout", "-qb", "upper");
     write("packages/core/src/voyage.ts", "export const leg = 2;\n");
     const upper = commit("upper layer changes code only");
-    git("checkout", "-qb", "upper-own", lower);
+    git(repo, "checkout", "-qb", "upper-own", lower);
     write(OWN, "Wire v2\n");
     const upperOwn = commit("upper layer changes its own contract");
-    git("update-ref", "refs/remotes/origin/main", trunk);
-    git("update-ref", `refs/remotes/origin/${LOWER}`, lower);
+    git(repo, "update-ref", "refs/remotes/origin/main", trunk);
+    git(repo, "update-ref", `refs/remotes/origin/${LOWER}`, lower);
     heads = { trunk, lower, upper, upperOwn };
     server = Bun.serve({
       hostname: "127.0.0.1",
@@ -1349,8 +1346,15 @@ describe("repeated ci.yml steps live once, in a shared local action (#4675, #525
 describe("the shared local actions obey the workflow rules (#5259)", () => {
   test("each action in the tree passes", () => {
     expect(Object.keys(ACTIONS).sort()).toEqual([
+      "browser-determinism-diagnostics",
+      "build-workspace",
+      "determinism-diagnostics",
+      "native-host-trace-start",
+      "native-host-trace-stop",
+      "pack-probe",
       "plan",
       "proof-diagnostics",
+      "runtime-summary",
       "setup",
       "workspace-build",
     ]);
@@ -1560,8 +1564,8 @@ test("the determinism matrix, divisor and step limit come from the planner and i
     ],
     [
       "SHARED_ARTIFACT_NAME",
-      "name: determinism-proof-${{ matrix.shard }}",
-      "name: determinism-proof",
+      "        uses: ./.github/actions/determinism-diagnostics\n        with:\n          shard: ${{ matrix.shard }}",
+      "        uses: ./.github/actions/determinism-diagnostics\n        with:\n          shard: shared",
       "determinism: each partition must upload its own receipts",
     ],
     [
@@ -1926,8 +1930,8 @@ test("the browser repetition matrix, divisor and step limit come from the planne
     ],
     [
       "SHARED_ARTIFACT_NAME",
-      "name: browser-determinism-proof-${{ matrix.shard }}",
-      "name: browser-determinism-proof",
+      "        uses: ./.github/actions/browser-determinism-diagnostics\n        with:\n          shard: ${{ matrix.shard }}",
+      "        uses: ./.github/actions/browser-determinism-diagnostics\n        with:\n          shard: shared",
       "browser_determinism: each partition must upload its own receipts",
     ],
     [
@@ -2119,14 +2123,14 @@ test("one workspace build per run feeds every built-package category, which neve
   for (const [label, from, to, refusal] of [
     [
       "CONSUMER_BUILDS_AGAIN",
-      "      - name: Unpack the shared workspace build\n        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n",
-      "      - name: Unpack the shared workspace build\n        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n      - run: bun run build --jobs=2\n",
+      "      - uses: ./.github/actions/pack-probe\n",
+      "      - uses: ./.github/actions/pack-probe\n      - run: bun run build --jobs=2\n",
       "pack: must unpack the shared workspace build, not build again",
     ],
     [
       "CONSUMER_SKIPS_THE_UNPACK",
-      "        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n",
-      "        run: echo skipped\n",
+      "      - uses: ./.github/actions/pack-probe\n",
+      "      - run: bun scripts/ci-pack.ts\n",
       "pack: must unpack the downloaded workspace build before its proof",
     ],
     [
@@ -2142,12 +2146,6 @@ test("one workspace build per run feeds every built-package category, which neve
       "build: must run on metadata whenever a consumer of the shared workspace build is selected",
     ],
     [
-      "ZIPPED_UPLOAD",
-      "          archive: false\n",
-      "",
-      "build: must build, pack and upload the unzipped workspace build archive",
-    ],
-    [
       "CONSUMER_IGNORES_A_FAILED_BUILD",
       "needs.changeset.outputs.layout == 'true' && needs.build.result == 'success' }}",
       "needs.changeset.outputs.layout == 'true' }}",
@@ -2159,6 +2157,18 @@ test("one workspace build per run feeds every built-package category, which neve
       `ci.yml: ${refusal}`,
     );
   }
+  const zippedBuildAction = {
+    ...ACTIONS,
+    "build-workspace": {
+      ...ACTIONS["build-workspace"]!,
+      action: Bun.YAML.parse(
+        ACTIONS["build-workspace"]!.text.replace("        archive: false\n", ""),
+      ) as (typeof ACTIONS)[string]["action"],
+    },
+  };
+  expect(workflowProblems(original, "ci.yml", zippedBuildAction), "ZIPPED_UPLOAD").toContain(
+    "ci.yml: build: must build, pack and upload the unzipped workspace build archive",
+  );
 });
 
 describe("the server-side merge workflow (#5259, #5620)", () => {
@@ -2261,7 +2271,7 @@ describe("the server-side merge workflow (#5259, #5620)", () => {
       "TOKEN_LEAKS_TO_A_STEP",
       "      - uses: ./.github/actions/setup\n",
       "      - uses: ./.github/actions/setup\n      - name: Ithaca\n        env:\n          T: ${{ steps.token.outputs.token }}\n        run: echo sailing\n",
-      "the merge token may reach scripts/land.ts only",
+      "the merge token may reach scripts/merge/land.ts only",
     ],
     [
       "INTERPOLATED_INPUT",

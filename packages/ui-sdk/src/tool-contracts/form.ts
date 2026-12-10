@@ -7,7 +7,7 @@ export interface AskUserFormLimits {
   maxNodes: number;
   maxOptions: number;
 }
-export const ASK_USER_FORM_DEFAULT_LIMITS: Readonly<AskUserFormLimits> = Object.freeze({
+const ASK_USER_FORM_DEFAULT_LIMITS: Readonly<AskUserFormLimits> = Object.freeze({
   maxDepth: 3,
   maxNodes: 12,
   maxOptions: 8,
@@ -297,7 +297,7 @@ function normalizedAnswer(
   };
 }
 /** Required scale nodes need every row; optional nodes may be left blank or partial. */
-export function askUserFormNodeComplete(
+function askUserFormNodeComplete(
   node: AskUserFormNode,
   answer: AskUserFormAnswer | undefined,
 ): boolean {

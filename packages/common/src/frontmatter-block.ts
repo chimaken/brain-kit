@@ -5,7 +5,7 @@
 // browser bundle can use it (ui-react reaches it through ui-sdk's
 // `internal/client`). Every site that needs the fences, but not the YAML,
 // asks this instead of writing its own regex (#2507);
-// scripts/check-frontmatter-parse.ts refuses a hand-written one.
+// scripts/checks/check-frontmatter-parse.ts refuses a hand-written one.
 
 /**
  * Offsets of a frontmatter block in the original text:

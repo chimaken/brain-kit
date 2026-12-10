@@ -21,7 +21,7 @@ export interface LinkNode {
   updated: string | null;
 }
 
-export interface LinkWalkOptions {
+interface LinkWalkOptions {
   path: string;
   /** Hops to follow, already clamped by the caller. */
   depth: number;
