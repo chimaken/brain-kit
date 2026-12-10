@@ -1,21 +1,40 @@
 /** Hosted shard counts for the measured browser domains. The ci.yml matrices,
- * the merge path's job inventory and the weight refresh all read this one table (#2414). */
-export const PROOF_SHARDS = { browser: 3, layout: 3 } as const;
+ * the merge path's job inventory and the weight refresh all read this one table (#2414).
+ * Layout runs in four (#5808, docs/decisions/hosted-proof-topology.md). */
+export const PROOF_SHARDS = { browser: 3, layout: 4 } as const;
 export type ShardedDomain = keyof typeof PROOF_SHARDS;
 
 export function shardNumbers(domain: ShardedDomain): number[] {
   return Array.from({ length: PROOF_SHARDS[domain] }, (_, index) => index + 1);
 }
 
-/** Unit-tier partition caps (#4108). Ready confirmation holds the one merge
- * lease while its unit jobs run, and draft heavy feedback runs the same jobs,
- * so both use eight. Main pushes, exhaustive runs and local diagnostics keep
- * the base four, so a main run needs no more runners than before. The planner,
+/** The native proofs `runtime_host` runs, one matrix job each (#5808,
+ * docs/decisions/hosted-proof-topology.md), in the order of the local
+ * inventory (`localChecks`, scripts/check-pr.ts). Job N runs entry N, named by
+ * `--shard=N/M` where M is this list's length; any other part is refused
+ * (`runtimeHostProof`, scripts/ci-proof.ts). The matrix, the merge path's
+ * job inventory and the workflow guard read this list. */
+export const RUNTIME_HOST_PROOFS = [
+  "native managed hosted admission",
+  "native separate-UID worker identity",
+  "native reference pool allocation",
+] as const;
+
+/** The `runtime_host` matrix: one job number per native proof. */
+export function runtimeHostParts(): number[] {
+  return RUNTIME_HOST_PROOFS.map((_, index) => index + 1);
+}
+
+/** Unit-tier partition caps. Ready confirmation holds the one merge lease
+ * while its unit jobs run, and draft heavy feedback runs the same jobs, so
+ * both use eight (#4108). Main pushes, exhaustive runs and local diagnostics
+ * use the base, also eight: with four, the slowest partition set a main run's
+ * critical path (#5808, docs/decisions/hosted-proof-topology.md). The planner,
  * the merge path's partition validation, the weight refresh and the workflow
  * guard read this table; the matrix and the divisor reach it through the
  * planner's `unit_shards` output. */
 const UNIT_PARTITIONS = {
-  base: 4,
+  base: 8,
   cadence: { confirmation: 8, "feedback-heavy": 8 },
 } as const;
 export const MAX_UNIT_PARTITIONS = Math.max(

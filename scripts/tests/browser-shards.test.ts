@@ -10,6 +10,7 @@ import {
   UNKNOWN_BROWSER_SECONDS,
 } from "../browser-shards";
 import { MeasuredBrowserSequencer } from "../browser-sequencer";
+import { PROOF_SHARDS } from "../proof-shards";
 import type { TestSpecification, Vitest } from "vitest/node";
 
 const roots: string[] = [];
@@ -149,6 +150,49 @@ test("measured ordinary layout costs balance expensive files without admitting e
     false,
   );
   assertBrowserPartition(emitted, partitions);
+});
+
+test("the measured layout costs split into the four hosted layout shards: every spec once, none empty, even load (#5808)", async () => {
+  const root = resolve(import.meta.dir, "../..");
+  const measured = readBrowserCosts();
+  const keys = [
+    ...Object.keys(measured.seconds).filter((key) => key.startsWith("ui-react-layout::")),
+    "ui-react-layout::packages/ui-react/tests/browser/odysseus-new.layout.tsx",
+  ];
+  const emitted = keys.map((key) => ({ project: "ui-react-layout", key }));
+  // ci.yml's layout matrix and divisor are guarded to the same table (scripts/checks/check-ci-workflows.ts).
+  expect(PROOF_SHARDS.layout, "FOUR_LAYOUT_SHARDS").toBe(4);
+  const partitions = balanceBrowserSpecs(emitted, PROOF_SHARDS.layout, measured);
+  assertBrowserPartition(emitted, partitions);
+  expect(partitions).toHaveLength(4);
+  const totals = partitions.map((partition) =>
+    partition.reduce(
+      (sum, spec) => sum + (measured.seconds[spec.key] ?? UNKNOWN_BROWSER_SECONDS),
+      0,
+    ),
+  );
+  expect(Math.max(...totals) / Math.min(...totals), "EVEN_LAYOUT_LOAD").toBeLessThan(1.1);
+  // The sequencer each layout job runs selects the same partition, so the four jobs together run every spec once.
+  const files = keys.map(
+    (key) =>
+      ({
+        project: { name: "ui-react-layout (chromium)" },
+        moduleId: join(root, key.slice("ui-react-layout::".length)),
+      }) as TestSpecification,
+  );
+  const selected: TestSpecification[][] = [];
+  for (let index = 1; index <= PROOF_SHARDS.layout; index++) {
+    const sequencer = new MeasuredBrowserSequencer({
+      config: { shard: { index, count: PROOF_SHARDS.layout } },
+    } as Vitest);
+    selected.push(await sequencer.shard(files));
+  }
+  expect(
+    selected.every((shard) => shard.length > 0),
+    "NO_EMPTY_LAYOUT_JOB",
+  ).toBe(true);
+  expect(selected.flat(), "EVERY_SPEC_ONCE").toHaveLength(files.length);
+  expect(new Set(selected.flat())).toEqual(new Set(files));
 });
 
 test("multi-project browser balancing keeps both peak project and total runner load even", () => {

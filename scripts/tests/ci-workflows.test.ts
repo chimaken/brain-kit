@@ -23,7 +23,12 @@ import {
 } from "../checks/check-ci-workflows.ts";
 import { ACTION_PINS, actionPinProblems, pinned } from "../github/action-pins.ts";
 import { expandWorkflow, loadActions } from "../merge/workflow-actions.ts";
-import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards.ts";
+import {
+  BROWSER_DETERMINISM_PARTITIONS,
+  DETERMINISM_PARTITIONS,
+  RUNTIME_HOST_PROOFS,
+  runtimeHostParts,
+} from "../proof-shards.ts";
 import { git } from "../../packages/core/tests/git-fixture";
 const ROOT = resolve(import.meta.dir, "../..");
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -1099,8 +1104,15 @@ test("workflow cannot check out a different tree or impersonate candidate proof 
 test("browser and layout matrices match the shared shard table (#2414)", () => {
   const text = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
   expect(workflowProblems(text, "ci.yml")).toEqual([]);
+  const browserMatrix = text.indexOf("shard: [1, 2, 3]\n", text.indexOf("  browser:\n"));
+  expect(browserMatrix).toBeGreaterThan(0);
   expect(
-    workflowProblems(text.replace("shard: [1, 2, 3]", "shard: [1, 2]"), "ci.yml").join("\n"),
+    workflowProblems(
+      text.slice(0, browserMatrix) +
+        "shard: [1, 2]\n" +
+        text.slice(browserMatrix + "shard: [1, 2, 3]\n".length),
+      "ci.yml",
+    ).join("\n"),
   ).toContain("browser: matrix and shard divisor must match PROOF_SHARDS");
   expect(
     workflowProblems(
@@ -1111,22 +1123,97 @@ test("browser and layout matrices match the shared shard table (#2414)", () => {
       "ci.yml",
     ).join("\n"),
   ).toContain("browser: matrix and shard divisor must match PROOF_SHARDS");
-  expect(
-    workflowProblems(
-      text.replace("layout --shard=${{ matrix.shard }}/3", "layout --shard=${{ matrix.shard }}/2"),
-      "ci.yml",
-    ).join("\n"),
-  ).toContain("layout: matrix and shard divisor must match PROOF_SHARDS");
-  const layoutMatrix = text.indexOf("shard: [1, 2, 3]\n", text.indexOf("  layout:\n"));
+  // Layout runs in four shards (#5808): the former three, in the matrix or the divisor, is refused.
+  const layoutProblem = "ci.yml: layout: matrix and shard divisor must match PROOF_SHARDS";
+  const layoutCommand = "layout --shard=${{ matrix.shard }}/4";
+  expect(text.split(layoutCommand), "ONE_LAYOUT_COMMAND").toHaveLength(2);
+  const layoutMatrix = text.indexOf("shard: [1, 2, 3, 4]\n", text.indexOf("  layout:\n"));
   expect(layoutMatrix).toBeGreaterThan(0);
+  const withLayoutMatrix = (matrix: string) =>
+    text.slice(0, layoutMatrix) +
+    matrix +
+    text.slice(layoutMatrix + "shard: [1, 2, 3, 4]\n".length);
+  for (const [label, mutated] of [
+    [
+      "FORMER_THREE_SHARDS",
+      withLayoutMatrix("shard: [1, 2, 3]\n").replace(
+        layoutCommand,
+        "layout --shard=${{ matrix.shard }}/3",
+      ),
+    ],
+    ["THREE_SHARD_MATRIX", withLayoutMatrix("shard: [1, 2, 3]\n")],
+    ["THREE_SHARD_DIVISOR", text.replace(layoutCommand, "layout --shard=${{ matrix.shard }}/3")],
+    ["FIVE_SHARD_MATRIX", withLayoutMatrix("shard: [1, 2, 3, 4, 5]\n")],
+    ["TWO_SHARD_DIVISOR", text.replace(layoutCommand, "layout --shard=${{ matrix.shard }}/2")],
+  ] as const)
+    expect(workflowProblems(mutated, "ci.yml"), label).toContain(layoutProblem);
+});
+
+test("runtime_host runs one native proof per matrix job, numbered by RUNTIME_HOST_PROOFS (#5808)", () => {
+  const text = read("ci.yml"),
+    problem =
+      "ci.yml: runtime_host: matrix and part divisor must match RUNTIME_HOST_PROOFS, one proof per job",
+    upload = "ci.yml: runtime_host: each part must upload its own receipts";
+  expect(workflowProblems(text, "ci.yml")).toEqual([]);
+  expect(ci.jobs.runtime_host!.strategy, "PARTS_FROM_THE_INVENTORY").toEqual({
+    "fail-fast": false,
+    matrix: { shard: runtimeHostParts() },
+  });
   expect(
-    workflowProblems(
-      text.slice(0, layoutMatrix) +
-        "shard: [1, 2]\n" +
-        text.slice(layoutMatrix + "shard: [1, 2, 3]\n".length),
-      "ci.yml",
-    ).join("\n"),
-  ).toContain("layout: matrix and shard divisor must match PROOF_SHARDS");
+    ci.jobs.runtime_host!.steps.find((s) => s.id === "runtime_proof")!.run,
+    "ONE_PROOF_PER_JOB",
+  ).toBe(
+    `bun scripts/ci-proof.ts runtime_host --shard=\${{ matrix.shard }}/${RUNTIME_HOST_PROOFS.length}`,
+  );
+  // The job's own strategy, found by the comment above it: browser's matrix reads the same.
+  const anchor = "each job's divisor is that list's length (#5808).\n";
+  const strategy = (body: string) => `${anchor}    strategy:\n${body}    steps:\n`;
+  const current = strategy("      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n");
+  const command = "run: bun scripts/ci-proof.ts runtime_host --shard=${{ matrix.shard }}/3\n";
+  const artifact = "name: runtime-host-proof-${{ matrix.shard }}\n";
+  for (const site of [current, command, artifact])
+    expect(text.split(site), `ONE_SITE: ${site}`).toHaveLength(2);
+  const former = text
+    .replace(current, `${anchor}    steps:\n`)
+    .replace(command, "run: bun scripts/ci-proof.ts runtime_host\n")
+    .replace(artifact, "name: runtime-host-proof\n");
+  // The former single job running all three proofs serially is refused on both counts.
+  expect(workflowProblems(former, "ci.yml"), "FORMER_SINGLE_JOB").toEqual([problem, upload]);
+  for (const [label, from, to, refusal] of [
+    ["NO_MATRIX", current, `${anchor}    steps:\n`, problem],
+    [
+      "TWO_PARTS",
+      current,
+      strategy("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"),
+      problem,
+    ],
+    [
+      "FOUR_PARTS",
+      current,
+      strategy("      fail-fast: false\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
+      problem,
+    ],
+    [
+      "SECOND_MATRIX_DIMENSION",
+      current,
+      strategy(
+        "      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n        worker: [1, 2]\n",
+      ),
+      problem,
+    ],
+    ["FAIL_FAST", current, strategy("      matrix:\n        shard: [1, 2, 3]\n"), problem],
+    ["ALL_PROOFS_IN_EACH_JOB", command, "run: bun scripts/ci-proof.ts runtime_host\n", problem],
+    [
+      "WRONG_DIVISOR",
+      command,
+      "run: bun scripts/ci-proof.ts runtime_host --shard=${{ matrix.shard }}/2\n",
+      problem,
+    ],
+    ["SHARED_ARTIFACT", artifact, "name: runtime-host-proof\n", upload],
+  ] as const) {
+    expect(text.split(from), `ONE_SITE: ${label}`).toHaveLength(2);
+    expect(workflowProblems(text.replace(from, to), "ci.yml"), label).toContain(refusal);
+  }
 });
 
 test("small exact inventories wire bounded planner partitions into actual unit execution", () => {
@@ -1588,14 +1675,17 @@ test("runtime categories have distinct complete commands and strict aggregate de
     workflowProblems(
       original.replace(
         "run: bun scripts/ci-proof.ts runtime\n",
-        "run: bun scripts/ci-proof.ts runtime_host\n",
+        "run: bun scripts/ci-proof.ts runtime_host --shard=${{ matrix.shard }}/3\n",
       ),
       "ci.yml",
     ),
   ).toContain("ci.yml: runtime: complete proof command is missing");
   expect(
     workflowProblems(
-      original.replace("run: bun scripts/ci-proof.ts runtime_host\n", "run: echo omitted\n"),
+      original.replace(
+        "run: bun scripts/ci-proof.ts runtime_host --shard=${{ matrix.shard }}/3\n",
+        "run: echo omitted\n",
+      ),
       "ci.yml",
     ),
   ).toContain("ci.yml: runtime_host: complete proof command is missing");

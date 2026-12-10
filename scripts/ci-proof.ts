@@ -28,6 +28,7 @@ import {
   type BrowserPartitionPlan,
 } from "./browser-determinism-plan";
 import { resolveBrowserPin } from "./captures/provenance";
+import { RUNTIME_HOST_PROOFS } from "./proof-shards";
 import { startUnitMemorySampler } from "./unit-memory";
 import { diskSampler, floorProblem } from "./ci-disk";
 import { runtimeBrowserSelection } from "./runtime-test-builds";
@@ -175,6 +176,20 @@ export function unitFiles(plan: CheckPlan, root: string, shard = "1/1"): string[
   return balanceTests(files, total)[index - 1]!;
 }
 
+/** The one native proof `runtime_host` job `shard` runs (#5808): `N/M` names entry N of the
+ * fixed inventory (`RUNTIME_HOST_PROOFS`, scripts/proof-shards.ts), and M must be its length.
+ * A missing, malformed or mismatched part is refused, so no job runs nothing, all of them, or
+ * a part of some other split. */
+export function runtimeHostProof(shard: string | undefined): string {
+  const total = RUNTIME_HOST_PROOFS.length;
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard ?? "");
+  if (!match || Number(match[2]) !== total || Number(match[1]) > total)
+    throw new Error(
+      `runtime_host runs one native proof per job: expected --shard=N/${total} with N from 1 to ${total}, got ${shard === undefined ? "no part" : JSON.stringify(shard)}`,
+    );
+  return RUNTIME_HOST_PROOFS[Number(match[1]) - 1]!;
+}
+
 /** The browser categories' first command: unpack the run's shared workspace build when the workflow downloaded one (#5257), else build. */
 function workspaceBuild(root: string, artifact: string | undefined): Command {
   return artifact
@@ -296,15 +311,14 @@ export function categoryCommands(
       "native delegation, capabilities and measurement isolation",
       "shared-process Chrome then child cleanup",
     ],
-    runtime_host: [
-      "native managed hosted admission",
-      "native separate-UID worker identity",
-      "native reference pool allocation",
-    ],
+    runtime_host: [...RUNTIME_HOST_PROOFS],
   };
+  // One native proof per `runtime_host` job (#5808); the part is checked before anything else.
+  const part = category === "runtime_host" ? runtimeHostProof(shard) : undefined;
   const checks = inventory.filter((command) => names[category].includes(command.name));
   if (checks.length !== names[category].length)
     throw new Error(`${category}: incomplete command inventory`);
+  if (part) return checks.filter((command) => command.name === part);
   if (category === "captures")
     checks.unshift({
       name: "pinned capture fonts and original notices",
@@ -409,6 +423,8 @@ if (import.meta.main) {
       )
         throw new Error("Unexpected proof argument");
       const shard = shardArg?.slice("--shard=".length);
+      // A runtime_host job names its one native proof (#5808); refuse any other part before any receipt.
+      if (category === "runtime_host") runtimeHostProof(shard);
       const unitWorkers = workersArg ? Number(workersArg.slice("--workers=".length)) : 2;
       const plan = (await Bun.file(
         process.env.CI_PLAN_PATH ?? join(root, "tmp/ci-plan.json"),

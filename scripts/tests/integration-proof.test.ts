@@ -15,6 +15,7 @@ import {
   DETERMINISM_PARTITIONS,
   MAX_UNIT_PARTITIONS,
   PROOF_SHARDS,
+  runtimeHostParts,
   shardNumbers,
 } from "../proof-shards";
 
@@ -252,7 +253,12 @@ for (const [label, malformed] of [
 /** A ready confirmation as the merge path reads it: the aggregate's receipts plus the run's actual job inventory. */
 type Repeated = { published?: unknown; ran: readonly (number | string)[]; conclusion?: string };
 type BuildOverride = { conclusion?: string; omit?: boolean; duplicate?: boolean };
-type ConfirmationOptions = { selected?: readonly string[]; build?: BuildOverride };
+type ConfirmationOptions = {
+  selected?: readonly string[];
+  build?: BuildOverride;
+  /** The job names a selected `runtime_host` ran; by default one per native proof (#5808). */
+  runtimeHost?: readonly string[];
+};
 async function confirmationOutcome(
   published: unknown,
   ran: readonly number[],
@@ -318,7 +324,11 @@ async function confirmationOutcome(
             )
           : isSelected(name) && (name === "browser" || name === "layout")
             ? shardNumbers(name).map((shard) => entry(`${name} (${shard})`))
-            : [entry(name, isSelected(name) ? "success" : "skipped")],
+            : isSelected(name) && name === "runtime_host"
+              ? (options.runtimeHost ?? runtimeHostParts().map((part) => `${name} (${part})`)).map(
+                  (part) => entry(part),
+                )
+              : [entry(name, isSelected(name) ? "success" : "skipped")],
     ),
   ];
   const actual = `[command]/usr/bin/git log -1 --format=%H\n2026-07-12T00:00:00Z ${checkout.sha}\n`;
@@ -391,6 +401,29 @@ test("the merge path accepts a confirmation only with exactly its planned unit p
   ).toBe(identity);
   expect(await confirmationOutcome([], []), "EMPTY_PLAN").toBe(identity);
   expect(await confirmationOutcome(null, eight), "MISSING_PLAN").toBe(identity);
+});
+
+test("the merge path accepts selected native host proof only as one job per native proof (#5808)", async () => {
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8],
+    accepted = `ACCEPTED_INVENTORY ${"d".repeat(40)}`,
+    differs = "Actual selected job inventory differs from the validated selection";
+  const parts = runtimeHostParts().map((part) => `runtime_host (${part})`);
+  expect(parts, "ONE_JOB_PER_NATIVE_PROOF").toEqual([
+    "runtime_host (1)",
+    "runtime_host (2)",
+    "runtime_host (3)",
+  ]);
+  const outcome = (ran?: readonly string[]) =>
+    confirmationOutcome(eight, eight, undefined, undefined, {
+      selected: ["verify", "pack", "unit", "runtime_host"],
+      runtimeHost: ran,
+    });
+  expect(await outcome(), "EVERY_PART_RAN").toBe(accepted);
+  expect(await outcome(["runtime_host"]), "FORMER_SINGLE_JOB").toBe(differs);
+  expect(await outcome(parts.slice(0, 2)), "DROPPED_PART").toBe(differs);
+  expect(await outcome([...parts, parts[2]!]), "DUPLICATE_PART").toBe(differs);
+  expect(await outcome([...parts, "runtime_host (4)"]), "EXTRA_PART").toBe(differs);
+  expect(await outcome([...parts, "runtime_host"]), "PARTS_AND_SINGLE_JOB").toBe(differs);
 });
 
 test("the merge path accepts a confirmation only with exactly its planned browser repetition partitions (#4163)", async () => {
@@ -627,10 +660,19 @@ test("the widest confirmation including build fits inside MAX_RUN_JOBS (#5371)",
     maxUnit.length +
     PROOF_SHARDS.browser +
     PROOF_SHARDS.layout +
+    runtimeHostParts().length +
     maxDet.length +
     maxBrowserDet.length +
     PROOF_JOBS.filter(
-      (name) => !["unit", "browser", "layout", "determinism", "browser_determinism"].includes(name),
+      (name) =>
+        ![
+          "unit",
+          "browser",
+          "layout",
+          "runtime_host",
+          "determinism",
+          "browser_determinism",
+        ].includes(name),
     ).length;
   expect(widestCount, "WIDEST_CONFIRMATION_MATCHES_MAX_RUN_JOBS").toBe(MAX_RUN_JOBS);
   expect(

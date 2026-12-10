@@ -285,6 +285,12 @@ jobs:
     runs-on: ubuntu-24.04
     # 12 minutes setup + 45 minutes proof + 3 minutes for other steps (#2658, #4242).
     timeout-minutes: 60
+    # One native proof per job, in the order of RUNTIME_HOST_PROOFS
+    # (scripts/proof-shards.ts); each job's divisor is that list's length (#5808).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -305,7 +311,7 @@ jobs:
         # A hang catch-all, not a product timing: green proof took 596-810 s
         # over 37 main runs, so 15 minutes cut off a slow runner (#4242).
         timeout-minutes: 45
-        run: bun scripts/ci-proof.ts runtime_host
+        run: bun scripts/ci-proof.ts runtime_host --shard=${{ matrix.shard }}/3
       - if: always()
         uses: ./.github/actions/native-host-trace-stop
       - name: Environment setup and proof outcomes
@@ -319,7 +325,7 @@ jobs:
         if: always()
         uses: ./.github/actions/proof-diagnostics
         with:
-          name: runtime-host-proof
+          name: runtime-host-proof-${{ matrix.shard }}
           paths: |
             tmp/native-host-proof/
             tmp/reference-pool-proof/
@@ -373,7 +379,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -389,7 +395,7 @@ jobs:
       - name: Complete layout proof
         env:
           BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
-        run: bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/3
+        run: bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/4
       - name: Proof receipts and failure diagnostics
         if: always()
         uses: ./.github/actions/proof-diagnostics

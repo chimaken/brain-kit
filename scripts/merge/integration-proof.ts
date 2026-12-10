@@ -9,6 +9,7 @@ import {
   DETERMINISM_PARTITIONS,
   MAX_UNIT_PARTITIONS,
   PROOF_SHARDS,
+  runtimeHostParts,
   shardNumbers,
   unitPartitionLimit,
 } from "../proof-shards";
@@ -47,11 +48,13 @@ export const MAX_RUN_JOBS =
       jobs +
       (name === "unit"
         ? MAX_UNIT_PARTITIONS
-        : name in PLANNED_MATRICES
-          ? PLANNED_MATRICES[name as keyof typeof PLANNED_MATRICES].max
-          : name in PROOF_SHARDS
-            ? PROOF_SHARDS[name as keyof typeof PROOF_SHARDS]
-            : 1),
+        : name === "runtime_host"
+          ? runtimeHostParts().length
+          : name in PLANNED_MATRICES
+            ? PLANNED_MATRICES[name as keyof typeof PLANNED_MATRICES].max
+            : name in PROOF_SHARDS
+              ? PROOF_SHARDS[name as keyof typeof PROOF_SHARDS]
+              : 1),
     0,
   );
 
@@ -154,6 +157,7 @@ function inventoryDiagnostic(inventory: any, run: any, head: string): string {
     ...["browser", "layout"].flatMap((name) =>
       shardNumbers(name as "browser" | "layout").map((shard) => `${name} (${shard})`),
     ),
+    ...runtimeHostParts().map((part) => `runtime_host (${part})`),
     ...Array.from({ length: MAX_UNIT_PARTITIONS }, (_, index) => `unit (${index + 1})`),
     ...Object.entries(PLANNED_MATRICES).flatMap(([name, matrix]) =>
       Array.from({ length: matrix.max }, (_, index) => `${name} (${index + 1})`),
@@ -319,6 +323,9 @@ export async function verifyIntegrationProof(
     const fresh = selected.selections[name] === "true";
     if (fresh && (name === "browser" || name === "layout"))
       expected.push(...shardNumbers(name).map((shard) => `${name} (${shard}):success`));
+    // One job per native proof (#5808): every part must have run, as its own job.
+    else if (fresh && name === "runtime_host")
+      expected.push(...runtimeHostParts().map((part) => `${name} (${part}):success`));
     else if (fresh && name === "unit") {
       const shards: unknown = JSON.parse(selected.unitShards ?? "null");
       // Only a ready confirmation reaches the merge path, so its cap bounds the planned set (#4108).

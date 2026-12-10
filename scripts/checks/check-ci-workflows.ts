@@ -5,6 +5,7 @@ import {
   BROWSER_DETERMINISM_PARTITIONS,
   DETERMINISM_PARTITIONS,
   PROOF_SHARDS,
+  runtimeHostParts,
   shardNumbers,
   type ShardedDomain,
 } from "../proof-shards";
@@ -526,6 +527,27 @@ export function workflowProblems(
       )
         fail(`${domain}: matrix and shard divisor must match PROOF_SHARDS`);
     }
+    // One native proof per runtime_host job (#5808): the matrix is the fixed inventory's part
+    // numbers and nothing else, and the divisor is its length. A failed part must not cancel the
+    // others, and each part uploads its own receipts: a shared name fails every upload after the first.
+    const host = workflow.jobs?.runtime_host as any;
+    const parts = runtimeHostParts();
+    if (
+      !Bun.deepEquals(host?.strategy, { "fail-fast": false, matrix: { shard: parts } }, true) ||
+      host?.steps?.find((step: Step) => step.id === "runtime_proof")?.run !==
+        `bun scripts/ci-proof.ts runtime_host --shard=\${{ matrix.shard }}/${parts.length}`
+    )
+      fail(
+        "runtime_host: matrix and part divisor must match RUNTIME_HOST_PROOFS, one proof per job",
+      );
+    if (
+      !host?.steps?.some(
+        (step: Step) =>
+          step.uses?.startsWith("actions/upload-artifact@") &&
+          step.with?.name === "runtime-host-proof-${{ matrix.shard }}",
+      )
+    )
+      fail("runtime_host: each part must upload its own receipts");
     // The unit partition count has one owner, UNIT_PARTITIONS, read by the planner per cadence (#4108).
     // A literal matrix, a second matrix dimension or a literal divisor would disagree with it.
     const unit = workflow.jobs?.unit as any,

@@ -12,6 +12,7 @@ import {
   needsChromeWarmup,
   proofProblems,
   PROOF_JOBS,
+  runtimeHostProof,
   unitFiles,
 } from "../ci-proof";
 import {
@@ -25,13 +26,23 @@ import {
   type Workspace,
 } from "../ci-plan";
 import { discoverTests } from "../test-shards";
-import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards";
+import {
+  BROWSER_DETERMINISM_PARTITIONS,
+  DETERMINISM_PARTITIONS,
+  RUNTIME_HOST_PROOFS,
+  runtimeHostParts,
+} from "../proof-shards";
 import { planRepetitions } from "../test-determinism";
 import { localChecks } from "../check-pr";
 import { POST_MERGE_CATEGORIES } from "../red-main/red-main";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const directories: string[] = [];
+/** Every `runtime_host` job's commands, in matrix order: one native proof per part (#5808). */
+const runtimeHostJobs = (plan: Parameters<typeof categoryCommands>[1]) =>
+  runtimeHostParts().map((part) =>
+    categoryCommands("runtime_host", plan, ROOT, `${part}/${RUNTIME_HOST_PROOFS.length}`),
+  );
 test("only hosted single-workspace pack, browser, and prepared unit builds opt into two compilers", async () => {
   const plan = planChecks(["package.json"], workspaces(ROOT));
   for (const category of ["browser", "layout", "endurance"] as const) {
@@ -43,11 +54,16 @@ test("only hosted single-workspace pack, browser, and prepared unit builds opt i
     ).toEqual(["workspace build for real browser checks"]);
   }
   expect(localChecks(plan, true).some((command) => command.argv.includes("--jobs=2"))).toBe(false);
-  for (const category of ["unit", "runtime", "runtime_host", "captures"] as const) {
+  for (const category of ["unit", "runtime", "captures"] as const) {
     expect(
       categoryCommands(category, plan, ROOT).some((command) => command.argv.includes("--jobs=2")),
     ).toBe(false);
   }
+  expect(
+    runtimeHostJobs(plan)
+      .flat()
+      .some((command) => command.argv.includes("--jobs=2")),
+  ).toBe(false);
   expect(await Bun.file(join(ROOT, "scripts/unit-workers.ts")).text()).not.toContain("--jobs=2");
   // #5178 Q1+Q2: hosted 2-worker unit shards opt into one shared prepared overlay tree (--jobs=2 in unit-prepared-tree.ts).
   const hostedUnit = categoryCommands("unit", plan, ROOT, "1/4", 2)[0]!;
@@ -257,7 +273,7 @@ test("affected complete discovery admits new files and reverse dependencies with
   expect(() => unitFiles(plan, dir, "3/2")).toThrow("Invalid proof shard");
 });
 
-test("eight confirmation partitions run the files four main partitions run, each exactly once (#4108)", () => {
+test("eight partitions run every discovered file exactly once, on ready confirmation, draft heavy feedback (#4108), main and exhaustive runs (#5808)", () => {
   const complete = planChecks(["package.json"], workspaces(ROOT));
   // Each hosted partition calls unitFiles with its own number over the matrix size.
   const partitions = (cadence: ProofCadence, plan = complete) => {
@@ -271,8 +287,8 @@ test("eight confirmation partitions run the files four main partitions run, each
   for (const [cadence, count] of [
     ["confirmation", 8],
     ["feedback-heavy", 8],
-    ["integrated", 4],
-    ["exhaustive", 4],
+    ["integrated", 8],
+    ["exhaustive", 8],
   ] as const) {
     const sets = partitions(cadence);
     expect(sets, `PARTITION_COUNT: ${cadence}`).toHaveLength(count);
@@ -306,14 +322,11 @@ test("hosted global commands retain the full local inventory and real offline na
   expect(Object.values(selections).every(Boolean)).toBe(true);
   expect(Object.values(proofSelections(plan, true)).every((value) => !value)).toBe(true);
   const cmds = [
-    "unit",
-    "runtime",
-    "runtime_host",
-    "browser",
-    "layout",
-    "captures",
-    "endurance",
-  ].flatMap((category) => categoryCommands(category as "unit", plan, ROOT));
+    ...["unit", "runtime", "browser", "layout", "captures", "endurance"].flatMap((category) =>
+      categoryCommands(category as "unit", plan, ROOT),
+    ),
+    ...runtimeHostJobs(plan).flat(),
+  ];
   const argv = cmds.map((command) => command.argv.join(" ")).join("\n");
   for (const phase of [
     "test:browser",
@@ -542,11 +555,12 @@ test("native runtime split requires both selected jobs and preserves all six pha
     ),
   ).toHaveLength(7);
   const ordinary = categoryCommands("runtime", plan, ROOT);
-  const native = categoryCommands("runtime_host", plan, ROOT);
-  expect(native.map((c) => c.name)).toEqual([
-    "native managed hosted admission",
-    "native separate-UID worker identity",
-    "native reference pool allocation",
+  // One job per native proof (#5808): the three parts together are the complete native inventory.
+  const native = runtimeHostJobs(plan);
+  expect(native.map((job) => job.map((c) => c.name))).toEqual([
+    ["native managed hosted admission"],
+    ["native separate-UID worker identity"],
+    ["native reference pool allocation"],
   ]);
   expect(ordinary.map((c) => c.name)).toEqual([
     "measure-claude-runtime",
@@ -561,6 +575,51 @@ test("native runtime split requires both selected jobs and preserves all six pha
     "packages/ui-react/tests/external-speech-runtime.test.ts",
   ]);
   expect(shared.env?.BRAIN_REQUIRE_CHROME).toBe("1");
+});
+
+test("each runtime_host job runs exactly its one native proof; a missing, malformed or mismatched part is refused (#5808)", async () => {
+  const plan = planChecks(["package.json"], workspaces(ROOT));
+  expect(runtimeHostParts(), "ONE_PART_PER_NATIVE_PROOF").toEqual([1, 2, 3]);
+  const local = localChecks(plan, true);
+  for (const [index, job] of runtimeHostJobs(plan).entries()) {
+    expect(runtimeHostProof(`${index + 1}/3`), `PART_NAMES_ITS_PROOF:${index + 1}`).toBe(
+      RUNTIME_HOST_PROOFS[index],
+    );
+    // The job runs the local inventory's own command for that proof, unchanged.
+    expect(job, `LOCAL_COMMAND:${index + 1}`).toEqual(
+      local.filter((check) => check.name === RUNTIME_HOST_PROOFS[index]),
+    );
+  }
+  const refusal = "runtime_host runs one native proof per job";
+  for (const shard of [
+    undefined,
+    "",
+    "0/3",
+    "4/3",
+    "1/2",
+    "1/4",
+    "2/03",
+    "1/3/3",
+    "a/3",
+    " 1/3",
+    "3",
+  ])
+    expect(
+      () => categoryCommands("runtime_host", plan, ROOT, shard),
+      `REFUSED_PART:${shard}`,
+    ).toThrow(refusal);
+  // The executable refuses before it reads a plan or writes a receipt: the job fails, it never runs nothing.
+  for (const args of [[], ["--shard=4/3"], ["--shard=1/2"], ["--shard=0/3"]]) {
+    const child = Bun.spawn([process.execPath, "scripts/ci-proof.ts", "runtime_host", ...args], {
+      cwd: ROOT,
+      env: { ...process.env, CI_PLAN_PATH: join(ROOT, "tmp", "no-such-plan.json") },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, err] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    expect(code, `EMITTED_PART_REFUSED:${args.join(" ")}`).toBe(1);
+    expect(err, `EMITTED_PART_REFUSAL:${args.join(" ")}`).toContain(refusal);
+  }
 });
 
 test("emitted aggregate refuses skipped or missing selected native host job", async () => {
@@ -995,21 +1054,12 @@ test("with the run's shared workspace build, the built-package categories unpack
     expect(shared.slice(1), `SAME_PROOF:${category}`).toEqual(built.slice(1));
   }
   for (const category of ["unit", "runtime", "runtime_host", "captures"] as const) {
+    const shard = category === "unit" ? "1/4" : category === "runtime_host" ? "1/3" : undefined;
     expect(
-      categoryCommands(
-        category,
-        plan,
-        ROOT,
-        category === "unit" ? "1/4" : undefined,
-        2,
-        false,
-        "tmp/workspace-build.tar",
-      ).map((command) => command.name),
-      `UNTOUCHED:${category}`,
-    ).toEqual(
-      categoryCommands(category, plan, ROOT, category === "unit" ? "1/4" : undefined).map(
+      categoryCommands(category, plan, ROOT, shard, 2, false, "tmp/workspace-build.tar").map(
         (command) => command.name,
       ),
-    );
+      `UNTOUCHED:${category}`,
+    ).toEqual(categoryCommands(category, plan, ROOT, shard).map((command) => command.name));
   }
 });

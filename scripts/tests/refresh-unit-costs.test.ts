@@ -8,7 +8,7 @@ const sha = "a".repeat(40),
   tree = "b".repeat(40),
   parent = "c".repeat(40),
   digest = `sha256:${"d".repeat(64)}`;
-function fixture(event = "push", partitions = 4) {
+function fixture(event = "push", partitions = 8) {
   const run = {
     id: 42,
     run_attempt: 1,
@@ -113,7 +113,8 @@ test("complete immutable hosted observations refresh every measured file with ex
     tree,
     parents: [parent],
   });
-  expect(result.measurement.jobs.map((j) => j.elapsedSeconds)).toEqual([120, 120, 120, 120]);
+  expect(result.measurement.jobs.map((j) => j.elapsedSeconds)).toEqual(f.jobs.map(() => 120));
+  expect(result.measurement.jobs).toHaveLength(8);
 });
 for (const [name, corrupt] of [
   [
@@ -254,20 +255,21 @@ for (const [name, corrupt] of [
     corrupt(f);
     await expect(f.refresh()).rejects.toThrow();
   });
-test("a ready confirmation refreshes from its eight partitions and a main run from its four (#4108)", async () => {
+test("a ready confirmation (#4108) and a main or exhaustive run (#5808) each refresh from their eight partitions", async () => {
   const confirmation = await fixture("pull_request", 8).refresh();
   expect(confirmation.measurement.jobs.map((j) => j.shard)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(Object.keys(confirmation.seconds)).toHaveLength(8);
   for (const event of ["push", "schedule", "workflow_dispatch"])
-    expect((await fixture(event, 4).refresh()).measurement.jobs).toHaveLength(4);
+    expect((await fixture(event, 8).refresh()).measurement.jobs).toHaveLength(8);
   // The count is the cadence's cap, never whatever the run happens to contain.
   await expect(
     fixture("pull_request", 4).refresh(),
-    "CONFIRMATION_WITH_MAIN_COUNT",
+    "CONFIRMATION_WITH_FORMER_MAIN_COUNT",
   ).rejects.toThrow("Exactly 8 fresh successful unit jobs required");
-  await expect(fixture("push", 8).refresh(), "MAIN_WITH_CONFIRMATION_COUNT").rejects.toThrow(
-    "Exactly 4 fresh successful unit jobs required",
-  );
+  for (const event of ["push", "schedule", "workflow_dispatch"])
+    await expect(fixture(event, 4).refresh(), `MAIN_WITH_FORMER_COUNT:${event}`).rejects.toThrow(
+      "Exactly 8 fresh successful unit jobs required",
+    );
 });
 test("missing-weight guard names the unweighted 120 second file and passes after weighting", () => {
   const file = "tests/odysseus-long.test.ts",
