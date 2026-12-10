@@ -372,6 +372,11 @@ export const openaiProvider: Provider = {
     // Highest quality and complexity unless the caller said otherwise (#3782).
     const quality = openAiRequestQuality(req);
     const complexity = openAiRequestComplexity(req, model);
+    if (req.upscale) {
+      throw new ImageProviderError(`${model} does not upscale; gemini-nano-banana-3 does.`, {
+        retryable: false,
+      });
+    }
     if (req.thinking) {
       throw new ImageProviderError(
         `${model} does not take a thinking level; the Gemini image models do.`,

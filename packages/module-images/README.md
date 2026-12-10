@@ -159,6 +159,22 @@ anything else. OpenAI has no aspect parameter, so a ratio
 is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band, up to 3:1.
 `--size WxH` is OpenAI-only and routes accordingly.
 
+## Upscale
+
+`brain image upscale --ref <path> [--ref …] [--resolution 2K|4K|8K]` sends 1-14
+images to Nano Banana 3's direct upsampling (`image_config.task: "upscale"`)
+and writes each result beside its image as `<name>-<tier>.png`: `--out` names
+the one output when there is one `--ref`, and `--scratch` writes drafts. It
+takes no prompt, keeps each image's ratio, and defaults to 2K. Every input is
+checked from its header before anything is paid for: 16 to 16,384 px a side,
+at most 8192x8192 in all, between 1:8 and 8:1. 8K needs an input of the 2K
+tier or more (a long side of 4,096 px, or about 2.1 MP); the API has no 1K to
+8K step, so upscale to 2K first. A dry run prices it from Google's token
+table: $1.50/M for 1,120 input tokens an image, and $30/M for 1,680, 3,780 or
+11,340 output tokens at 2K, 4K or 8K. That is the most it costs, because a
+small input reaches a lower tier. After the call the cost comes from the
+reported tokens. No OpenAI model upscales.
+
 ## Live tests
 
 Unit tests stub `fetch`. The real APIs are exercised by an opt-in suite. The

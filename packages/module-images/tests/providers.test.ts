@@ -17,7 +17,7 @@ import {
 } from "../src/providers/openai";
 import { hardMask } from "../src/hard-mask";
 import { staticSvgProblem } from "../src/svg";
-import { ImageProviderError, type ImageInput } from "../src/types";
+import { ImageProviderError, type ImageInput, type ImageRequest } from "../src/types";
 import { png, rgbaMask } from "./image-bytes";
 
 const realFetch = globalThis.fetch;
@@ -770,6 +770,95 @@ describe("gemini provider — markup on Nano Banana 3 (#5787)", () => {
       ).rejects.toThrow(why);
       expect(calls).toHaveLength(0);
     }
+  });
+});
+
+describe("gemini provider — upscale (#5785)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const answer = (n: number) => ({
+    steps: [
+      {
+        type: "model_output",
+        content: Array.from({ length: n }, () => ({
+          type: "image",
+          data: PNG_B64,
+          mime_type: "image/png",
+        })),
+      },
+    ],
+  });
+  const ref = (w: number, h: number): ImageInput => ({
+    data: png(w, h),
+    mime: "image/png",
+    label: "a.png",
+  });
+
+  test("sends the images alone, the upscale task and the tier, and no text or ratio", async () => {
+    const calls = stub(answer(2));
+    const result = await geminiProvider.generate(
+      NB3,
+      { prompt: "", references: [ref(1024, 1024), ref(512, 768)], upscale: true, resolution: "4K" },
+      "k",
+    );
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(
+      body.input.map((p: { type: string }) => p.type),
+      "GEMINI_UPSCALE_IMAGES_ONLY",
+    ).toEqual(["image", "image"]);
+    expect(body.generation_config, "GEMINI_UPSCALE_TASK").toEqual({
+      image_config: { task: "upscale" },
+    });
+    expect(body.response_format).toEqual({
+      type: "image",
+      mime_type: "image/png",
+      image_size: "4K",
+    });
+    // No usage reported: priced at the tier asked for, an upper bound.
+    expect(result.costUsd, "GEMINI_UPSCALE_COST_FALLBACK").toBeCloseTo(
+      (2 * (1120 * 1.5 + 3780 * 30)) / 1e6,
+      10,
+    );
+  });
+
+  test("the default tier is 2K", async () => {
+    const calls = stub(answer(1));
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "", references: [ref(1024, 1024)], upscale: true },
+      "k",
+    );
+    expect(JSON.parse(calls[0].init.body as string).response_format.image_size).toBe("2K");
+  });
+
+  test("a direct caller is refused what the API would refuse, before any request", async () => {
+    for (const [label, model, req, why] of [
+      [
+        "another model",
+        "gemini-3.1-flash-image",
+        { references: [ref(1024, 1024)] },
+        /does not upscale/,
+      ],
+      ["no image", NB3, { references: [] }, /1 to 14 images/],
+      ["a ratio", NB3, { references: [ref(1024, 1024)], aspect: "16:9" }, /takes no aspect/],
+      ["1K to 8K", NB3, { references: [ref(1024, 1024)], resolution: "8K" }, /below the 2K tier/],
+      ["a 1:9 image", NB3, { references: [ref(900, 100)] }, /between 1:8 and 8:1/],
+    ] as const) {
+      const calls = stub(answer(1));
+      await expect(
+        geminiProvider.generate(model, { prompt: "", upscale: true, ...req } as ImageRequest, "k"),
+        `GEMINI_UPSCALE_REFUSED_${label}`,
+      ).rejects.toThrow(why);
+      expect(calls).toHaveLength(0);
+    }
+    const calls = stub({ data: [] });
+    await expect(
+      openaiProvider.generate(
+        SUNBURST,
+        { prompt: "", references: [ref(1024, 1024)], upscale: true },
+        "k",
+      ),
+    ).rejects.toThrow(/does not upscale/);
+    expect(calls).toHaveLength(0);
   });
 });
 

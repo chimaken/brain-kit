@@ -476,6 +476,41 @@ describe("live: gemini-nano-banana-3 layered SVG (#5784)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 upscale (#5785)", () => {
+  live(
+    "gemini-nano-banana-3 upscales a 1K image to 2K, keeping its ratio",
+    async () => {
+      const NB3 = "gemini-nano-banana-3";
+      const source = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, aspect: "1:1", resolution: "1K" },
+        GEMINI_KEY,
+      );
+      const started = performance.now();
+      const result = await geminiProvider.generate(
+        NB3,
+        {
+          prompt: "",
+          references: [{ data: source.images[0].data, mime: source.images[0].mime }],
+          upscale: true,
+          resolution: "2K",
+        },
+        GEMINI_KEY,
+      );
+      const before = pngSize(source.images[0].data);
+      const after = pngSize(result.images[0].data);
+      console.log(
+        `upscale ${before.w}x${before.h} → ${after.w}x${after.h} in ` +
+          `${Math.round(performance.now() - started)} ms, ~$${result.costUsd?.toFixed(4)}`,
+      );
+      expect(result.images).toHaveLength(1);
+      expect(after.w).toBeGreaterThan(before.w);
+      expect(ratio(after)).toBeCloseTo(ratio(before), 2);
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe("live: openai image models", () => {
   for (const model of [
     "gpt-image-2.6-sunburst",

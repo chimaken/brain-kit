@@ -38,6 +38,15 @@ import { markupProblem } from "./markup.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
 import { route, type RoutingDecision } from "./routing.js";
 import {
+  estimateUpscaleCost,
+  MAX_UPSCALE_INPUTS,
+  UPSCALE_MODEL,
+  UPSCALE_RESOLUTIONS,
+  upscaleOutputName,
+  upscaleProblem,
+  type UpscaleResolution,
+} from "./upscale.js";
+import {
   GIF_FRAME_COUNT,
   GIF_FRAME_DURATION_MS,
   IMAGE_COMPLEXITIES,
@@ -53,6 +62,8 @@ import {
   type ImageRequest,
   type ImageResolution,
   type ImageThinkingLevel,
+  type ModelCapabilities,
+  type Provider,
 } from "./types.js";
 
 const FORMATS = IMAGE_FORMATS;
@@ -76,6 +87,11 @@ const HELP = `brain image — generate and edit images, routed by capability
 
   image "<prompt>"                 Generate an image
   image models                     List available models and what each is for
+  image upscale --ref <path>       Upscale 1-14 images with Nano Banana 3 to --resolution
+                                   2K (default), 4K or 8K; each is written beside its image
+                                   as <name>-<tier>.png. No prompt. Takes only --ref,
+                                   --resolution, --out (one --ref), --scratch and --dry-run.
+                                   8K needs an input of 2K or more: upscale to 2K first
 
 Output:
   --out <path>            Where to write, repo-relative. Default: <imagesDir>/<slug>-<date>.<ext>
@@ -223,6 +239,230 @@ function describe(decision: RoutingDecision): string {
   return decision.reason;
 }
 
+/**
+ * The key for `provider`, or the relay placeholder when a worker reaches it
+ * through the host's metered relay (#1673). Says why and returns undefined
+ * when there is neither.
+ */
+function providerKey(provider: Provider): string | undefined {
+  const apiKey =
+    providerCredential(provider.apiKeyEnv) ??
+    (relayedKey(provider.apiKeyEnv) ? PROVIDER_RELAY_PLACEHOLDER : undefined);
+  if (!apiKey) {
+    console.error(
+      isWithheldKey(provider.apiKeyEnv)
+        ? providerUnavailableNotice({
+            provider: provider.id,
+            capability: "image",
+            key: provider.apiKeyEnv,
+            degradedTo: null,
+          })
+        : `${provider.apiKeyEnv} is not set.`,
+    );
+  }
+  return apiKey;
+}
+
+/** `rel` as the brain-relative, slash-separated path the UI opens a link by. */
+function repoRelativePath(root: string, rel: string): string {
+  return relative(root, resolve(root, rel)).split(sep).join("/");
+}
+
+/**
+ * Writes each output name on its own terms: into scratch (asked for, or
+ * resolved into it), through the scratch primitive; anywhere else, a write
+ * that still never goes through a link. A generated scratch name refuses an
+ * existing file; a name the caller chose (--out) is theirs to replace.
+ * Refusals by design are reported and return false; a filesystem failure
+ * (ENOSPC, ...) propagates as the internal error it is.
+ */
+function outputWriter(root: string, toScratch: boolean) {
+  const wroteScratch = new Set<string>();
+  const write = (rel: string, data: Uint8Array): boolean => {
+    try {
+      const resolved = resolveWritable(root, rel);
+      if (isInScratch(root, rel) || (resolved !== null && isInScratch(root, resolved))) {
+        wroteScratch.add(writeScratchFile(root, rel, data, { replace: !toScratch }));
+        return true;
+      }
+      const parent = resolveWritable(root, dirname(rel));
+      if (!parent) throw new WriteRefusedError(`Output path is not inside the brain: ${rel}`);
+      writeFileSafely(join(parent, basename(rel)), data);
+      return true;
+    } catch (error) {
+      if (!isWriteRefusal(error)) throw error;
+      console.error((error as Error).message);
+      return false;
+    }
+  };
+  return { write, wroteScratch };
+}
+
+/** The flags `brain image upscale` takes; any other is refused. */
+const UPSCALE_FLAGS = new Set(["resolution", "out", "scratch", "dry-run", "json", "human"]);
+
+/**
+ * `brain image upscale --ref <path> [--ref …] [--resolution 2K|4K|8K]` (#5785):
+ * each image upscaled by Nano Banana 3, written beside it as a PNG named for
+ * the tier, unless --out or --scratch says otherwise. Everything is checked
+ * from the file headers before anything is paid for.
+ */
+async function runUpscale(
+  parsed: ParsedArgs,
+  ctx: CommandContext<ImagesConfig>,
+  models: ModelCapabilities[],
+): Promise<number> {
+  const refuse = (message: string) => {
+    console.error(message);
+    return 1;
+  };
+  if (parsed.positional.length > 1) {
+    return refuse("brain image upscale takes no prompt: it keeps each image as it is, larger.");
+  }
+  const stray = Object.keys(parsed.flags).find((flag) => !UPSCALE_FLAGS.has(flag));
+  if (stray) {
+    return refuse(
+      `--${stray} does not apply to upscale; it takes --ref, --resolution, --out, --scratch and --dry-run.`,
+    );
+  }
+  const refs = parsed.repeated.ref ?? [];
+  if (refs.length === 0 || refs.length > MAX_UPSCALE_INPUTS) {
+    return refuse(
+      `brain image upscale takes 1 to ${MAX_UPSCALE_INPUTS} --ref images; got ${refs.length}.`,
+    );
+  }
+  const resolution = (parsed.flags.resolution ?? "2K") as string;
+  if (!(UPSCALE_RESOLUTIONS as readonly string[]).includes(resolution)) {
+    return refuse(
+      `--resolution for upscale must be one of ${UPSCALE_RESOLUTIONS.join(", ")} (got "${resolution}")`,
+    );
+  }
+  const tier = resolution as UpscaleResolution;
+  if (parsed.flags.out !== undefined && parsed.flags.scratch === true) {
+    return refuse("--out and --scratch are exclusive");
+  }
+  if (parsed.flags.out !== undefined && refs.length > 1) {
+    return refuse(
+      "--out names one file; with several --ref, each upscale is written beside its image.",
+    );
+  }
+  let inputs: ImageInput[];
+  try {
+    inputs = refs.map((r) => loadImage(ctx.root, r));
+  } catch (error) {
+    return refuse((error as Error).message);
+  }
+  for (const input of inputs) {
+    const problem = upscaleProblem(input, tier);
+    if (problem) return refuse(problem);
+  }
+  const model = models.find((m) => m.id === UPSCALE_MODEL);
+  if (!model) {
+    return refuse(
+      `Upscaling needs ${UPSCALE_MODEL}: set GEMINI_API_KEY, or take it out of disabledModels.`,
+    );
+  }
+
+  const toScratch = parsed.flags.scratch === true;
+  const outputs = refs.map((r) => {
+    const rel = brainRelativeArgument(ctx.root, r) ?? r;
+    if (parsed.flags.out !== undefined) {
+      return (
+        brainRelativeArgument(ctx.root, parsed.flags.out as string) ?? (parsed.flags.out as string)
+      );
+    }
+    if (toScratch) {
+      const stem = basename(rel).replace(/\.[^.]+$/, "");
+      return `${SCRATCH_DIR}/${scratchName(slugify(`${stem} ${tier}`), "png")}`;
+    }
+    return upscaleOutputName(rel, tier);
+  });
+  for (const rel of outputs) {
+    const abs = resolveWritable(ctx.root, rel);
+    if (!abs) return refuse(`Output path is not inside the brain: ${rel}`);
+    if (isInScratch(ctx.root, rel) || isInScratch(ctx.root, abs)) {
+      try {
+        assertScratchWritable(ctx.root, abs);
+      } catch (error) {
+        return refuse(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+  const reason = `upscale: only ${UPSCALE_MODEL} upscales`;
+
+  if (parsed.flags["dry-run"] === true) {
+    const payload = {
+      status: "dry-run",
+      outputs: outputs.map((rel) => repoRelativePath(ctx.root, rel)),
+      provider: model.provider,
+      model: model.id,
+      // The tier asked for is the most it bills; a small input reaches less.
+      estimatedCostUsd: estimateUpscaleCost(inputs.length, tier),
+      reason,
+    };
+    if (ctx.json) console.log(JSON.stringify(payload, null, 2));
+    else {
+      console.log(`Would upscale with ${model.id} to ${tier} — ${reason}`);
+      console.log(
+        `Would write ${payload.outputs.join(", ")} (at most ${price(payload.estimatedCostUsd)})`,
+      );
+    }
+    return 0;
+  }
+
+  const provider = providerFor(model.provider);
+  const apiKey = providerKey(provider);
+  if (!apiKey) return 1;
+  let result;
+  try {
+    result = await provider.generate(
+      model.id,
+      { prompt: "", references: inputs, upscale: true, resolution: tier },
+      apiKey,
+    );
+  } catch (e) {
+    const err = e as ImageProviderError;
+    console.error(err.message);
+    if (err.opts?.retryable) console.error("This one is worth retrying.");
+    return 1;
+  }
+  // One output per input, in input order: anything else cannot be named.
+  if (result.images.length !== inputs.length) {
+    return refuse(
+      `Gemini returned ${result.images.length} images for ${inputs.length} inputs; nothing was written.`,
+    );
+  }
+  const { write, wroteScratch } = outputWriter(ctx.root, toScratch);
+  const written: string[] = [];
+  for (const [i, image] of result.images.entries()) {
+    const ext = mimeExtension(image.mime);
+    const rel = outputs[i].replace(/\.[^./\\]+$/, `.${ext}`);
+    if (!write(rel, image.data)) return 1;
+    written.push(repoRelativePath(ctx.root, rel));
+  }
+  if (wroteScratch.size) pruneScratch(ctx.root, Date.now(), { pinnedPaths: wroteScratch });
+
+  const payload = {
+    output: written[0],
+    outputs: written,
+    provider: result.provider,
+    model: result.model,
+    costUsd: result.costUsd ?? null,
+    costIsEstimate: result.costIsEstimate,
+    bytes: result.images[0].data.byteLength,
+    reason,
+    note: result.note ?? null,
+    renamed: null,
+  };
+  if (ctx.json) console.log(JSON.stringify(payload, null, 2));
+  else {
+    const cost = result.costUsd !== undefined ? ` (~$${result.costUsd.toFixed(3)})` : "";
+    console.log(`Wrote ${written.join(", ")} via ${result.provider}/${result.model}${cost}`);
+    console.log(`  ${reason}`);
+  }
+  return 0;
+}
+
 export const imageCommand: CommandModule<ImagesConfig> = {
   summary: "Generate and edit images, routed between providers by capability",
   helpBlock: HELP,
@@ -250,6 +490,8 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       }
     }
     const models = availableModels(cfg);
+
+    if (parsed.positional[0] === "upscale") return runUpscale(parsed, ctx, models);
 
     if (parsed.positional[0] === "models") {
       const rows = models.map((m) => ({
@@ -516,23 +758,8 @@ export const imageCommand: CommandModule<ImagesConfig> = {
     }
 
     const provider = providerFor(model.provider);
-    // A worker without the key reaches the provider through the host's metered relay (#1673).
-    const apiKey =
-      providerCredential(provider.apiKeyEnv) ??
-      (relayedKey(provider.apiKeyEnv) ? PROVIDER_RELAY_PLACEHOLDER : undefined);
-    if (!apiKey) {
-      console.error(
-        isWithheldKey(provider.apiKeyEnv)
-          ? providerUnavailableNotice({
-              provider: provider.id,
-              capability: "image",
-              key: provider.apiKeyEnv,
-              degradedTo: null,
-            })
-          : `${provider.apiKeyEnv} is not set.`,
-      );
-      return 1;
-    }
+    const apiKey = providerKey(provider);
+    if (!apiKey) return 1;
 
     let result;
     try {
@@ -564,27 +791,8 @@ export const imageCommand: CommandModule<ImagesConfig> = {
     // replace.
     // Refusals by design are reported and exit 1; a filesystem failure
     // (ENOSPC, ...) propagates as the internal error it is.
-    const wroteScratch = new Set<string>();
-    const write = (rel: string, data: Uint8Array): boolean => {
-      try {
-        const resolved = resolveWritable(ctx.root, rel);
-        if (isInScratch(ctx.root, rel) || (resolved !== null && isInScratch(ctx.root, resolved))) {
-          wroteScratch.add(writeScratchFile(ctx.root, rel, data, { replace: !toScratch }));
-          return true;
-        }
-        const parent = resolveWritable(ctx.root, dirname(rel));
-        if (!parent) throw new WriteRefusedError(`Output path is not inside the brain: ${rel}`);
-        writeFileSafely(join(parent, basename(rel)), data);
-        return true;
-      } catch (error) {
-        if (!isWriteRefusal(error)) throw error;
-        console.error((error as Error).message);
-        return false;
-      }
-    };
-    // Reported repo-relative, like the dry run: the UI opens a link by that.
-    const repoRelative = (rel: string) =>
-      relative(ctx.root, resolve(ctx.root, rel)).split(sep).join("/");
+    const { write, wroteScratch } = outputWriter(ctx.root, toScratch);
+    const repoRelative = (rel: string) => repoRelativePath(ctx.root, rel);
     if (!write(finalRel, first.data)) return 1;
     const written = [repoRelative(finalRel)];
     // Each sibling is named for its own bytes: an SVG's PNG preview is a .png

@@ -218,6 +218,23 @@ brain image "move the boat to where the arrow points; recolour the circled sail 
 - A size mismatch is refused before anything is paid for. Say which sizes
   differ and offer to resize the layer.
 
+## Upscaling
+
+To make an existing image bigger and sharper without changing what it shows,
+upscale it rather than regenerating it:
+
+```sh
+brain image upscale --ref photos/ithaca-harbour.png --resolution 4K
+```
+
+- It writes `photos/ithaca-harbour-4k.png` beside the original; pass `--out`
+  for one image, or several `--ref` (up to 14) to upscale a set in one call.
+- It takes no prompt, and keeps the image's composition and ratio.
+- 2K is the default. 8K needs a 2K-or-larger input, so take a 1K image to 2K
+  first, then upscale that to 8K; the command says so when it refuses.
+- About $0.05 at 2K, $0.11 at 4K and $0.34 at 8K per image. Run `--dry-run`
+  first for a set, and say the price before an 8K run.
+
 ## When it fails
 
 The command explains failures rather than dumping a status code, and says

@@ -34,6 +34,12 @@ export interface ImageRequest {
    * else. Unset, nothing is sent and the API's own default applies.
    */
   thinking?: ImageThinkingLevel;
+  /**
+   * Upscale the `references` instead of generating (#5785): Nano Banana 3's
+   * `image_config.task: "upscale"`, one PNG per input at `resolution` (2K, 4K
+   * or 8K). The prompt is not sent; the API refuses text with this task.
+   */
+  upscale?: boolean;
   format?: ImageFormat;
   /**
    * Animated GIF frame count (`format: "gif"` only). Unset, nothing is sent

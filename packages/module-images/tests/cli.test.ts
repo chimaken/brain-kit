@@ -1117,6 +1117,168 @@ describe("brain image — markup on Nano Banana 3 (#5787)", () => {
   });
 });
 
+describe("brain image upscale (#5785)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  let returned = 1;
+  beforeEach(() => {
+    returned = 1;
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    writeFileSync(join(root, "photos", "ithaca.png"), png(1024, 1024));
+    writeFileSync(join(root, "photos", "loom.jpg"), jpeg(800, 600));
+    writeFileSync(join(root, "photos", "crew.png"), png(512, 512));
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          steps: [
+            {
+              type: "model_output",
+              content: Array.from({ length: returned }, (_, i) => ({
+                type: "image",
+                data: Buffer.from(`upscaled-${i}`).toString("base64"),
+                mime_type: "image/png",
+              })),
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("one --ref to 4K sends one image block, the upscale task and 4K, and writes it beside the image", async () => {
+    expect(await run(["upscale", "--ref", "photos/ithaca.png", "--resolution", "4K"])).toBe(0);
+    expect(calls).toHaveLength(1);
+    const body = sentJson();
+    expect(body, "IMAGE_UPSCALE_REQUEST").toMatchObject({
+      model: NB3,
+      generation_config: { image_config: { task: "upscale" } },
+      response_format: { type: "image", mime_type: "image/png", image_size: "4K" },
+    });
+    expect(body.input.map((p: { type: string }) => p.type)).toEqual(["image"]);
+    expect(report(), "IMAGE_UPSCALE_OUTPUT").toMatchObject({
+      output: "photos/ithaca-4k.png",
+      outputs: ["photos/ithaca-4k.png"],
+      model: NB3,
+    });
+    expect(readFileSync(join(root, "photos", "ithaca-4k.png"), "utf8")).toBe("upscaled-0");
+  });
+
+  test("three inputs write three outputs, in input order, each named after its image", async () => {
+    returned = 3;
+    expect(
+      await run([
+        "upscale",
+        "--ref",
+        "photos/ithaca.png",
+        "--ref",
+        "photos/loom.jpg",
+        "--ref",
+        "photos/crew.png",
+      ]),
+    ).toBe(0);
+    expect(report().outputs, "IMAGE_UPSCALE_ORDER").toEqual([
+      "photos/ithaca-2k.png",
+      "photos/loom-2k.png",
+      "photos/crew-2k.png",
+    ]);
+    expect(readFileSync(join(root, "photos", "crew-2k.png"), "utf8")).toBe("upscaled-2");
+  });
+
+  test("a dry run reports the token-table price and the outputs, and sends nothing", async () => {
+    expect(
+      await run(["upscale", "--ref", "photos/ithaca.png", "--ref", "photos/crew.png", "--dry-run"]),
+    ).toBe(0);
+    expect(calls).toHaveLength(0);
+    expect(report(), "IMAGE_UPSCALE_DRY_RUN").toMatchObject({
+      status: "dry-run",
+      model: NB3,
+      outputs: ["photos/ithaca-2k.png", "photos/crew-2k.png"],
+    });
+    expect(report().estimatedCostUsd).toBeCloseTo((2 * (1120 * 1.5 + 1680 * 30)) / 1e6, 10);
+  });
+
+  test("--out names the one output; --scratch writes a draft", async () => {
+    expect(await run(["upscale", "--ref", "photos/ithaca.png", "--out", "big/ithaca.png"])).toBe(0);
+    expect(report().output).toBe("big/ithaca.png");
+    // Scratch must be gitignored before anything is written into it (#310).
+    Bun.spawnSync(["git", "-C", root, "init", "-q"]);
+    writeFileSync(join(root, ".gitignore"), ".brain/scratch/\n");
+    expect(await run(["upscale", "--ref", "photos/ithaca.png", "--scratch"])).toBe(0);
+    expect(report().output).toStartWith(".brain/scratch/");
+    expect(report().output).toEndWith(".png");
+  });
+
+  const refusals: [string, () => void, string[], RegExp][] = [
+    ["a prompt", () => {}, ["make it sharper", "--ref", "photos/ithaca.png"], /takes no prompt/],
+    [
+      "a 1K input to 8K",
+      () => {},
+      ["--ref", "photos/ithaca.png", "--resolution", "8K"],
+      /upscale it to 2K first/,
+    ],
+    [
+      "a 1:9 input",
+      () => writeFileSync(join(root, "photos", "strip.png"), png(900, 100)),
+      ["--ref", "photos/strip.png"],
+      /between 1:8 and 8:1/,
+    ],
+    [
+      "--aspect",
+      () => {},
+      ["--ref", "photos/ithaca.png", "--aspect", "16:9"],
+      /--aspect does not apply to upscale/,
+    ],
+    [
+      "--mask",
+      () => {},
+      ["--ref", "photos/ithaca.png", "--mask", "photos/mask.png"],
+      /--mask does not apply/,
+    ],
+    [
+      "1K",
+      () => {},
+      ["--ref", "photos/ithaca.png", "--resolution", "1K"],
+      /must be one of 2K, 4K, 8K/,
+    ],
+    ["no --ref", () => {}, [], /takes 1 to 14 --ref images; got 0/],
+    [
+      "--out with two images",
+      () => {},
+      ["--ref", "photos/ithaca.png", "--ref", "photos/crew.png", "--out", "x.png"],
+      /--out names one file/,
+    ],
+    [
+      "no Gemini key",
+      () => delete process.env.GEMINI_API_KEY,
+      ["--ref", "photos/ithaca.png"],
+      /needs gemini-nano-banana-3/,
+    ],
+  ];
+  for (const [label, arrange, args, why] of refusals) {
+    test(`${label} is refused before any request`, async () => {
+      arrange();
+      const [first, ...rest] = args;
+      const argv =
+        first && !first.startsWith("--") ? ["upscale", first, ...rest] : ["upscale", ...args];
+      expect(await run(argv)).toBe(1);
+      expect(calls, `IMAGE_UPSCALE_REFUSED_${label}`).toHaveLength(0);
+      expect(out.join("\n")).toMatch(why);
+    });
+  }
+
+  test("an answer with the wrong number of images writes nothing", async () => {
+    returned = 1;
+    expect(await run(["upscale", "--ref", "photos/ithaca.png", "--ref", "photos/crew.png"])).toBe(
+      1,
+    );
+    expect(out.join("\n"), "IMAGE_UPSCALE_COUNT_MISMATCH").toMatch(
+      /1 images for 2 inputs; nothing was written/,
+    );
+    expect(existsSync(join(root, "photos", "ithaca-2k.png"))).toBe(false);
+  });
+});
+
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
   beforeEach(() => {

@@ -22,9 +22,18 @@ import { markupProblem } from "../markup.js";
 import { staticSvgProblem } from "../svg.js";
 import { embedGoogleFonts } from "../svg-fonts.js";
 import {
+  estimateUpscaleCost,
+  MAX_UPSCALE_INPUTS,
+  UPSCALE_MODEL,
+  UPSCALE_RESOLUTIONS,
+  upscaleProblem,
+  type UpscaleResolution,
+} from "../upscale.js";
+import {
   ImageProviderError,
   STANDARD_RESOLUTIONS,
   type ImageInput,
+  type ImageRequest,
   type ModelCapabilities,
   type Provider,
 } from "../types.js";
@@ -303,21 +312,28 @@ export const geminiProvider: Provider = {
     // with an instruction that says so: in a live comparison this matched
     // Google's composite approach without decoding the reference (#5787).
     const [first, ...rest] = req.references ?? [];
-    const input: Record<string, unknown>[] = req.mask
-      ? [
-          image(first, "base_image"),
-          image({ data: hardMask(req.mask), mime: "image/png" }, "mask"),
-          { type: "text", text: req.prompt },
-          ...rest.map((ref) => image(ref)),
-        ]
-      : req.markup
+    const upscaleTo = req.upscale ? upscaleResolution(model, req) : undefined;
+    const input: Record<string, unknown>[] = upscaleTo
+      ? // Images alone: the task refuses any text (#5785).
+        (req.references ?? []).map((ref) => image(ref))
+      : req.mask
         ? [
-            image(first),
-            image(req.markup),
-            { type: "text", text: `${MARKUP_INSTRUCTION}\n\n${req.prompt}` },
+            image(first, "base_image"),
+            image({ data: hardMask(req.mask), mime: "image/png" }, "mask"),
+            { type: "text", text: req.prompt },
             ...rest.map((ref) => image(ref)),
           ]
-        : [{ type: "text", text: req.prompt }, ...(req.references ?? []).map((ref) => image(ref))];
+        : req.markup
+          ? [
+              image(first),
+              image(req.markup),
+              { type: "text", text: `${MARKUP_INSTRUCTION}\n\n${req.prompt}` },
+              ...rest.map((ref) => image(ref)),
+            ]
+          : [
+              { type: "text", text: req.prompt },
+              ...(req.references ?? []).map((ref) => image(ref)),
+            ];
 
     // Routing refuses these; a direct caller must not get an opaque image, or
     // a 400 from the API, for a transparency it asked for (#5780).
@@ -354,15 +370,17 @@ export const geminiProvider: Provider = {
       );
     }
 
-    const responseFormat: Record<string, unknown> = { type: "image" };
+    const responseFormat: Record<string, unknown> = upscaleTo
+      ? { type: "image", mime_type: "image/png", image_size: upscaleTo }
+      : { type: "image" };
     // A model whose default is not the API's own JPEG asks for it by name.
     const defaultFormat = caps?.defaultFormat;
     const format = req.format ?? (defaultFormat === "jpeg" ? undefined : defaultFormat);
     // A layered SVG is asked for as a task, not a mime type (#5784).
     if (format && format !== "svg") responseFormat.mime_type = `image/${format}`;
     if (req.transparent) responseFormat.background = "transparent";
-    if (req.aspect) responseFormat.aspect_ratio = req.aspect;
-    if (req.resolution) responseFormat.image_size = req.resolution;
+    if (req.aspect && !upscaleTo) responseFormat.aspect_ratio = req.aspect;
+    if (req.resolution && !upscaleTo) responseFormat.image_size = req.resolution;
 
     // Without the key, the host's metered relay adds it (#1673).
     const res = await providerCall(
@@ -377,11 +395,12 @@ export const geminiProvider: Provider = {
           input,
           response_format: responseFormat,
           // Unset, nothing is sent and the API's own default applies (#5783).
-          ...(req.thinking || svg
+          ...(req.thinking || svg || upscaleTo
             ? {
                 generation_config: {
                   ...(req.thinking ? { thinking_level: req.thinking } : {}),
                   ...(svg ? { image_config: { task: "svg_layering" } } : {}),
+                  ...(upscaleTo ? { image_config: { task: "upscale" } } : {}),
                 },
               }
             : {}),
@@ -443,15 +462,50 @@ export const geminiProvider: Provider = {
       // 1,639 at high, a third over the per-image price (#5783). Without them
       // one image falls back to the published per-image price, and several
       // (layers, an SVG and its preview) stay unknown (#5782).
+      // An upscale without them is priced at its tier, an upper bound (#5785).
       costUsd:
         geminiCostFromUsage(model, body.usage) ??
-        (images.length === 1 ? estimateGeminiCost(model, req.resolution) : undefined),
+        (upscaleTo
+          ? estimateUpscaleCost(images.length, upscaleTo)
+          : images.length === 1
+            ? estimateGeminiCost(model, req.resolution)
+            : undefined),
       costIsEstimate: true,
       usage: body.usage,
       note: notes.length ? notes.join(" — ") : undefined,
     };
   },
 };
+
+/**
+ * The tier an upscale request asks for, or a refusal before any request
+ * (#5785): only Nano Banana 3 upscales, 1-14 images that each pass the
+ * guide's size rules, with nothing the task refuses.
+ */
+function upscaleResolution(model: string, req: ImageRequest): UpscaleResolution {
+  const refuse = (message: string): never => {
+    throw new ImageProviderError(message, { retryable: false });
+  };
+  if (model !== UPSCALE_MODEL) refuse(`${model} does not upscale; ${UPSCALE_MODEL} does.`);
+  const resolution = req.resolution ?? "2K";
+  if (!(UPSCALE_RESOLUTIONS as readonly string[]).includes(resolution)) {
+    refuse(`Upscale goes to 2K, 4K or 8K, not ${resolution}.`);
+  }
+  const count = req.references?.length ?? 0;
+  if (count === 0 || count > MAX_UPSCALE_INPUTS) {
+    refuse(`Upscale takes 1 to ${MAX_UPSCALE_INPUTS} images; got ${count}.`);
+  }
+  if (req.aspect || req.mask || req.markup || req.transparent || req.thinking || req.format) {
+    refuse(
+      "Upscale keeps each image's ratio and takes no aspect, mask, markup, transparency, thinking level or format.",
+    );
+  }
+  for (const ref of req.references ?? []) {
+    const problem = upscaleProblem(ref, resolution as UpscaleResolution);
+    if (problem) refuse(problem);
+  }
+  return resolution as UpscaleResolution;
+}
 
 /**
  * A layered SVG made safe to write, or a refusal (#5784): its Google web
