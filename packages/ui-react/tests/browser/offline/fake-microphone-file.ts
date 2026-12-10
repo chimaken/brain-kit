@@ -18,6 +18,7 @@ export const FAKE_MICROPHONE_FIXTURE: AudioFixtureSpec = AUDIO_FIXTURES.note10s;
 export function fakeMicrophoneFile(spec: AudioFixtureSpec = FAKE_MICROPHONE_FIXTURE): string {
   const bytes = generateWav(spec);
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  // tmp-path: shared deterministic staging directory consumed by Vitest Chromium launch args (#2615)
   const dir = join(tmpdir(), "brain-kit-audio-fixtures");
   const file = join(dir, `${spec.name}-${hash}.wav`);
   mkdirSync(dir, { recursive: true });

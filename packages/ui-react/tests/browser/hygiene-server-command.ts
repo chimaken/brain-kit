@@ -7,6 +7,7 @@ import type { Page, Route } from "playwright";
 import type { BrowserCommand } from "vitest/node";
 import { hygieneCapture } from "./hygiene-capture.ts";
 import { closeHygieneContext, hygieneRouteOwner } from "./hygiene-route-owner.ts";
+import { watchdogMs } from "../../../../scripts/test-deadlines.ts";
 
 type Op =
   | { op: "start" }
@@ -248,7 +249,7 @@ export const hygieneServer: BrowserCommand<[Op], unknown> = async (ctx, p) => {
             .click();
         }
         // Wait for each device's real GET after disposition but before selection.
-        const deadline = Date.now() + 5000;
+        const deadline = Date.now() + watchdogMs(5000);
         let intermediate = await patch();
         while ((!intermediateReads.has(a) || !intermediateReads.has(b)) && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 20));

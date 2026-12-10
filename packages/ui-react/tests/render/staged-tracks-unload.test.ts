@@ -4,6 +4,7 @@ import {
 } from "./staged-tracks-unload-dom.js";
 registerStagedTracksUnloadDom();
 import { afterAll, expect, test } from "bun:test";
+import { until } from "../../../../tests/helpers/until.js";
 import { createBrainUiRoot } from "../../src/root.js";
 import { moveTracks, subscribeAllTracks, trackKey, tracksFor } from "../../src/lib/draft-tracks.js";
 
@@ -99,8 +100,7 @@ test("a failed upload still guards leaving: the track is still only in this tab"
       trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft")),
     ).uploads;
     raft.add([new File(["{}"], "raft-timber-run.gpx")]);
-    for (let i = 0; i < 100 && raft.files[0]?.state !== "failed"; i++)
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => raft.files[0]?.state === "failed", "the upload to fail");
     expect(raft.files[0]?.state, "the upload failed").toBe("failed");
     expect(leavingAsks(), "a failed track is still lost by leaving").toBe(true);
   } finally {

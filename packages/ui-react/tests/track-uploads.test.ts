@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until.js";
 import { createTrackUploads, TRACK_MAX_BYTES } from "../src/lib/track-uploads.js";
 import { trackView } from "./track-fixtures.js";
 import { MAX_ROUTE_BYTES } from "@schlessera/brain-geo/internal";
@@ -8,13 +9,7 @@ function deferred<T>() {
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 }
-async function settle(predicate: () => boolean) {
-  for (let i = 0; i < 50; i++) {
-    if (predicate()) return;
-    await Bun.sleep(1);
-  }
-  throw Error("Upload did not settle.");
-}
+const settle = (predicate: () => boolean) => until(predicate, "the upload to settle");
 const original = () =>
   new File(['{"type":"LineString","coordinates":[[3,2],[3.01,2]]}'], "shared-1", {
     type: "application/octet-stream",

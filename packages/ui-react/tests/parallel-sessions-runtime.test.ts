@@ -20,8 +20,10 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { until as untilCondition } from "../../../tests/helpers/until.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { requireTurnFreeSpace } from "../../ui-server/tests/helpers/turn-free-space.js";
 import type {
@@ -85,7 +87,7 @@ let browser: Browser | undefined;
 let app: Awaited<ReturnType<typeof createApp>> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 let scratch: string | undefined;
-let config: ReturnType<typeof resolveServerConfig> | undefined;
+let config: ReturnType<typeof testServerConfig> | undefined;
 let backend: AgentBackend | undefined;
 let assets = "";
 let port = 0;
@@ -527,16 +529,10 @@ beforeAll(async () => {
     );
   }
   backend = scriptedBackend();
-  config = resolveServerConfig({
-    BRAIN_PATH: brain,
-    DB_PATH: resolve(scratch, "ui.db"),
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-    BRAIN_UI_MODEL_DISCOVERY: "0",
-    MAX_CONCURRENT_SESSIONS: "12",
-  });
+  config = testServerConfig(
+    { brain, db: resolve(scratch, "ui.db") },
+    { MAX_CONCURRENT_SESSIONS: "12" },
+  );
   await startHost();
   browser = await launchTestBrowser(chromium, {
     executablePath,
@@ -612,7 +608,7 @@ async function until(page: Page, predicate: string, timeout = 15_000) {
 
 /** A streamed result precedes native cleanup; recovery is terminal only after durable host settlement. */
 async function terminalRecovery(sessionId: string, turnId: string): Promise<SessionRecovery> {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + watchdogMs(5_000);
   do {
     const response = await fetch(`${origin}/api/sessions/${sessionId}/recovery`);
     expect(response.status, "the host supplied completion evidence").toBe(200);
@@ -624,9 +620,8 @@ async function terminalRecovery(sessionId: string, turnId: string): Promise<Sess
 }
 
 async function release(prompt: string, how: "ok" | "fail" = "ok") {
-  for (let i = 0; i < 200 && !gates.has(prompt); i++) await Bun.sleep(25);
-  const gate = gates.get(prompt);
-  if (!gate) throw new Error(`No turn is waiting on ${prompt}`);
+  await untilCondition(() => gates.has(prompt), `No turn is waiting on ${prompt}`);
+  const gate = gates.get(prompt)!;
   gates.delete(prompt);
   gate(how);
 }
@@ -641,7 +636,7 @@ async function hostUntil(
   predicate: (drafts: DraftListResponse["drafts"]) => boolean,
   timeout = 15_000,
 ) {
-  const end = Date.now() + timeout;
+  const end = Date.now() + watchdogMs(timeout);
   for (;;) {
     const drafts = await hostDrafts();
     if (predicate(drafts)) return drafts;
@@ -1589,8 +1584,11 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
               a.page,
               `p.recoveryReads()[${JSON.stringify(ids[hold])}]?.complete === false`,
             );
-            const preparedBy = Date.now() + 15_000;
-            while (!interruptedRead && Date.now() < preparedBy) await Bun.sleep(25);
+            await untilCondition(
+              () => interruptedRead !== undefined,
+              "the old socket's native recovery response is held",
+              15_000,
+            );
             expect(
               interruptedRead,
               "the old socket's native recovery response is held",
@@ -1599,8 +1597,11 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
           await dropConnections();
           if (interruptedRead) await interruptedRead.abort("connectionreset");
           // The page notices and opens a new socket to the host.
-          const end = Date.now() + 30_000;
-          while (a.sockets.length === opened && Date.now() < end) await Bun.sleep(100);
+          await untilCondition(
+            () => a.sockets.length !== opened,
+            "a new socket after the drop",
+            30_000,
+          );
           expect(a.sockets.length, "a new socket after the drop").toBeGreaterThan(opened);
           await until(a.page, "p.connected()", 30_000);
           await until(a.page, "p.views().length === 6 && p.views().every((v) => v.settled)");
@@ -1763,8 +1764,11 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
             } else await press(run, allow);
             // `cleared` means seen (D52 §4), and may already be true while the
             // card still waits. It cannot prove delivery or completion (#1217).
-            const replyDeadline = Date.now() + 5_000;
-            while (replies().length === 0 && Date.now() < replyDeadline) await Bun.sleep(10);
+            await untilCondition(
+              () => replies().length > 0,
+              "Allow emits a reply for the original approval",
+              5_000,
+            );
             expect(
               replies(),
               "Allow emits exactly one reply for the original approval",
@@ -1801,8 +1805,11 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
               turnId: original.turnId,
               channel: "card",
             });
-            const decisionDeadline = Date.now() + 5_000;
-            while (!answers.has(approve) && Date.now() < decisionDeadline) await Bun.sleep(10);
+            await untilCondition(
+              () => answers.has(approve),
+              "the backend settled the original approval",
+              5_000,
+            );
             expect(answers.get(approve), "the backend settled the original approval").toBe("allow");
             await a.page
               .getByText("Sealed: Seal the crew's ears.", { exact: true })
@@ -2083,8 +2090,11 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
               "the recovered original request remains answerable",
             ).toHaveLength(1);
             await press(run, target);
-            const deadline = Date.now() + 5_000;
-            while (!answers.has(approve) && Date.now() < deadline) await Bun.sleep(10);
+            await untilCondition(
+              () => answers.has(approve),
+              "the backend settled the original decision",
+              5_000,
+            );
             expect(
               replies(),
               "one explicit online decision sends only one permission frame",
@@ -2361,7 +2371,7 @@ describe.skipIf(!executablePath)("mounted parallel sessions", () => {
         // words stay its own.
         await newChat(run, a.page);
         await send(run, a.page, late);
-        for (let i = 0; i < 200 && !gates.has(late); i++) await Bun.sleep(25);
+        await untilCondition(() => gates.has(late), "the host holds the first message unnamed");
         expect(gates.has(late), "the host holds the first message unnamed").toBe(true);
         // Still unanswered: leave it by New chat.
         await newChat(run, a.page);
@@ -2688,7 +2698,7 @@ describe.skipIf(!executablePath)(
       } else {
         const before = started.length;
         await send(run, a.page, `Note: Which harbour on this route? ${tag}`);
-        for (let i = 0; i < 400 && started.length === before; i++) await Bun.sleep(25);
+        await untilCondition(() => started.length !== before, "the message went to A", 10_000);
         expect(started.at(-1)?.sessionId, "the message went to A").toBe(id);
         expect(started.at(-1)?.prompt, "the track went with it").toStartWith(
           `Note: Which harbour on this route? ${tag}\n\n<brain-track-files>`,
@@ -2749,7 +2759,8 @@ describe.skipIf(!executablePath)(
                 (n) => n === before + 1,
                 () => false,
               );
-            for (let i = 0; i < 600 && a.dialogs.length === 0 && !(await loaded()); i++)
+            const deadline = Date.now() + watchdogMs(15_000);
+            while (a.dialogs.length === 0 && !(await loaded()) && Date.now() < deadline)
               await Bun.sleep(25);
             expect(a.dialogs, "the takeover's reload asks nothing").toEqual([]);
             expect(await loaded(), "the update reloads once the track is gone").toBe(true);

@@ -2,7 +2,9 @@ import { chromePath, startRuntimeHost, type RuntimeHost } from "./fixtures/runti
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { createRecordingObservability, resolveServerConfig } from "@schlessera/brain-ui-server";
+import { createRecordingObservability } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { until as untilCondition } from "../../../tests/helpers/until.js";
 import { requireTurnFreeSpace } from "../../ui-server/tests/helpers/turn-free-space.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
@@ -98,16 +100,7 @@ beforeAll(async () => {
       backend,
       observability: createRecordingObservability(),
       turnTimeoutMs: 60_000,
-      config: ({ brain, db }) =>
-        resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: db,
-          AUTH_MODE: "none",
-          HOST: "127.0.0.1",
-          NODE_ENV: "test",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-        }),
+      config: ({ brain, db }) => testServerConfig({ brain, db }),
     },
   });
   ({ browser, origin } = host);
@@ -152,9 +145,8 @@ async function until(page: Page, predicate: string, timeout = 15_000) {
 }
 
 async function release(prompt: string) {
-  for (let i = 0; i < 200 && !gates.has(prompt); i++) await Bun.sleep(25);
-  const gate = gates.get(prompt);
-  if (!gate) throw new Error(`No turn is waiting on ${prompt}`);
+  await untilCondition(() => gates.has(prompt), `No turn is waiting on ${prompt}`);
+  const gate = gates.get(prompt)!;
   gates.delete(prompt);
   gate();
 }

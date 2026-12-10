@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
+import { until } from "../../../../tests/helpers/until.js";
 import { touchFloor } from "./hit-reach.js";
 
 // Send bug report (#598) in real Chromium with the published stylesheet: the
@@ -120,13 +121,10 @@ afterEach(async () => {
 });
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-async function until<T>(read: () => T | null | undefined, what: string): Promise<T> {
-  for (let i = 0; i < 200; i++) {
-    const value = read();
-    if (value) return value;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error(`timed out waiting for ${what}`);
+async function readUntil<T>(read: () => T | null | undefined, what: string): Promise<T> {
+  let value: T | null | undefined;
+  await until(() => Boolean((value = read())), what);
+  return value!;
 }
 
 async function mount(width: number, height: number, theme: "dark" | "light") {
@@ -208,12 +206,12 @@ for (const theme of ["dark", "light"] as const) {
       const button = sibling(root, "run-harbour");
       button.focus();
       await userEvent.keyboard("{Enter}");
-      const dialog = await until(
+      const dialog = await readUntil(
         () => document.querySelector<HTMLDialogElement>("dialog[open]"),
         "the review dialog",
       );
       expect(document.activeElement?.tagName).toBe("H2");
-      const add = await until(
+      const add = await readUntil(
         () =>
           [...dialog.querySelectorAll<HTMLElement>("[role=button]")].find((b) =>
             b.textContent?.startsWith("+ Add failure reason"),

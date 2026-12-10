@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until.js";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainUiRoot, type BrainUiRoot } from "../src/root.ts";
 import {
@@ -52,14 +53,6 @@ afterEach(() => {
   for (const r of roots.splice(0)) r.dispose();
   Object.defineProperty(globalThis, "WebSocket", socketDescriptor);
 });
-
-async function until(predicate: () => boolean, what: string, timeout = 4_000) {
-  const end = Date.now() + timeout;
-  while (!predicate()) {
-    if (Date.now() > end) throw new Error(`never: ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 const HELLO = {
   type: "server_hello",

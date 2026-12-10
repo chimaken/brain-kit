@@ -7,8 +7,8 @@ import { buildHtmlDocument } from "@schlessera/brain-render-template";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
 import { artifactRecoveryCapture } from "./fixtures/artifact-recovery-capture.ts";
@@ -102,17 +102,14 @@ beforeAll(async () => {
       observability: createRecordingObservability(),
       fetch: () => (request) => activeApp.fetch(request),
       config: ({ brain, db }) =>
-        resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: db,
-          AUTH_MODE: "password",
-          HOST: "127.0.0.1",
-          NODE_ENV: "test",
-          BRAIN_UI_PASSWORD_HASH: passwordHash,
-          COOKIE_SECRET: "odysseus-artifact-cookie-secret-0123456789",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-        }),
+        testServerConfig(
+          { brain, db },
+          {
+            AUTH_MODE: "password",
+            BRAIN_UI_PASSWORD_HASH: passwordHash,
+            COOKIE_SECRET: "odysseus-artifact-cookie-secret-0123456789",
+          },
+        ),
     },
   });
   ({ scratch: fixture, brain, origin, browser } = host);
@@ -481,17 +478,14 @@ test("artifact account switch cannot inherit old bytes, path or opener identity"
     const oldAccount = await page.evaluate(() => (window as any).__artifactFixture.state().account);
     const backend = makeFakeBackend({ id: "artifact-fixture" });
     other = await createApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: resolve(fixture, "other-ui.db"),
-        AUTH_MODE: "password",
-        HOST: "127.0.0.1",
-        NODE_ENV: "test",
-        BRAIN_UI_PASSWORD_HASH: passwordHash,
-        COOKIE_SECRET: "odysseus-other-cookie-secret-0123456789",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain, db: resolve(fixture, "other-ui.db") },
+        {
+          AUTH_MODE: "password",
+          BRAIN_UI_PASSWORD_HASH: passwordHash,
+          COOKIE_SECRET: "odysseus-other-cookie-secret-0123456789",
+        },
+      ),
       registry: createStaticBackendRegistry([backend], backend.id),
       staticRoot: resolve(fixture, "assets"),
       observability: createRecordingObservability(),

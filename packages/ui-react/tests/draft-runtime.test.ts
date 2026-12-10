@@ -17,8 +17,10 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { until as untilCondition } from "../../../tests/helpers/until.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import type { DraftListResponse, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
@@ -202,15 +204,7 @@ beforeAll(
       };
       app = await hook.phase("host-start", () =>
         createApp({
-          config: resolveServerConfig({
-            BRAIN_PATH: brain,
-            DB_PATH: resolve(scratch!, "ui.db"),
-            AUTH_MODE: "none",
-            HOST: "127.0.0.1",
-            NODE_ENV: "test",
-            BRAIN_UI_PRICING_DISCOVERY: "0",
-            BRAIN_UI_MODEL_DISCOVERY: "0",
-          }),
+          config: testServerConfig({ brain, db: resolve(scratch!, "ui.db") }),
           staticRoot: assets,
           registry: createStaticBackendRegistry([backend], backend.id),
           observability: createRecordingObservability(),
@@ -292,7 +286,7 @@ async function hostUntil(
   predicate: (drafts: DraftListResponse["drafts"]) => boolean,
   timeout = 15_000,
 ) {
-  const end = Date.now() + timeout;
+  const end = Date.now() + watchdogMs(timeout);
   for (;;) {
     const drafts = await hostDrafts();
     if (predicate(drafts)) return drafts;
@@ -302,9 +296,8 @@ async function hostUntil(
 }
 
 async function release(prompt: string) {
-  for (let i = 0; i < 200 && !gates.has(prompt); i++) await Bun.sleep(25);
-  const gate = gates.get(prompt);
-  if (!gate) throw new Error(`No turn is waiting on ${prompt}`);
+  await untilCondition(() => gates.has(prompt), `No turn is waiting on ${prompt}`);
+  const gate = gates.get(prompt)!;
   gates.delete(prompt);
   gate();
 }

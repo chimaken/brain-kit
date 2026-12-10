@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
-import { createStaticBackendRegistry, resolveServerConfig } from "@schlessera/brain-ui-server";
+import { createStaticBackendRegistry } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { until as untilCondition } from "../../../tests/helpers/until.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import { handleReadAttachment, type AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { ATTACHMENT_DIR } from "@schlessera/brain-ui-sdk/protocol";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
@@ -192,15 +195,7 @@ beforeAll(
       };
       app = await hook.phase("host-start", () =>
         createApp({
-          config: resolveServerConfig({
-            BRAIN_PATH: brain,
-            DB_PATH: resolve(scratch!, "ui.db"),
-            AUTH_MODE: "none",
-            HOST: "127.0.0.1",
-            NODE_ENV: "test",
-            BRAIN_UI_PRICING_DISCOVERY: "0",
-            BRAIN_UI_MODEL_DISCOVERY: "0",
-          }),
+          config: testServerConfig({ brain, db: resolve(scratch!, "ui.db") }),
           staticRoot: assets,
           registry: createStaticBackendRegistry([backend], backend.id),
           turnTimeoutMs: 60_000,
@@ -333,14 +328,12 @@ describe.skipIf(!executablePath)("mounted on-demand attachment read", () => {
       await page.locator("textarea.bk-composer").fill(QUESTION);
       await page.locator('[data-draft-save="saved"]').waitFor({ timeout: 20_000 });
       await page.locator("textarea.bk-composer").press("Enter");
-      const chat = await (async () => {
-        for (let i = 0; i < 300; i++) {
-          const m = sent.find((f) => f.type === "chat_message");
-          if (m) return m;
-          await Bun.sleep(20);
-        }
-        throw new Error("no chat_message was sent");
-      })();
+      await untilCondition(
+        () => sent.some((f) => f.type === "chat_message"),
+        "no chat_message was sent",
+        6_000,
+      );
+      const chat = sent.find((f) => f.type === "chat_message")!;
       expect(chat.attachmentRefs).toEqual([{ kind: "attachment", fileId }]);
       expect(chat.draftRef?.draftId).toBe(draftId);
       expect(chat.draftRef!.revision).toBeGreaterThan(0);
@@ -407,10 +400,10 @@ describe.skipIf(!executablePath)("mounted on-demand attachment read", () => {
       const sentRow = page.locator("[data-sent-files]");
       await sentRow.waitFor();
       let shown = "";
-      for (
-        let i = 0;
-        i < 150 && !(shown = (await sentRow.textContent()) ?? "").includes("read p. 2");
-        i++
+      const deadline = Date.now() + watchdogMs(15_000);
+      while (
+        !(shown = (await sentRow.textContent()) ?? "").includes("read p. 2") &&
+        Date.now() < deadline
       )
         await Bun.sleep(100);
       expect(shown).toContain("ithaca-permit.pdf");
