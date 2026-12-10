@@ -85,6 +85,20 @@ export interface BackendRegistry {
     profileId: string | undefined,
   ): Promise<{ id: string } | undefined>;
   /**
+   * The billing a run on `profileId` starts with (#5574): the owner's
+   * override where one is set (`overridden`), which prices the run whatever
+   * class of credential its relay reports, else the class the profile's
+   * backend gives it, as `listAllProviders` lists it. The class and the flag
+   * come from one read of the overrides, so a run never records one override
+   * as overriding it and another's class (review F4). `billingMode` is absent
+   * where nothing names a class; with the overrides unreadable, the backend's
+   * class stands unoverridden. Undefined when no backend lists the profile,
+   * hidden ones included, or the roster cannot be read.
+   */
+  profileBilling?(
+    profileId: string,
+  ): Promise<{ billingMode?: BillingMode; overridden?: true } | undefined>;
+  /**
    * Profiles the backends are configured with but cannot run now (#1044),
    * apart from the runnable roster and never routed to. Each entry carries
    * only id, label, a closed-enum reason and the reporting backend's id.
@@ -826,6 +840,25 @@ function makeRegistry(
         if (index > 0) providers.unshift(...providers.splice(index, 1));
       }
       return providers;
+    },
+    async profileBilling(profileId) {
+      try {
+        const registry = await getRegistry();
+        const snapshot = await getProfileSnapshot();
+        const backendId = snapshot.owners.get(profileId);
+        const profile =
+          backendId === undefined
+            ? undefined
+            : snapshot.byBackend.get(backendId)?.find((entry) => entry.id === profileId);
+        if (backendId === undefined || !profile) return undefined;
+        const overrides = billingOverrides();
+        if (Object.hasOwn(overrides, profileId))
+          return { billingMode: overrides[profileId]!, overridden: true };
+        const billingMode = registry.resolved.get(backendId)?.classifyBilling?.(profile);
+        return billingMode ? { billingMode } : {};
+      } catch {
+        return undefined;
+      }
     },
     async runProfile(backendId, profileId) {
       try {

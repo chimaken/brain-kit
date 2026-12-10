@@ -349,6 +349,15 @@ profileId)`: the profile a turn runs (the pinned one, or with none the
 backend's own first roster entry, which the preferred default never reorders).
 A turn whose pin was dropped names that profile to its backend.
 
+It also gains optional `profileBilling(profileId)` (#5574): the billing a run
+on that profile starts with, the owner's override (`overridden`) or else the
+class the profile's backend gives it, both from one read of the overrides, so
+an overridden run's class is always the override it records. A turn is priced
+by the class its inference relay reports (`inferenceRelayOrigin`), not by the
+class of the profile it names, unless the owner overrides that profile's
+billing; a credential with no class leaves the run unclassified, and a turn
+whose relay never reports keeps its profile's class.
+
 <a id="consumer-frames-without-pong-breaking-3389"></a>
 
 ## Consumer frames without `pong` (breaking before 1.0, #3389)

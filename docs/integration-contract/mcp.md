@@ -1875,8 +1875,9 @@ or one Google confirmed whose undo record could not be kept (#5577), adds
 `not_enabled`, `policy_invalid`, `no_account`, `service_not_enabled`,
 `class_denied`, `operation_denied`, `recipient_restricted`,
 `recipient_unproven`, …); a reason the host's credential gives for its
-configuration, home and token (`home_unset`, `token_key_unset`,
-`token_missing`, `token_key_mismatch`, `account_mismatch`, `revoked` and other credential reasons),
+configuration, home and token (`home_unset`, `home_unverified_barrier` (#5612),
+`token_key_unset`, `token_missing`, `token_key_mismatch`, `account_mismatch`,
+`revoked` and other credential reasons),
 with code `unavailable`; `write_scope_missing` with code `unavailable`, which
 the four write tools answer on a connection whose stored grant lacks
 `https://www.googleapis.com/auth/gmail.modify` (made by `brain google connect`

@@ -169,6 +169,8 @@ const scenarios: Record<string, Scenario> = {
     auth: { "openai-codex": { type: "oauth", access: SECRETS.codex, refresh: SECRETS.refresh, expires: 1, accountId: "odysseus-account" } } },
   "anthropic-oauth": { provider: "anthropic", model: "claude-haiku-4-5",
     auth: { anthropic: { type: "oauth", access: SECRETS.anthropicOAuth, refresh: SECRETS.refresh, expires: Date.now() + 3_600_000 } } },
+  // #5587: a login only a configured header carries (pi sends ANTHROPIC_AUTH_TOKEN as its bearer), with no stored login.
+  "anthropic-header-login": { provider: "anthropic", model: "claude-haiku-4-5", env: { ANTHROPIC_AUTH_TOKEN: SECRETS.anthropicOAuth } },
   "anthropic-custom-listed": { provider: "anthropic", model: "claude-haiku-4-5", origins: `anthropic=${custom}`,
     models: { providers: { anthropic: { baseUrl: custom, apiKey: "$ODYSSEUS_ANTHROPIC_KEY" } } }, env: { ODYSSEUS_ANTHROPIC_KEY: SECRETS.anthropic } },
   "anthropic-custom-unlisted": { provider: "anthropic", model: "claude-haiku-4-5", origins: "anthropic=https://gateway.ithaca.invalid",

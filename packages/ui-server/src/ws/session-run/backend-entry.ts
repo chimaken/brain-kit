@@ -46,6 +46,7 @@ import type { GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool
 import type { GoogleToolsTurn } from "../../google/host.js";
 import { heldProfile, isRelayed, type GovernedAdmission } from "./admission.js";
 import type { TurnBudget } from "./budget.js";
+import { relayPricedBilling, type RunBilling } from "./billing.js";
 import type { TurnRun } from "./types.js";
 import { stopTurnForHost } from "../host-stop.js";
 
@@ -185,7 +186,18 @@ export async function openTurnBridge(
         }
       : undefined,
     onUsage: budget?.observeUsage,
-    pricingContext: billing,
+    // Read as each result is accounted, so a class the turn's relay reported prices it (#5574).
+    pricingContext: {
+      get billingMode() {
+        return turnBilling(run)?.billingMode;
+      },
+      get pricingRoute() {
+        return billing?.pricingRoute;
+      },
+      get outputSpeed() {
+        return billing?.outputSpeed;
+      },
+    },
     mainModel: {
       current: () => run.mainModel,
       bind: (model) => {
@@ -379,6 +391,15 @@ function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
   };
 }
 
+/**
+ * The billing the turn is priced by (#5574): its profile's until its relay
+ * reports, then the class of the credential the relay sends
+ * (`relayPricedBilling`), the same report that names its training recipient.
+ */
+function turnBilling(run: TurnRun): RunBilling {
+  return relayPricedBilling(run.billing, run.held.relay?.reported);
+}
+
 /** The turn's relay reports, created with the first reader. */
 function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
   return (run.held.relay ??= { reported: undefined, generation: 0, listeners: new Set() });
@@ -389,7 +410,8 @@ function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
  * or one that is not an origin and a billing class (or null for a credential
  * with no class, #5573), leaves the turn with none for good. Each change
  * moves the generation and tells every listener, so an open training warning
- * is withdrawn and a pending admission lapses (#5550).
+ * is withdrawn and a pending admission lapses (#5550), and reprices the run
+ * (#5574).
  */
 function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
   const relay = relayReports(run);
@@ -407,6 +429,8 @@ function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
   if (next === current) return;
   relay.reported = next;
   relay.generation++;
+  // The run is priced by what the relay sends, not the profile the turn names (#5574).
+  run.recorder?.setBillingMode(turnBilling(run)?.billingMode);
   for (const listener of [...relay.listeners]) {
     try {
       listener();

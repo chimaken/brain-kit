@@ -575,7 +575,11 @@ it cleared. Affected chats keep their gaps.
 Since 0.46.0 (#5124, #5571), for the current Google owner, authenticated
 `GET /api/status` gains optional `google`: `{ state, reason, revocation,
 disconnect }`. `state` is `available` or `unavailable`, `reason` why it is
-unavailable (for example `token_missing`, `revoked` or `disconnected`),
+unavailable (for example `token_missing`, `revoked` or `disconnected`, or
+since #5612 `home_unverified_barrier`: the home lies behind a directory the
+separate worker identity may not search, on a filesystem the server cannot
+verify enforces that, where no worker mask can be laid, so every worker
+launch whose bind holds the home refuses `unverified_barrier`),
 `revocation` the `{ cause, at, kept }` of a definite revocation, or `null`, and
 `disconnect` the owner's disconnect kept in the Google home, `{ phase, cause,
 at }`, or `null`, as `brain google status` reports them

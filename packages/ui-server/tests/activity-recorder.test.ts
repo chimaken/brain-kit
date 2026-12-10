@@ -333,6 +333,51 @@ describe("root span profile and billing attrs", () => {
     expect("brain.profile_id" in root.attrs).toBe(false);
     expect("brain.billing_mode" in root.attrs).toBe(false);
   });
+
+  test("a billing class set while the turn runs reprices its root and rollup, before or after the root starts, and none after it finishes (#5574)", async () => {
+    const rollupOf = (db: ReturnType<typeof setup>["db"], runId: string) =>
+      db.query("SELECT billing_mode FROM activity_run_rollups WHERE run_id = ?").get(runId) as {
+        billing_mode: string | null;
+      } | null;
+    const before = setup("turn-relay-before", { profileId: "ithaca", billingMode: "api" });
+    before.recorder.setBillingMode("subscription");
+    before.recorder.observeFrame({ type: "session_info", sessionId: "sess-1", isNew: true });
+    before.recorder.finish("success");
+    await before.recorder.settled();
+    expect(
+      before.store.getSpan("turn-relay-before:turn")!.attrs["brain.billing_mode"],
+      "RELAY_CLASS_BEFORE_THE_ROOT_STARTS",
+    ).toBe("subscription");
+
+    const after = setup("turn-relay-after", { profileId: "ithaca", billingMode: "subscription" });
+    after.recorder.observeFrame({ type: "session_info", sessionId: "sess-1", isNew: true });
+    after.recorder.setBillingMode("api");
+    after.recorder.finish("success");
+    await after.recorder.settled();
+    expect(
+      after.store.getSpan("turn-relay-after:turn")!.attrs["brain.billing_mode"],
+      "RELAY_CLASS_AFTER_THE_ROOT_STARTS",
+    ).toBe("api");
+    expect(rollupOf(after.db, "turn-relay-after"), "RELAY_CLASS_PRICES_THE_ROLLUP").toEqual({
+      billing_mode: "api",
+    });
+
+    const unclassified = setup("turn-relay-none", { profileId: "ithaca", billingMode: "api" });
+    unclassified.recorder.observeFrame({ type: "session_info", sessionId: "sess-1", isNew: true });
+    unclassified.recorder.setBillingMode(undefined);
+    unclassified.recorder.finish("success");
+    await unclassified.recorder.settled();
+    expect(
+      "brain.billing_mode" in unclassified.store.getSpan("turn-relay-none:turn")!.attrs,
+      "RELAY_WITHOUT_A_CLASS_LEAVES_THE_ROOT_UNCLASSIFIED",
+    ).toBe(false);
+
+    after.recorder.setBillingMode("subscription");
+    await after.recorder.settled();
+    expect(rollupOf(after.db, "turn-relay-after"), "FINISHED_TURN_KEEPS_ITS_CLASS").toEqual({
+      billing_mode: "api",
+    });
+  });
 });
 
 describe("a denial the host never saw (#110)", () => {

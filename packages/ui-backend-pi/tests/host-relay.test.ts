@@ -266,6 +266,25 @@ test("an Anthropic login keeps its OAuth request shape", () => {
     "api.anthropic.com",
   );
 });
+test("an Anthropic login only a configured header carries gets the login's request shape from the worker, sent with the header's login (#5587)", () => {
+  const result = results["anthropic-header-login"]!;
+  expect(result.thrown, "anthropic-header-login ran").toBeNull();
+  // The worker's pi built the login's request: its OAuth betas, not an API key's.
+  expect(
+    result.requests.map((request) => request.beta),
+    "PI_RELAY_HEADER_LOGIN_BUILDS_THE_LOGIN_REQUEST",
+  ).toEqual(result.outcomes.map(() => "claude-code-20250219,oauth-2025-04-20"));
+  relayed(
+    "anthropic-header-login",
+    {
+      path: "/v1/messages",
+      authorization: "anthropicOAuth",
+      apiKey: null,
+      beta: "claude-code-20250219,oauth-2025-04-20",
+    },
+    "api.anthropic.com",
+  );
+});
 test("a custom origin listed for the provider receives its key, read from a template variable the worker never sees", () => {
   relayed(
     "anthropic-custom-listed",

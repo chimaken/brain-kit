@@ -729,11 +729,26 @@ for the directory (`kernelEnforcesPermissions`,
 `packages/host-runtime/src/server/worker-private-homes.ts`):
 
 - ext2, ext3 and ext4, XFS, Btrfs, tmpfs, F2FS and overlayfs;
-- ZFS, whose type OpenZFS defines outside the kernel's own list;
-- a FUSE mount whose super options, as the process's mount table
-  (`/proc/self/mountinfo`) lists them for the nearest mount at or above the
-  directory, include `default_permissions`: the kernel then checks mode bits
-  itself before the daemon sees a request.
+- a ZFS dataset (whose type OpenZFS defines outside the kernel's own list)
+  whose super options, as the process's mount table (`/proc/self/mountinfo`)
+  lists them for the mount that holds the directory, name exactly one ACL
+  type, POSIX or none (`posixacl` or `noacl`). A dataset with NFSv4 ACLs
+  (`nfs4acl`) keeps entries the POSIX ACL read sees as no ACL at all, so one
+  granting the identity search would be missed; it, a dataset whose options
+  name no ACL type or more than one (`posixacl,noacl` included), and one
+  whose mount cannot be read count as unverified (#5612);
+- a FUSE mount whose super options, read the same way, include
+  `default_permissions`: the kernel then checks mode bits itself before the
+  daemon sees a request.
+
+The mount that holds a directory is the one the kernel's walk through the
+mount table reaches by mount and parent ids: a mount stacked on another at
+one place sits on it, and a mount over a directory above an earlier one
+hides that one, though both stay listed. It must be a mount of the
+directory's own filesystem, the device `stat(2)` reports for the directory
+(the table's `major:minor`), and every row of that device at or above the
+directory must agree. Where the rows do not determine one mount, or the
+mount they reach is of another device, the directory is unverified (#5612).
 
 Any other directory that the mode bits and ACL say the identity cannot
 search is unverified: on FUSE without `default_permissions` (whose daemon
@@ -759,9 +774,13 @@ to the directory (`workerMaskCover`,
 can lay it, so the root bind of a full view keeps launching. Where that wider
 mask would hold the brain or a directory workers must see, boot lays none,
 and every launch whose bind holds the home, the root bind of a full view
-included, refuses as above. A home boot left unmasked behind a credited
-directory fails its check (`home_moved`) once that directory is no longer
-credited, as launches that hold it refuse, until the server restarts.
+included, refuses as above; the home's own check refuses with them
+(`home_unverified_barrier`, #5612), so Google stays unavailable until the
+directory is credited again or the home moves. A home boot left unmasked
+behind a credited directory fails its check once that directory is no longer
+credited, as launches that hold it refuse: `home_moved` where the widened
+mask could have been laid, until the server restarts, and
+`home_unverified_barrier` where it could not.
 
 To clear an `unverified_barrier` refusal, an owner can:
 
@@ -1845,7 +1864,10 @@ refused (#3314).
 - **Pi.** A governed or strict pi turn runs on the same turn proxy and relay,
   with the same records and outward approvals. The host keeps the credential:
   each request asks pi's own credential store on the host, so refresh and its
-  writeback happen there, and the worker holds only a placeholder. pi's tools
+  writeback happen there, and the worker holds only a placeholder, shaped like
+  the credential the relay sends: an Anthropic login supplied only as a
+  configured header (`ANTHROPIC_AUTH_TOKEN`) gets a login-shaped placeholder,
+  so the worker's pi builds the login's request (#5587). pi's tools
   keep their network through the turn proxy. The relay
   carries API keys on Anthropic Messages and OpenAI-compatible models and the
   `openai-codex` and `anthropic` logins. Anything else is refused before the

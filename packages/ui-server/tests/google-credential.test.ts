@@ -3622,8 +3622,9 @@ describe("google masks under a separate worker identity", () => {
         credited: Boot;
         uncredited: Boot;
         overBrain: Boot;
-        planner: Record<"credited" | "uncredited", string[] | string>;
+        planner: Record<"credited" | "uncredited" | "overBrain", string[] | string>;
         restated: GoogleHomeCheck;
+        restatedOverBrain: GoogleHomeCheck;
       };
     };
     expect(uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
@@ -3672,6 +3673,26 @@ describe("google masks under a separate worker identity", () => {
       seen.overBrain.separatePlan,
       "UNCREDITED_BARRIER_OVER_THE_BRAIN_PLAN_STANDS",
     ).toMatchObject({ ok: true });
+    // #5612: but the root bind that holds the home refuses, and so does the home's check: status and launches agree.
+    expect(
+      seen.planner.overBrain,
+      "UNCREDITED_BARRIER_OVER_THE_BRAIN_ROOT_BIND_REFUSED_BY_THE_LAUNCHER",
+    ).toBe("refused: unverified_barrier");
+    expect(seen.overBrain.check, "UNCREDITED_BARRIER_OVER_THE_BRAIN_REFUSES_THE_CHECK").toEqual({
+      ok: false,
+      reason: "home_unverified_barrier",
+      detail: expect.stringContaining("refuses (`unverified_barrier`)"),
+    });
+    // Boot credited that directory, and the launcher no longer does: no mask can be laid there either.
+    expect(
+      seen.restatedOverBrain,
+      "BARRIER_OVER_THE_BRAIN_NO_LONGER_CREDITED_REFUSES_THE_CHECK",
+    ).toMatchObject({ ok: false, reason: "home_unverified_barrier" });
+    for (const check of [seen.overBrain.check, seen.restatedOverBrain])
+      expect(
+        !check.ok && check.detail,
+        "UNVERIFIED_BARRIER_CHECK_NAMES_THE_SETTING_NEVER_A_PATH",
+      ).toMatch(/^BRAIN_UI_GOOGLE_HOME (?!.*\/opt\/)/);
   }, 90_000);
 });
 

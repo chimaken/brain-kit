@@ -691,9 +691,32 @@ describe("google token: the file", () => {
     }
     // It kept nothing: the next read opens the file as it is now.
     const next = await reader.read(dir, KEY);
-    expect(next.ok && next.record.refreshToken, "GOOGLE_FORGOTTEN_READ_KEEPS_NOTHING").toBe(
+    expect(next.ok && next.record.refreshToken, "the next read opens the file as it is now").toBe(
       "1//rewoven-after-the-forget",
     );
+    // That read primed the cache. Forgotten again, with the file left as it is, the reader keeps
+    // nothing either: the next read decrypts the file again instead of answering what it held (#5612).
+    let decrypted = 0;
+    const counting = spyOn(envelope, "openGoogleToken").mockImplementation(
+      async (...args: Parameters<typeof real>) => {
+        decrypted++;
+        return real(...args);
+      },
+    );
+    try {
+      expect(
+        [(await reader.read(dir, KEY)).ok, decrypted],
+        "a primed reader answers from its cache",
+      ).toEqual([true, 0]);
+      reader.forget();
+      const forgotten = await reader.read(dir, KEY);
+      expect(
+        [forgotten.ok && forgotten.record.refreshToken, decrypted],
+        "GOOGLE_FORGOTTEN_READ_KEEPS_NOTHING",
+      ).toEqual(["1//rewoven-after-the-forget", 1]);
+    } finally {
+      counting.mockRestore();
+    }
   });
 
   test("google: a reader decrypts again only when the file or the key changed", async () => {

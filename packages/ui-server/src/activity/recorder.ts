@@ -119,6 +119,13 @@ export interface TurnRecorder {
   /** Settles once every write this recorder has submitted has committed or failed. */
   settled(): Promise<void>;
   setMainModel(model: string): void;
+  /**
+   * The billing class the run is priced by, once the turn's inference relay
+   * reported the class of what it sends (#5574): written on the root span,
+   * which the rollup prices from; undefined leaves it unclassified. Ignored
+   * once the turn has finished.
+   */
+  setBillingMode(mode: BillingMode | undefined): void;
   setWorkerProfile(profile: GovernanceProfile): void;
   /**
    * The turn's worker reaches the network only through the turn egress proxy,
@@ -454,6 +461,16 @@ export function createTurnRecorder(
     settled: () => writes.settled(),
     setMainModel(model) {
       if (!finished) mainModel = model;
+    },
+    setBillingMode(mode) {
+      if (finished || turn.billingMode === mode) return;
+      turn.billingMode = mode;
+      // A root not yet started takes it when it starts.
+      if (!rootStarted) return;
+      guard(() => {
+        store.patchSpan(rootSpanId, { attrs: { "brain.billing_mode": mode } });
+        onWrite?.();
+      });
     },
     setWorkerProfile(profile) {
       turn.profile = profile;

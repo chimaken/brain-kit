@@ -1247,9 +1247,10 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
    * the keep this test made is another user's. `workerUid` is the uid a probe
    * verified for the identity, or none. An ACL here may name only the mapped
    * uid and gid, so a grant to the identity's own uid names the mapped uid as
-   * that uid. `filesystem` declares each directory's `statfs(2)` type and
-   * `mountinfo` the mount table, as the launcher reads them; `masks` is the
-   * masks the plan adds, or `refused: <reason>`.
+   * that uid. `filesystem` declares each directory's `statfs(2)` type,
+   * `device` its filesystem's device as `stat(2)` reports it (`major:minor`)
+   * and `mountinfo` the mount table, as the launcher reads them; `masks` is
+   * the masks the plan adds, or `refused: <reason>`.
    */
   function keepMasks(
     acl: Acl | undefined,
@@ -1259,6 +1260,7 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
       mode?: number;
       keepName?: string;
       filesystem?: (path: string, keep: string) => number;
+      device?: (path: string, keep: string) => string;
       mountinfo?: (keep: string) => string;
     },
   ) {
@@ -1274,13 +1276,14 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     const { getuid, getgid } = process;
     if (options.foreign) process.getuid = () => 4242;
     process.getgid = () => 4243;
-    const { filesystem, mountinfo } = options;
+    const { filesystem, device, mountinfo } = options;
     let masks: string[] | string, message: string | undefined;
     try {
       masks = privateHomeMasks(f.brain, ["--ro-bind", keep, "/ithaca"], {
         separateIdentity: true,
         ...(options.workerUid === undefined ? {} : { workerUid: options.workerUid }),
         ...(filesystem ? { statfs: (path: string) => ({ type: filesystem(path, keep) }) } : {}),
+        ...(device ? { stat: (path: string) => ({ dev: makedev(device(path, keep)) }) } : {}),
         ...(mountinfo ? { mountinfo: () => mountinfo(keep) } : {}),
       });
     } catch (error) {
@@ -1396,9 +1399,10 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     tmpfs: 0x01021994,
     f2fs: 0xf2f52010,
     overlayfs: 0x794c7630,
-    zfs: 0x2fc12fc1,
   };
   const FUSE = 0x65735546;
+  /** OpenZFS's `ZFS_SUPER_MAGIC`: credited only by its dataset's ACL type, as the mount table shows it (#5612). */
+  const ZFS = 0x2fc12fc1;
   const OTHER_FILESYSTEMS = {
     fuse: FUSE,
     nfs: 0x6969,
@@ -1473,57 +1477,124 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     ).toEqual({ subject: "A path this worker binds", home: CONFIGURED });
   });
 
-  /** A mount-table line as `/proc/self/mountinfo` writes one: the mount point escaped, then the filesystem's type and its super options. */
+  /**
+   * `st_dev` for a device the mount table writes as `major:minor`, encoded as
+   * glibc's `makedev(3)` encodes it: the launcher decodes what `stat(2)`
+   * reports for a directory to find the mount table's rows of its filesystem.
+   */
+  function makedev(device: string): bigint {
+    const [major, minor] = device.split(":").map(BigInt) as [bigint, bigint];
+    return (
+      (minor & 0xffn) |
+      ((major & 0xfffn) << 8n) |
+      ((minor & ~0xffn) << 12n) |
+      ((major & ~0xfffn) << 32n)
+    );
+  }
+  /**
+   * A mount-table line as `/proc/self/mountinfo` writes one: its mount id, the
+   * id of the mount it sits on (a mount stacked on another at one place sits
+   * on that one), the device `stat(2)` reports for its filesystem's files,
+   * the mount point escaped, then the filesystem's type and its super
+   * options. By default it is one mount on the root mount ({@link ROOT_LINE}).
+   */
   const mountLine = (
     point: string,
     superOptions: string,
     fstype = "fuse.odysseus",
     mountOptions = "rw,nosuid,nodev,relatime",
+    {
+      id = 101,
+      parent = 29,
+      device = "0:77",
+    }: { id?: number; parent?: number; device?: string } = {},
   ) =>
-    `101 29 0:77 / ${point.replace(/[\\ \t\n]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`)} ${mountOptions} shared:9 - ${fstype} odysseus ${superOptions}`;
+    `${id} ${parent} ${device} / ${point.replace(/[\\ \t\n]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`)} ${mountOptions} shared:9 - ${fstype} odysseus ${superOptions}`;
   const ROOT_LINE = "29 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw";
+  /** Every order of a table's rows: the kernel lists mounts as it pleases, so no order may decide which one holds a directory. A test asserts each order's masks, in this order. */
+  const orders = <T>(rows: readonly T[]): T[][] =>
+    rows.length <= 1
+      ? [[...rows]]
+      : rows.flatMap((row, at) =>
+          orders([...rows.slice(0, at), ...rows.slice(at + 1)]).map((rest) => [row, ...rest]),
+        );
+  /** One table a test lists: its label, its rows besides the root mount, the keep's device, and more `keepMasks` options. */
+  type MountCase = readonly [
+    label: string,
+    lines: (keep: string) => string[],
+    device?: string,
+    options?: { keepName?: string },
+  ];
+  /**
+   * `keepMasks` options for each order of a table: the root mount, then
+   * `lines`, with the keep's filesystem on `device`.
+   */
+  const tables = <O extends object>(
+    options: O,
+    filesystem: number,
+    lines: (keep: string) => string[],
+    device = "0:77",
+  ) =>
+    orders(lines("/ithaca")).map((_, order) => ({
+      ...options,
+      filesystem: () => filesystem,
+      device: () => device,
+      mountinfo: (keep: string) => [ROOT_LINE, ...orders(lines(keep))[order]!].join("\n"),
+    }));
 
-  test("a FUSE keep counts as a barrier only where the mount it lies on, as the mount table shows it, has default_permissions: the kernel then checks mode bits itself (#5589 review F2)", () => {
-    const fuse = { workerUid: MAPPED_UID, filesystem: () => FUSE };
-    const table = (lines: (keep: string) => string[]) => ({
-      ...fuse,
-      mountinfo: (keep: string) => [ROOT_LINE, ...lines(keep)].join("\n"),
-    });
-    for (const [label, lines, options] of [
+  describe("a FUSE keep counts as a barrier only where the mount that holds it, as the mount table shows it, has default_permissions: the kernel then checks mode bits itself (#5589 review F2, #5612 review F1)", () => {
+    const fuse = { workerUid: MAPPED_UID };
+    const line = (
+      point: string,
+      superOptions: string,
+      at: { id?: number; parent?: number; device?: string } = {},
+    ) => mountLine(point, superOptions, "fuse.odysseus", undefined, at);
+    for (const [label, lines, device, options] of [
       [
         "FUSE_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER",
-        (keep: string) => [
-          mountLine(keep, "rw,user_id=0,group_id=0,default_permissions,allow_other"),
-        ],
-        {},
+        (keep: string) => [line(keep, "rw,user_id=0,group_id=0,default_permissions,allow_other")],
       ],
       [
         "FUSE_MOUNT_ABOVE_THE_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER",
-        (keep: string) => [mountLine(dirname(keep), "rw,default_permissions")],
-        {},
+        (keep: string) => [line(dirname(keep), "rw,default_permissions")],
       ],
       [
         "FUSEBLK_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER",
         (keep: string) => [mountLine(keep, "rw,default_permissions", "fuseblk")],
-        {},
       ],
       [
         "FUSE_KEEP_WITH_AN_ESCAPED_MOUNT_POINT_IS_A_BARRIER",
-        (keep: string) => [mountLine(keep, "rw,default_permissions")],
+        (keep: string) => [line(keep, "rw,default_permissions")],
+        undefined,
         { keepName: "odysseus keep" },
       ],
-      // Mounted over one another, the later mount is the one on top.
+      // Mounted over one another at one place, the mount on top sits on the one below it, and holds the keep.
       [
         "FUSE_KEEP_WITH_IT_ON_THE_TOP_MOUNT_IS_A_BARRIER",
-        (keep: string) => [mountLine(keep, "rw"), mountLine(keep, "rw,default_permissions")],
-        {},
+        (keep: string) => [
+          line(keep, "rw", { id: 101, device: "0:77" }),
+          line(keep, "rw,default_permissions", { id: 102, parent: 101, device: "0:78" }),
+        ],
+        "0:78",
       ],
-    ] as const)
-      expect(keepMasks(undefined, { ...table(lines), ...options }).masks, label).toEqual([]);
-    for (const [label, lines] of [
+      // Anonymous devices past minor 255 keep their high minor bits above the major in `st_dev`.
+      [
+        "FUSE_KEEP_ON_A_DEVICE_PAST_MINOR_255_IS_A_BARRIER",
+        (keep: string) => [line(keep, "rw,default_permissions", { device: "0:345" })],
+        "0:345",
+      ],
+    ] as MountCase[])
+      test(label, () => {
+        const each = tables(fuse, FUSE, lines, device);
+        expect(
+          each.map((table) => keepMasks(undefined, { ...table, ...options }).masks),
+          label,
+        ).toEqual(each.map(() => []));
+      });
+    for (const [label, lines, device] of [
       [
         "FUSE_KEEP_WITHOUT_DEFAULT_PERMISSIONS_REFUSES",
-        (keep: string) => [mountLine(keep, "rw,user_id=0,group_id=0,allow_other")],
+        (keep: string) => [line(keep, "rw,user_id=0,group_id=0,allow_other")],
       ],
       [
         "FUSE_KEEP_WITH_IT_ONLY_AMONG_ITS_MOUNT_OPTIONS_REFUSES",
@@ -1531,7 +1602,7 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
       ],
       [
         "FUSE_KEEP_WHOSE_MOUNT_IS_NOT_LISTED_REFUSES",
-        (keep: string) => [mountLine(join(dirname(keep), "brain"), "rw,default_permissions")],
+        (keep: string) => [line(join(dirname(keep), "brain"), "rw,default_permissions")],
       ],
       [
         "FUSE_KEEP_WHOSE_LISTED_MOUNT_IS_NOT_FUSE_REFUSES",
@@ -1539,26 +1610,257 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
       ],
       [
         "FUSE_KEEP_WITHOUT_IT_ON_THE_TOP_MOUNT_REFUSES",
-        (keep: string) => [mountLine(keep, "rw,default_permissions"), mountLine(keep, "rw")],
+        (keep: string) => [
+          line(keep, "rw,default_permissions", { id: 101, device: "0:77" }),
+          line(keep, "rw", { id: 102, parent: 101, device: "0:78" }),
+        ],
+        "0:78",
       ],
       [
         "FUSE_KEEP_WHOSE_NEAREST_MOUNT_LACKS_IT_REFUSES",
         (keep: string) => [
-          mountLine(dirname(keep), "rw,default_permissions"),
-          mountLine(keep, "rw"),
+          line(dirname(keep), "rw,default_permissions", { id: 101, device: "0:76" }),
+          line(keep, "rw", { id: 102, parent: 101, device: "0:77" }),
         ],
       ],
-    ] as const)
-      expect(keepMasks(undefined, table(lines)).masks, label).toBe("refused: unverified_barrier");
-    const unreadable = () => {
-      throw Object.assign(new Error("EACCES: permission denied, open '/proc/self/mountinfo'"), {
-        code: "EACCES",
+      // 345 keeps its low byte, 89, below the major: a decode that dropped the high minor bits would match them.
+      [
+        "FUSE_KEEP_ON_ANOTHER_DEVICE_THAN_THE_MOUNT_REFUSES",
+        (keep: string) => [line(keep, "rw,default_permissions", { device: "0:345" })],
+        "0:89",
+      ],
+    ] as MountCase[])
+      test(label, () => {
+        const each = tables(fuse, FUSE, lines, device);
+        expect(
+          each.map((table) => keepMasks(undefined, table).masks),
+          label,
+        ).toEqual(each.map(() => "refused: unverified_barrier"));
       });
-    };
-    expect(
-      keepMasks(undefined, { ...fuse, mountinfo: unreadable }).masks,
-      "FUSE_KEEP_WHOSE_MOUNT_TABLE_CANNOT_BE_READ_REFUSES",
-    ).toBe("refused: unverified_barrier");
+    test("FUSE_KEEP_WHOSE_MOUNT_TABLE_CANNOT_BE_READ_REFUSES", () => {
+      const unreadable = () => {
+        throw Object.assign(new Error("EACCES: permission denied, open '/proc/self/mountinfo'"), {
+          code: "EACCES",
+        });
+      };
+      expect(
+        keepMasks(undefined, { ...fuse, filesystem: () => FUSE, mountinfo: unreadable }).masks,
+        "FUSE_KEEP_WHOSE_MOUNT_TABLE_CANNOT_BE_READ_REFUSES",
+      ).toBe("refused: unverified_barrier");
+    });
+  });
+
+  describe("a ZFS keep counts as a barrier only where the dataset that holds it, as the mount table's super options show it, keeps exactly one ACL type, POSIX or none: an NFSv4 ACL, which the POSIX ACL read sees as no ACL, an unknown or a second type refuses, as does a mount the rows do not determine (#5612, review F1 and F2)", () => {
+    for (const [kind, options] of [
+      ["server-owned", { workerUid: MAPPED_UID }],
+      ["foreign", { foreign: true, workerUid: OTHER_UID }],
+    ] as const) {
+      const dataset = (
+        point: string,
+        superOptions: string,
+        at: { id?: number; parent?: number; device?: string } = {},
+        fstype = "zfs",
+      ) => mountLine(point, superOptions, fstype, undefined, at);
+      for (const [label, lines, device] of [
+        [
+          "ZFS_KEEP_WITH_POSIX_ACLS_IS_A_BARRIER",
+          (keep: string) => [dataset(keep, "rw,xattr,posixacl,casesensitive")],
+        ],
+        [
+          "ZFS_KEEP_WITHOUT_ACLS_IS_A_BARRIER",
+          (keep: string) => [dataset(keep, "rw,xattr,noacl,casesensitive")],
+        ],
+        [
+          "ZFS_DATASET_ABOVE_THE_KEEP_WITH_POSIX_ACLS_IS_A_BARRIER",
+          (keep: string) => [dataset(dirname(keep), "rw,xattr,posixacl")],
+        ],
+        [
+          "ZFS_KEEP_WITH_ACLTYPE_POSIX_IS_A_BARRIER",
+          (keep: string) => [dataset(keep, "rw,acltype=posix")],
+        ],
+        [
+          "ZFS_KEEP_WITH_ONE_ACL_TYPE_SPELLED_TWICE_IS_A_BARRIER",
+          (keep: string) => [dataset(keep, "rw,posixacl,acltype=posixacl")],
+        ],
+        // Mounted over one another at one place, the dataset on top sits on the one below it, and holds the keep.
+        [
+          "ZFS_KEEP_WITH_POSIX_ACLS_ON_THE_TOP_MOUNT_IS_A_BARRIER",
+          (keep: string) => [
+            dataset(keep, "rw,nfs4acl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,posixacl", { id: 102, parent: 101, device: "0:51" }),
+          ],
+          "0:51",
+        ],
+        // A dataset mounted over a directory above the keep hides one mounted at the keep earlier: the keep lies on the later one.
+        [
+          "ZFS_NFSV4_CHILD_HIDDEN_BY_A_POSIX_OVERMOUNT_OF_ITS_ANCESTOR_IS_A_BARRIER",
+          (keep: string) => [
+            dataset(keep, "rw,nfs4acl", { id: 101, device: "0:50" }),
+            dataset(dirname(keep), "rw,posixacl", { id: 102, device: "0:51" }),
+          ],
+          "0:51",
+        ],
+        // `mount --bind` of the keep's dataset over itself: two rows of one filesystem, one on top of the other.
+        [
+          "ZFS_KEEP_ON_A_BIND_STACK_OF_ITS_OWN_DATASET_IS_A_BARRIER",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,posixacl", { id: 102, parent: 101, device: "0:50" }),
+          ],
+          "0:50",
+        ],
+        // A host's own table lists namespace files, whose root is no path.
+        [
+          "ZFS_KEEP_BESIDE_A_NAMESPACE_FILE_ROW_IS_A_BARRIER",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl"),
+            "151 29 0:4 mnt:[4026532230] /run/odysseus/ns rw shared:9 - nsfs nsfs rw",
+          ],
+        ],
+      ] as MountCase[])
+        test(`${label}: ${kind}`, () => {
+          const each = tables(options, ZFS, lines, device);
+          expect(
+            each.map((table) => keepMasks(undefined, table).masks),
+            `${label}: ${kind}`,
+          ).toEqual(each.map(() => []));
+        });
+      for (const [label, lines, device] of [
+        [
+          "ZFS_KEEP_WITH_NFSV4_ACLS_REFUSES",
+          (keep: string) => [dataset(keep, "rw,xattr,nfs4acl,casesensitive")],
+        ],
+        [
+          "ZFS_KEEP_WITH_ACLTYPE_NFSV4_REFUSES",
+          (keep: string) => [dataset(keep, "rw,acltype=nfsv4")],
+        ],
+        [
+          "ZFS_KEEP_WITH_AN_UNKNOWN_ACLTYPE_REFUSES",
+          (keep: string) => [dataset(keep, "rw,acltype=odysseus")],
+        ],
+        [
+          "ZFS_KEEP_WITH_DISAGREEING_ACL_TYPES_REFUSES",
+          (keep: string) => [dataset(keep, "rw,posixacl,nfs4acl")],
+        ],
+        // Two types the launcher would each credit alone still disagree: which one the dataset keeps is unknown.
+        [
+          "ZFS_KEEP_WITH_POSIX_AND_NO_ACL_TYPES_REFUSES",
+          (keep: string) => [dataset(keep, "rw,xattr,posixacl,noacl")],
+        ],
+        [
+          "ZFS_KEEP_WITH_ACLTYPE_OFF_AND_POSIX_ACLS_REFUSES",
+          (keep: string) => [dataset(keep, "rw,acltype=off,posixacl")],
+        ],
+        [
+          "ZFS_KEEP_WITH_NO_ACL_TYPE_LISTED_REFUSES",
+          (keep: string) => [dataset(keep, "rw,xattr,casesensitive")],
+        ],
+        [
+          "ZFS_KEEP_WITH_IT_ONLY_AMONG_ITS_MOUNT_OPTIONS_REFUSES",
+          (keep: string) => [mountLine(keep, "rw,xattr", "zfs", "rw,posixacl")],
+        ],
+        [
+          "ZFS_KEEP_WHOSE_MOUNT_IS_NOT_LISTED_REFUSES",
+          (keep: string) => [dataset(join(dirname(keep), "brain"), "rw,posixacl")],
+        ],
+        [
+          "ZFS_KEEP_WHOSE_LISTED_MOUNT_IS_NOT_ZFS_REFUSES",
+          (keep: string) => [dataset(keep, "rw,posixacl", {}, "ext4")],
+        ],
+        [
+          "ZFS_KEEP_WITH_NFSV4_ACLS_ON_THE_TOP_MOUNT_REFUSES",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,nfs4acl", { id: 102, parent: 101, device: "0:51" }),
+          ],
+          "0:51",
+        ],
+        [
+          "ZFS_KEEP_WHOSE_NEAREST_DATASET_KEEPS_NFSV4_ACLS_REFUSES",
+          (keep: string) => [
+            dataset(dirname(keep), "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,nfs4acl", { id: 102, parent: 101, device: "0:51" }),
+          ],
+          "0:51",
+        ],
+        // The review's topology (F1): the POSIX dataset at the keep is still listed, but an NFSv4 dataset mounted over a directory above it hides it, and holds the keep.
+        [
+          "ZFS_POSIX_CHILD_HIDDEN_BY_AN_NFSV4_OVERMOUNT_OF_ITS_ANCESTOR_REFUSES",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(dirname(keep), "rw,nfs4acl", { id: 102, device: "0:51" }),
+          ],
+          "0:51",
+        ],
+        // The keep's filesystem is on no mount the table shows at or above it: the dataset above it is not where it lies.
+        [
+          "ZFS_KEEP_WHOSE_DEVICE_ITS_VISIBLE_MOUNT_DOES_NOT_CARRY_REFUSES",
+          (keep: string) => [dataset(dirname(keep), "rw,posixacl", { device: "0:50" })],
+          "0:99",
+        ],
+        // The keep's device is that of a dataset another sits on top of: the table and the kernel disagree on where it lies.
+        [
+          "ZFS_KEEP_WHOSE_DEVICE_IS_ONLY_ON_A_BURIED_MOUNT_REFUSES",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,nfs4acl", { id: 102, parent: 101, device: "0:51" }),
+          ],
+          "0:50",
+        ],
+        // Two mounts on one parent at one place: neither sits on the other, so the rows do not say which holds the keep.
+        [
+          "ZFS_KEEP_ON_TWO_MOUNTS_OF_ONE_PARENT_AT_ONE_PLACE_REFUSES",
+          (keep: string) => [
+            dataset(keep, "rw,posixacl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,posixacl", { id: 102, device: "0:50" }),
+          ],
+          "0:50",
+        ],
+        // A filesystem's super options are its own, the same on every mount of it: rows of the keep's device that disagree are not what the kernel says.
+        [
+          "ZFS_KEEP_WHOSE_DEVICE_ROWS_DISAGREE_REFUSES",
+          (keep: string) => [
+            dataset(keep, "rw,nfs4acl", { id: 101, device: "0:50" }),
+            dataset(keep, "rw,posixacl", { id: 102, parent: 101, device: "0:50" }),
+          ],
+          "0:50",
+        ],
+        [
+          "ZFS_KEEP_IN_A_TABLE_WITH_A_ROW_IT_CANNOT_READ_REFUSES",
+          (keep: string) => [dataset(keep, "rw,posixacl"), "151 29 0:4 odysseus"],
+        ],
+      ] as MountCase[])
+        test(`${label}: ${kind}`, () => {
+          const each = tables(options, ZFS, lines, device);
+          expect(
+            each.map((table) => keepMasks(undefined, table).masks),
+            `${label}: ${kind}`,
+          ).toEqual(each.map(() => "refused: unverified_barrier"));
+        });
+      test(`ZFS_KEEP_WHOSE_MOUNT_TABLE_OR_DEVICE_CANNOT_BE_READ_REFUSES: ${kind}`, () => {
+        const unreadable = (what: string) => () => {
+          throw Object.assign(new Error(`EACCES: permission denied, ${what}`), { code: "EACCES" });
+        };
+        const [listed] = tables(options, ZFS, (keep) => [dataset(keep, "rw,posixacl")]);
+        expect(
+          keepMasks(undefined, { ...listed!, mountinfo: unreadable("open '/proc/self/mountinfo'") })
+            .masks,
+          `ZFS_KEEP_WHOSE_MOUNT_TABLE_CANNOT_BE_READ_REFUSES: ${kind}`,
+        ).toBe("refused: unverified_barrier");
+        expect(
+          keepMasks(undefined, { ...listed!, device: unreadable("stat") }).masks,
+          `ZFS_KEEP_WHOSE_DEVICE_CANNOT_BE_READ_REFUSES: ${kind}`,
+        ).toBe("refused: unverified_barrier");
+      });
+      // The control: a keep the identity may search on an NFSv4 dataset is no barrier, and the identity lays the mask through it.
+      test(`PASSABLE_KEEP_ON_AN_NFSV4_DATASET_MASKED_CONTROL: ${kind}`, () => {
+        const [nfsv4] = tables(options, ZFS, (keep) => [dataset(keep, "rw,nfs4acl")]);
+        expect(
+          keepMasks(undefined, { ...nfsv4!, mode: 0o711 }).masks,
+          `PASSABLE_KEEP_ON_AN_NFSV4_DATASET_MASKED_CONTROL: ${kind}`,
+        ).toEqual(KEEP_HOME_MASK);
+      });
+    }
   });
 
   // Otherwise nothing proves the worker cannot pass another user's keep, and the home's mask is laid.
