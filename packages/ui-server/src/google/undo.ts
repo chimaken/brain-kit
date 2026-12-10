@@ -31,8 +31,12 @@
  *
  * Then it reads the precondition through the same transport
  * (`prepareGmailUndo`), refusing and saying what changed when it fails, marks
- * itself as dispatching, durably, and runs the inverse once, each request
- * passing the live checks synchronously at its final admission. It settles
+ * itself as dispatching, durably, and runs the inverse once. Each request it
+ * sends, every read's and every answer to Google included, passes the live
+ * checks synchronously at its final admission (`admitUndoRead` for reads, the
+ * write hooks' `admit` and `answer` for writes): once they fail, nothing
+ * further leaves, and a read they stopped ends the undo as a revoked one
+ * before its write does. It settles
  * the inverse as used: `undone`, or `unknown` when a request that may have run
  * lost its answer (never done, #5577 discipline). One that sent nothing that
  * can have run gives the inverse back as it was.
@@ -318,13 +322,30 @@ export function googleUndoConfirmations(options: {
  * (the messages or the draft its inverse names, and a target's own thread,
  * which the precondition reads while the policy hides labels), once each.
  * Before and after, and for anything else, Google's approval is declined.
- * Nothing read this way reaches a model.
+ * Nothing read this way reaches a model. Every request of every read the
+ * undo sends, an approval's answer included, passes the undo's live checks
+ * immediately before it leaves (`admitUndoRead`).
  */
 export interface GoogleUndoReads {
-  /** Open while the precondition is read: each read still approvable by its key, with how many times, and the live checks. */
-  open: { remaining: Map<string, number>; live(): GoogleError | null } | null;
+  /** Open while the precondition is read: each read still approvable by its key, with how many times. */
+  open: { remaining: Map<string, number> } | null;
+  /** The undo's live checks, once it has them; until then no read of it leaves. */
+  live: (() => GoogleError | null) | null;
+  /** What stopped one of its reads at its final admission, the first time one did: the undo ends with it. */
+  stopped: GoogleError | null;
 }
-export const googleUndoReads = (): GoogleUndoReads => ({ open: null });
+export const googleUndoReads = (): GoogleUndoReads => ({ open: null, live: null, stopped: null });
+
+/**
+ * One read of an undo, as the host sends it: the approval answer decided for
+ * it and not yet sent. The answer is recorded only once it leaves.
+ */
+export interface GoogleUndoRead { pending: GoogleReadApprovalAudit | null }
+export const googleUndoRead = (): GoogleUndoRead => ({ pending: null });
+
+const undoLive = (reads: GoogleUndoReads): GoogleError | null => {
+  try { return reads.live ? reads.live() : STATE_UNAVAILABLE; } catch { return STATE_UNAVAILABLE; }
+};
 
 /** A read's identity as Google's approval names it: its operation, tool and every argument, key order aside. */
 const readKey = (operation: string, tool: string, args: Readonly<Record<string, unknown>>) => canonical([operation, tool, args]);
@@ -333,25 +354,56 @@ const count = (remaining: Map<string, number>, key: string) => { remaining.set(k
 /**
  * Google's approval of one of an undo's reads (#4217): Allow once for a
  * precondition read of the undo's own target that is still approvable, while
- * the live checks pass; null declines. Each answer is kept in the undo's audit
- * line (`answeredBy: "undo"`, the owner by the Undo click).
+ * the live checks pass; null declines. Each request is kept in the undo's
+ * audit line; an Allow once decided for `read` is recorded as answered
+ * (`answeredBy: "undo"`, the owner by the Undo click) only once it is sent
+ * (`admitUndoRead`). Without the read it belongs to, nothing can send it, so
+ * it is declined.
  */
-export function answerUndoRead(reads: GoogleUndoReads, request: McpApproval, audit: GoogleReadApprovalAudit[]): string | null {
+export function answerUndoRead(reads: GoogleUndoReads, request: McpApproval, audit: GoogleReadApprovalAudit[], read: GoogleUndoRead | undefined): string | null {
   const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
   audit.push(entry);
   const decline = (reason: string) => { entry.reason = reason; return null; };
   const open = reads.open;
-  if (!open) return decline("undo_reads_closed");
+  if (!open || !read) return decline("undo_reads_closed");
   const key = readKey(request.operation, request.tool, request.arguments);
   const left = open.remaining.get(key) ?? 0;
   if (left < 1) return decline("not_undo_target");
   if (!request.choices.includes("ALLOW_ONCE")) return decline("allow_once_not_offered");
-  let failure: GoogleError | null;
-  try { failure = open.live(); } catch { failure = STATE_UNAVAILABLE; }
+  const failure = undoLive(reads);
   if (failure) return decline(failure.reason ?? failure.code);
   if (left === 1) open.remaining.delete(key); else open.remaining.set(key, left - 1);
-  entry.answeredBy = "undo"; entry.choice = "ALLOW_ONCE";
+  // Decided, not yet sent: its request still waits for its token.
+  read.pending = entry;
   return "ALLOW_ONCE";
+}
+
+/**
+ * The final admission of each request of an undo's read (#4217): called
+ * synchronously immediately before the request leaves, after every wait, the
+ * token included, for the read, its retry and its approval answer alike. It
+ * passes the undo's live checks; one that fails stops the read, nothing is
+ * sent, and the undo ends with it. An approval answer decided for the read is
+ * recorded as answered here, as it leaves, or keeps what withheld it.
+ */
+export function admitUndoRead(reads: GoogleUndoReads, read: GoogleUndoRead): GoogleError | null {
+  const answer = read.pending;
+  read.pending = null;
+  const failure = undoLive(reads);
+  if (failure) {
+    reads.stopped ??= failure;
+    if (answer) answer.reason = failure.reason ?? failure.code;
+    return failure;
+  }
+  if (answer) { answer.answeredBy = "undo"; answer.choice = "ALLOW_ONCE"; }
+  return null;
+}
+
+/** A read that failed with an approval answer decided and never sent (its token failed, or it was cancelled): the answer keeps why. */
+export function unsentUndoRead(read: GoogleUndoRead, failure: GoogleError): void {
+  const answer = read.pending;
+  read.pending = null;
+  if (answer) answer.reason = failure.reason ?? failure.code;
 }
 
 /**
@@ -361,12 +413,12 @@ export function answerUndoRead(reads: GoogleUndoReads, request: McpApproval, aud
  * target's thread becomes approvable only once that target's own read names
  * it (`namingTargetThreads`).
  */
-export function openUndoReads(reads: GoogleUndoReads, target: GmailUndoTarget, live: () => GoogleError | null): void {
+export function openUndoReads(reads: GoogleUndoReads, target: GmailUndoTarget): void {
   const remaining = new Map<string, number>();
   if (target.kind === "gmail.modify") {
     for (const change of target.changes) count(remaining, readKey("gmail.message.get", "get_message", { messageId: change.message_id, messageFormat: "MINIMAL" }));
   } else count(remaining, readKey("gmail.draft.get", "get_draft", { draftId: target.draft_id, messageFormat: "FULL_CONTENT" }));
-  reads.open = { remaining, live };
+  reads.open = { remaining };
 }
 
 /**
@@ -449,8 +501,9 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
    * Runs one inverse for its owner. `audit` collects the audit line's
    * fields; the host records it whatever the answer. `reads` is this undo's
    * own (`googleUndoReads`): the host answers Google's read approvals within
-   * the undo with it (`answerUndoRead`), and the undo opens it only while it
-   * reads its precondition.
+   * the undo with it (`answerUndoRead`), and admits each request of each of
+   * its reads with it (`admitUndoRead`); the undo opens it for approvals only
+   * while it reads its precondition.
    */
   async function undo(principalId: string, sessionId: string, inverseId: string, audit: Partial<GoogleCallAudit>,
     reads: GoogleUndoReads = googleUndoReads()): Promise<GoogleUndoResult> {
@@ -520,6 +573,8 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
         try { if (hash(options.currentPolicy()) !== policyHash) return POLICY_CHANGED; } catch { return POLICY_CHANGED; }
         return null;
       };
+      // Every read of this undo, and every answer to Google's approval of one, passes them as it leaves (`admitUndoRead`).
+      reads.live = live;
       try { release = await options.accountLock(identity.value, { signal: controller.signal, timeoutMs: options.lockTimeoutMs ?? 30_000 }); }
       catch { await free(); return refuse(ACCOUNT_BUSY); }
       let failure = live();
@@ -529,14 +584,15 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
       const hiddenLabels = gmailHiddenLabels(policy!);
       let prepared: GmailPreparedUndo;
       // The owner's Undo click approves its own targets' precondition reads, once each, only while they are read.
-      openUndoReads(reads, target, live);
+      openUndoReads(reads, target);
       try {
         prepared = await prepareGmailUndo({ client: namingTargetThreads(opened.client, reads, target, hiddenLabels.length > 0), account: identity.value,
           hiddenLabels, signal: controller.signal }, target);
       } catch (cause) {
         if (!(cause instanceof GooglePreparationError)) throw cause;
         await free();
-        return refuse(cause.error);
+        // A read its live checks stopped ends the undo as they would have before its write, whatever the reader made of the stop.
+        return refuse(reads.stopped ?? cause.error);
       } finally { reads.open = null; }
       // The final decision, with the labels the reads found.
       const decision = decideGoogleCall(policy, { operation: call.operation, input: call.input, facts: prepared.classificationFacts },

@@ -7,7 +7,9 @@
  * create's undo refusing; a used inverse never running twice, concurrent
  * requests included; expired and unknown inverses refusing, the unknown ones
  * listed with what may have changed; the credential, account, owner and
- * policy guards; and an undo whose request may have run stored unknown.
+ * policy guards; an undo whose request may have run stored unknown; and an
+ * undo whose authority ends while a request waits for its token sending
+ * nothing more, its audit keeping only the answers that were sent.
  *
  * Keyless and offline.
  */
@@ -72,19 +74,24 @@ function fixture(mode: "ask" | "allow" = "allow", shape: (policy: GooglePolicy) 
       routingNow: () => "allowed", record: (...args) => state.commitGoogleDecision(...args), requestPermission: async card => { cards.push(card); return answer(); } } };
   const status: GoogleAvailabilityStatus = { state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true },
     account: { email: ACCOUNT, subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false } as never;
-  // The host's current policy and the owner as the host knows them now; a test may change either.
-  let livePolicy = policy, owner: GooglePrincipalKind = "owner";
+  // The host's current policy, the owner and write readiness as the host knows them now; a test may change any.
+  let livePolicy = policy, owner: GooglePrincipalKind = "owner", ready = true;
+  // Runs once, as the credential issues the next token: after every other wait of that request, before it leaves. A throw fails the token.
+  let onToken: (() => void) | null = null;
   let resolveAccount: () => Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }> = async () => ({ ok: true, value: ACCOUNT });
   // How often the credential was asked for the write identity.
   let resolved = 0;
   const audits: GoogleCallAudit[] = [];
   const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => owner, untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => structuredClone(status), accessToken: async (_signal, _account, issued) => {
+      const hook = onToken;
+      onToken = null;
+      hook?.();
       issued?.({ account: structuredClone(status.account!), connectedAt: status.connectedAt });
       return "loom";
     }, onInvalidToken: async () => true },
     inverses: createGoogleInverseReader(db),
-    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
+    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => ready,
       resolveAccount: () => { resolved++; return resolveAccount(); }, currentPolicyHash: () => JSON.stringify(livePolicy), currentPolicy: () => livePolicy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: createGmailWriteFactories({ db, brainId: "brain", ledger: () => ledger }) } });
@@ -98,6 +105,8 @@ function fixture(mode: "ask" | "allow" = "allow", shape: (policy: GooglePolicy) 
     answer: (next: () => PermissionDecision) => { answer = next; },
     livePolicy: (next: GooglePolicy) => { livePolicy = next; },
     owner: (next: GooglePrincipalKind) => { owner = next; },
+    ready: (next: boolean) => { ready = next; },
+    onToken: (next: () => void) => { onToken = next; },
     resolve: (next: typeof resolveAccount) => { resolveAccount = next; }, resolved: () => resolved };
 }
 type Fixture = ReturnType<typeof fixture>;
@@ -485,4 +494,96 @@ test("a read Google asks about outside the undo's precondition is declined: the 
   expect(f.audits.at(-1)!.approvals, "UNDO_READBACK_DECLINED_AUDITED").toEqual([{ tool: "get_draft", answeredBy: "undo", choice: "ALLOW_ONCE", reason: null },
     { tool: "get_draft", answeredBy: "none", choice: null, reason: "undo_reads_closed" }]);
   expect(inverses(f.db).at(-1)!.state, "UNDO_READBACK_DECLINED_NOT_DONE").toBe("unknown");
+});
+
+// ------------------------------------------------------------------ an undo that stops sends nothing more, and its audit keeps only answers sent (#4217)
+
+/** The two ways an undo's authority ends while it runs, and the refusal each gives. */
+const STOPS = [
+  ["readiness", (f: Fixture) => f.ready(false), { code: "unavailable", reason: "state_unavailable" }],
+  ["owner", (f: Fixture) => f.owner("not_owner"), { code: "policy_denied", reason: "not_owner" }],
+] as const;
+/** What reached Google since `from`: each request's tool, the id it named, and whether it carried an answer. */
+const sent = (f: Fixture, from: number) => f.fake.requests.slice(from).map(request => {
+  const args = request.params.arguments ?? {};
+  return [request.params.name, args.messageId ?? args.threadId ?? args.draftId, request.params.inputResponses !== undefined];
+});
+
+test("an undo stopped while its first precondition read waits for its token sends Google nothing and ends as a revoked undo does", async () => {
+  for (const [name, stop, error] of STOPS) {
+    const f = fixture();
+    const id = await archive(f, [HALL, LOOM]);
+    const requests = f.fake.requests.length;
+    f.onToken(() => stop(f));
+    expect(await f.run(id), `UNDO_READ_STOPPED_FIRST_REFUSES ${name}`).toMatchObject({ ok: false, error });
+    expect(sent(f, requests), `UNDO_READ_STOPPED_FIRST_SENDS_NOTHING ${name}`).toEqual([]);
+    expect(inverses(f.db)[0]!.state, `UNDO_READ_STOPPED_FIRST_STAYS_LIVE ${name}`).toBe("confirmed");
+  }
+});
+
+test("an undo stopped while a precondition read's approval answer waits for its token sends no answer and no further read", async () => {
+  for (const [name, stop, error] of STOPS) {
+    let armed = false;
+    // Google asked approval for HALL's read; the next token issued is its answer's.
+    const f = fixture("allow", policy => policy, call => { if (armed && call === "get_message") { armed = false; f.onToken(() => stop(f)); } });
+    const id = await archive(f, [HALL, LOOM]);
+    f.mailbox.script(`get_message ${HALL}`, { result: prompt() });
+    const requests = f.fake.requests.length, audits = f.audits.length;
+    armed = true;
+    expect(await f.run(id), `UNDO_READ_STOPPED_REFUSES ${name}`).toMatchObject({ ok: false, error });
+    expect(sent(f, requests), `UNDO_READ_STOPPED_NO_ANSWER ${name}`).toEqual([["get_message", HALL, false]]);
+    expect(f.writes().filter(request => request.params.arguments?.addLabelIds).length, `UNDO_READ_STOPPED_NO_WRITE ${name}`).toBe(0);
+    expect(inverses(f.db)[0]!.state, `UNDO_READ_STOPPED_STAYS_LIVE ${name}`).toBe("confirmed");
+    // Decided, never sent: no answer is recorded, and the reason is what stopped it.
+    expect(f.audits.slice(audits).map(audit => audit.approvals), `UNDO_READ_STOPPED_AUDITED ${name}`)
+      .toEqual([[{ tool: "get_message", answeredBy: "none", choice: null, reason: error.reason }]]);
+  }
+});
+
+test("an undo's approval answer whose token fails is never sent: the audit records no answer, with the failure's reason", async () => {
+  let armed = false;
+  const f = fixture("allow", policy => policy, call => {
+    if (armed && call === "get_message") { armed = false; f.onToken(() => { throw new Error("The loom's thread broke."); }); }
+  });
+  const id = await archive(f, [HALL, LOOM]);
+  f.mailbox.script(`get_message ${HALL}`, { result: prompt() });
+  const requests = f.fake.requests.length, audits = f.audits.length;
+  armed = true;
+  expect(await f.run(id), "UNDO_READ_UNSENT_REFUSES").toMatchObject({ ok: false, error: { code: "unavailable", reason: "credential" } });
+  expect(sent(f, requests), "UNDO_READ_UNSENT_NOTHING_SENT").toEqual([["get_message", HALL, false]]);
+  expect(f.audits.slice(audits).map(audit => audit.approvals), "UNDO_READ_UNSENT_AUDITED")
+    .toEqual([[{ tool: "get_message", answeredBy: "none", choice: null, reason: "credential" }]]);
+  expect(GOVERNANCE_EVENT_SCHEMAS.google_call.payload.safeParse(f.audits.at(-1)).success, "UNDO_READ_UNSENT_AUDIT_SCHEMA").toBe(true);
+  expect(inverses(f.db)[0]!.state, "UNDO_READ_UNSENT_STAYS_LIVE").toBe("confirmed");
+});
+
+test("an undo's confirmation answer that never leaves, its token failed or its undo stopped, records no answer, with why", async () => {
+  const failures = [["token failed", () => { throw new Error("The loom's thread broke."); }, "credential"],
+    ...STOPS.map(([name, stop, error]) => [name, stop, error.reason] as const)] as const;
+  for (const [name, fail, reason] of failures) {
+    let armed = false;
+    const f: Fixture = fixture("allow", policy => policy, call => { if (armed && call === "update_message_labels") { armed = false; f.onToken(() => fail(f)); } });
+    const id = await archive(f, [HALL]);
+    f.mailbox.script(`update_message_labels ${HALL}`, { result: prompt() });
+    const requests = f.fake.requests.length, audits = f.audits.length;
+    armed = true;
+    expect(await f.run(id), `UNDO_CONFIRMATION_UNSENT_REFUSES ${name}`).toMatchObject({ ok: false, error: { reason } });
+    expect(sent(f, requests).filter(([, , answer]) => answer), `UNDO_CONFIRMATION_UNSENT_NOTHING_SENT ${name}`).toEqual([]);
+    expect(f.mailbox.messages.get(HALL)!.labelIds, `UNDO_CONFIRMATION_UNSENT_NOTHING_RAN ${name}`).not.toContain("INBOX");
+    expect(f.audits.slice(audits).map(audit => audit.confirmations), `UNDO_CONFIRMATION_UNSENT_AUDITED ${name}`).toEqual([[{ tool: "update_message_labels",
+      choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "none", choice: null, reason }]]);
+    expect(inverses(f.db)[0]!.state, `UNDO_CONFIRMATION_UNSENT_STAYS_LIVE ${name}`).toBe("confirmed");
+  }
+});
+
+test("an undo stopped once its write went sends no read-back: it is recorded unknown, never done", async () => {
+  let armed = false;
+  // The owner's authority ends while the undo's write is with Google.
+  const f = fixture("allow", policy => policy, call => { if (armed && call === "update_draft") { armed = false; f.owner("not_owner"); } });
+  const { draftId, inverseId } = await updatedDraft(f);
+  const requests = f.fake.requests.length;
+  armed = true;
+  expect(await f.run(inverseId), "UNDO_READBACK_STOPPED_UNKNOWN").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "undo_outcome_unknown" } });
+  expect(sent(f, requests), "UNDO_READBACK_STOPPED_NOT_SENT").toEqual([["get_draft", draftId, false], ["update_draft", draftId, false]]);
+  expect(inverses(f.db).at(-1)!.state, "UNDO_READBACK_STOPPED_NOT_DONE").toBe("unknown");
 });

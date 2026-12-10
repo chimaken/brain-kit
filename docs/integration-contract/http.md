@@ -1973,10 +1973,17 @@ target's own thread as that target's read names it), the host answers Allow
 once, once each, while the undo reads its precondition; any other read Google
 asks about during the undo, the draft's read-back after the write included, is
 declined (a precondition read so declined refuses `undo_read_not_approved`).
-Nothing read this way reaches a model. An undo that sent nothing that can have
-run leaves the inverse offered as it was. One Google confirmed is recorded used (`undone`; a partial one keeps
+Nothing read this way reaches a model. Every request the undo sends (each
+read, each answer to Google, each write) passes the undo's live checks (the
+owner, write readiness, the inverse's expiry, the policy) immediately before it
+leaves, after every wait, the token's included: once they fail, nothing
+further is sent. A read they stop ends the undo before its write with that
+check's refusal (`not_owner`, for example); after its write, the draft's
+read-back is not sent, and the undo is recorded `unknown`. An undo that sent
+nothing that can have run leaves the inverse offered as it was. One Google confirmed is recorded used (`undone`; a partial one keeps
 which targets were restored), without its snapshot. One whose request may have
 run but whose answer was lost is recorded `unknown`, never done, and listed
 with what may have changed. Each request records a `google_call` audit event
 (`tool` `gmail_undo`), whose `confirmations` and `approvals` entries record each
-answer the Undo click gave (`answeredBy` `undo`).
+answer the Undo click sent (`answeredBy` `undo`); one decided but never sent
+records `none`, a null `choice` and why it did not leave.

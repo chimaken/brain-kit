@@ -65,8 +65,8 @@
  * the model searches again.
  */
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
-import { answerUndoRead, createGoogleUndo, googleUndoReads, type GoogleInverseReader, type GoogleUndoListing, type GoogleUndoReads,
-  type GoogleUndoResult } from "./undo.js";
+import { admitUndoRead, answerUndoRead, createGoogleUndo, googleUndoRead, googleUndoReads, unsentUndoRead, type GoogleInverseReader, type GoogleUndoListing,
+  type GoogleUndoRead, type GoogleUndoReads, type GoogleUndoResult } from "./undo.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleWriteReads, type GoogleReadApprovalAudit,
@@ -306,7 +306,9 @@ type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudi
   /** A write call's own reads (#5517). */
   write?: GoogleWriteReads;
   /** The owner's undo's own reads (#4217): its precondition reads of its own targets are approved by the Undo click. */
-  undo?: GoogleUndoReads };
+  undo?: GoogleUndoReads;
+  /** The undo's read in flight (#4217): the approval answer decided for it, recorded once it is sent. */
+  undoRead?: GoogleUndoRead };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -379,21 +381,30 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
    * also the one place a write call's pre-reads leave this host: each passes
    * the call's fact-free check first (#5519), whichever factory sends it, and
    * its synchronous half again immediately before each of its requests leaves
-   * (#5563).
+   * (#5563). An owner's undo's reads leave here too, each request passing the
+   * undo's live checks as it leaves (#4217).
    */
   function observed(client: GoogleMcpClient): GoogleMcpClient {
     return {
       start: signal => client.start(signal),
       async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
+        const scope = approvalScope.getStore();
         // A write call's preparation reads only while nothing its pre-reads cannot change refuses it.
-        const reads = approvalScope.getStore()?.write;
+        const reads = scope?.write;
         // The phase the read begins in, taken before any wait: its requests go only while that preparation is open (#5563).
         const started = reads?.phase;
         const stop = await admitGoogleWriteRead(reads);
         if (stop) return { ok: false, error: stop };
+        // The owner's undo's read (#4217): each of its requests, an approval's answer included, passes the undo's live checks
+        // as it leaves, and the answer is recorded only then. The read's own scope names it to the approval it may raise.
+        const undoReads = scope?.undo, undoRead = undoReads ? googleUndoRead() : undefined;
+        const hooks = reads ? { admit: () => admitGoogleWriteRequest(reads, started) }
+          : undoReads && undoRead ? { admit: () => admitUndoRead(undoReads, undoRead) } : undefined;
         // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply. A write call's read is
         // checked again at each of its requests, after discovery, the account's semaphore and the token (#5563).
-        const answer = await client.execute(operation, input, signal, hiddenLabels, reads ? { admit: () => admitGoogleWriteRequest(reads, started) } : undefined);
+        const send = () => client.execute(operation, input, signal, hiddenLabels, hooks);
+        const answer = undoRead ? await approvalScope.run({ ...scope!, undoRead }, send) : await send();
+        if (undoRead && !answer.ok) unsentUndoRead(undoRead, answer.error);
         const seen = approvalScope.getStore()?.seen;
         if (answer.ok && seen) {
           try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }
@@ -483,7 +494,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
-            if (scope?.undo) return answerUndoRead(scope.undo, request, scope.audit);
+            if (scope?.undo) return answerUndoRead(scope.undo, request, scope.audit, scope.undoRead);
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
           } }));
         cached = { generation, transport };

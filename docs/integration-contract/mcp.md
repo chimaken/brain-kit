@@ -2097,8 +2097,9 @@ operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search`, `write`, `undo` or `none`; `undo`, additively since
 #4217, is a precondition read of the owner's undo's own target, approved by the
-Undo click), `choice` (the value sent or null) and a host-owned `reason` (or
-null). Optional `confirmations` entries (#4213), at most 26, record Google's
+Undo click and recorded only once that answer was sent; one decided and never
+sent keeps `none` with the reason that stopped it), `choice` (the value sent or
+null) and a host-owned `reason` (or null). Optional `confirmations` entries (#4213), at most 26, record Google's
 confirmations of the call's writes, metadata only: `tool`, the `choices` Google
 offered, `answeredBy` (`card` only once Allow once was sent for the call's own
 card, `undo`, additively since #4217, only once it was sent for the owner's
