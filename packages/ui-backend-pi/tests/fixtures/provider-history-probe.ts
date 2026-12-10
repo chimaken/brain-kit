@@ -185,7 +185,7 @@ try {
   capture = captures[scenario] = { sessions: [], exchanges: [], appends: [], receiver: server.url.origin };
   sequence = 0;
   const resumeProfiles = [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" as const },
-    { id: "codex", label: "Codex", vendor: "openai-codex", model: "gpt-5.3-codex-spark", thinkingLevel: "off" as const }];
+    { id: "codex", label: "Codex", vendor: "openai-codex", model: "gpt-5.6-luna", thinkingLevel: "off" as const }];
   const resumeHost = historyHost(brain, createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
     profiles: () => resumeProfiles, confirmBashPatterns: [] }),
   { gmail: { record: true }, classifyBilling: profile => profile.vendor === "openai-codex" ? "subscription" : "api" });
@@ -212,7 +212,7 @@ try {
   process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = ["openai", "openai-codex", "anthropic"].map(provider => `${provider}=${server.url.origin}`).join(";");
   const loginProfiles: Record<string, { id: string; label: string; vendor: string; model: string; thinkingLevel: "off" }> = {
     gmail_anthropic_login: { id: "fixture", label: "Claude login", vendor: "anthropic", model: "claude-haiku-4-5", thinkingLevel: "off" },
-    gmail_codex_resume: { id: "fixture", label: "Codex", vendor: "openai-codex", model: "gpt-5.3-codex-spark", thinkingLevel: "off" },
+    gmail_codex_resume: { id: "fixture", label: "Codex", vendor: "openai-codex", model: "gpt-5.6-luna", thinkingLevel: "off" },
   };
   for (scenario of LOGIN_SCENARIOS) {
     capture = captures[scenario] = { sessions: [], exchanges: [], appends: [], receiver: server.url.origin };

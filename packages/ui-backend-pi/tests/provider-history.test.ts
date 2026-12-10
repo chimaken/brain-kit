@@ -12,6 +12,7 @@ import {
   sameProviderRequests,
   system,
   type Captures,
+  type Exchange,
 } from "../../../tests/helpers/provider-history.js";
 import {
   GMAIL_NAMED_CARDS,
@@ -68,15 +69,27 @@ test("Pi captures three real resumed interactive turns and a tool result through
   expect(captures.budget!.budgets).toHaveLength(3);
   expect(captures.budget!.budgets![1]).not.toEqual(captures.budget!.budgets![0]);
 });
+/**
+ * A request's tool list. Pi 1.8.0 (#5643) declares a Codex request's tools in its first
+ * `additional_tools` input item rather than a top-level `tools` array; every other request
+ * keeps the array. Undefined when neither is there, so a check over it fails.
+ */
+function toolsOf(exchange: Exchange): unknown {
+  const request = body(exchange);
+  if (Array.isArray(request.tools)) return request.tools;
+  return (request.input as { type?: string; tools?: unknown }[] | undefined)?.find(
+    (item) => item.type === "additional_tools",
+  )?.tools;
+}
 test("Pi typed tools stay byte-identical across repository and device changes", () => {
   for (const capture of Object.values(captures))
-    for (const [a, b] of pairs(capture)) identical(body(a).tools, body(b).tools, "tools");
+    for (const [a, b] of pairs(capture)) identical(toolsOf(a), toolsOf(b), "tools");
 });
 test("Pi tool round trips preserve the complete prefix even in known-break scenarios", () => {
   for (const capture of Object.values(captures))
     for (const [a, b] of pairs(capture))
       if (a.turn === b.turn) {
-        identical(body(a).tools, body(b).tools, "tools within turn");
+        identical(toolsOf(a), toolsOf(b), "tools within turn");
         identical(system(a), system(b), "system within turn");
         history(a, b);
       }
@@ -115,7 +128,7 @@ const GMAIL_TOOLS = [
 test("Pi lists the host Gmail tools on every request and the fixed system names them", () => {
   for (const [name, capture] of Object.entries(captures))
     for (const exchange of main(capture)) {
-      const names = (body(exchange).tools as { name: string }[]).map((tool) => tool.name);
+      const names = (toolsOf(exchange) as { name: string }[]).map((tool) => tool.name);
       expect(
         GMAIL_TOOLS.filter((tool) => !names.includes(tool)),
         `GMAIL_TOOLS_IN_EVERY_REQUEST ${name}`,
@@ -540,7 +553,7 @@ test("a resumed Pi session's training recipient names the saved model it runs, n
 test("a Pi login's training recipient is the login the relay sends: an Anthropic login profile and a resumed Codex session (#5573)", () => {
   for (const [name, model] of [
     ["gmail_anthropic_login", "claude-haiku-4-5"],
-    ["gmail_codex_resume", "gpt-5.3-codex-spark"],
+    ["gmail_codex_resume", "gpt-5.6-luna"],
   ] as const) {
     const capture = captures[name]!;
     expect(
