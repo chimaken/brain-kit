@@ -460,8 +460,10 @@ expected failure with `qualification: false`; it does not turn the failing
 invocation into a healthy fifth matrix cell. The selected hosted runtime job
 therefore exercises the reproduction under its enforced AppArmor profile too.
 
-So every `runtime_host` log, green or red, holds a Pi UID 0 invocation that
-fails `NATIVE_AUTOMATIC_INDEX_COMPLETED: NativeBrainManagerError: Native manager
+So every log of the `runtime_host` job that runs native managed hosted
+admission (`runtime_host (1)`, one native proof per job since #5808), green or
+red, holds a Pi UID 0 invocation that fails
+`NATIVE_AUTOMATIC_INDEX_COMPLETED: NativeBrainManagerError: Native manager
 outcome is unknown … AbortError` and then `Native hosted proof failed (1)`.
 That is the control failing as designed. The parent prints each of its lines
 behind `expected-failure control | ` (`scripts/expected-failure-log.ts`), and

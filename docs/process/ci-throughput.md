@@ -82,13 +82,15 @@ candidates as well as actual defects. Mixed policy epochs, sizes, dependency
 graphs and runners confound comparisons; the report includes changed-line
 cohorts and proof-policy epochs but does not establish causality.
 
-A ready confirmation runs its unit tier in up to eight partitions and a main
-push in up to four
+A ready confirmation runs its unit tier in up to eight partitions
 ([ruling](../decisions/ci-utility.md#eight-unit-partitions-for-ready-confirmation)).
-Per-job `unit` durations, job counts and runner-minutes therefore differ
-between the `pull_request_ready` and `push_main` cohorts by design, and
-between epochs on either side of that change. Compare the slowest `unit` job
-of a run, or the reservation hold, not the per-job median.
+A main push ran it in up to four until #5808 and in up to eight since
+([ruling](../decisions/hosted-proof-topology.md)), which also split
+`runtime_host` into one job per native proof and `layout` into four shards.
+Per-job durations, job counts and runner-minutes of those jobs therefore
+differ between the `pull_request_ready` and `push_main` cohorts before that
+change, and between epochs on either side of each change. Compare the slowest
+`unit` job of a run, or the reservation hold, not the per-job median.
 
 ## Proof-policy epochs
 

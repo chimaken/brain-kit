@@ -1091,7 +1091,11 @@ Environment setup via `scripts/ci-runtime-setup.sh` has its own 12-minute
 step limit in `unit`, `runtime`, `runtime_host` and `determinism`. Proof has a separate
 allowance: 30 minutes for unit, 15 for `runtime` and 45 for `runtime_host`.
 The job caps are 45, 30 and 60 minutes respectively, including three minutes
-for the remaining steps. A step limit is a watchdog: it is raised when green
+for the remaining steps. `runtime_host` is a matrix of one job per native
+proof (`RUNTIME_HOST_PROOFS`, `scripts/proof-shards.ts`): each job runs its own
+setup, traces and one proof under these limits, names that proof with
+`--shard=N/3`, and refuses any other part
+([ruling](../decisions/hosted-proof-topology.md)). A step limit is a watchdog: it is raised when green
 runs come near it ([#4242](../decisions/ci-utility.md#a-job-step-limit-is-a-watchdog-too)). The [timeout basis](../decisions/ci-utility.md#separate-environment-setup-and-proof-budgets)
 records the slow-mirror observations and margin. Each job always reports setup
 and proof outcomes separately in its summary: setup failure/cancellation is an
@@ -1100,8 +1104,9 @@ after successful setup belongs to the proof phase. Both leave the job and
 selected aggregate nonpassing. Browser/layout do not call this setup script
 and retain their existing pinned-container proof budgets.
 
-The unit tier runs in up to eight partitions on a ready confirmation and on
-draft heavy feedback, and in up to four on main pushes and exhaustive runs.
+The unit tier runs in up to eight partitions on a ready confirmation, on
+draft heavy feedback, on main pushes and on exhaustive runs
+([ruling](../decisions/hosted-proof-topology.md)).
 A selected inventory with fewer files than the cap gets one partition per
 file. `UNIT_PARTITIONS` in `scripts/proof-shards.ts` is the only place the
 counts are written: the planner publishes the partition numbers, the `unit`
