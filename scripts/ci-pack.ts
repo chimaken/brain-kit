@@ -14,23 +14,24 @@
  * row, or a row without a package, fails before anything is packed: a package
  * nobody described would otherwise ship with no consumer probe at all.
  *
- * Phases, in order:
- * 1. Workspace pins match the packed manifests (`check-publish-pins.ts`).
- *    Before the consumer, whose `file:` overrides would mask a wrong pin.
- *    The built workspace's `bin` targets are executable (`bin-modes.ts`):
+ * Phases:
+ * 1. The built workspace's `bin` targets are executable (`bin-modes.ts`):
  *    the consumer's install sets tarball modes itself and would mask them.
- * 2. Pack each package and assert its tarball entries.
- * 3. Install every tarball into one consumer. Under Bun and under Node, one
- *    process imports every package and runs the probes together; then one
- *    process per package imports it alone. Then the bins.
- * 4. The consumer-wide checks in CONSUMER_CHECKS, against that install.
- * 5. Typecheck the published type surface against that install.
- * 6. A second consumer for brain-ui-react on React 18.
+ * 2. Pack each package once in parallel, assert its tarball entries, and
+ *    assert workspace pins match the packed manifests (`check-publish-pins.ts`)
+ *    BEFORE any consumer install, whose `file:` overrides would mask a wrong pin.
+ * 3. Install every tarball into the main consumer, then run any consumer check
+ *    that mutates `node_modules` alone against that install.
+ * 4. Install consumer-side `@types/*` into the main consumer; from here the
+ *    install is read-only, so the combined Bun/Node passes, isolated per-package
+ *    passes, bin probes, read-only consumer checks, published-type check
+ *    (`check-dist-types.ts`), and the separate React 18 consumer run concurrently.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { binModeProblems } from "./bin-modes";
+import { assertTarballPublishPins } from "./checks/check-publish-pins";
 import { cleanTestEnvironment } from "./offline-command";
 import { listPublishablePackages, type PublishablePackage } from "./publishable-packages";
 
@@ -290,8 +291,13 @@ export const PACK_TABLE: Record<string, PackRow> = {
   },
 };
 
-/** Whole-install checks run against the main consumer, in order. */
-export const CONSUMER_CHECKS: ReadonlyArray<{ name: string; script: string }> = [
+/** Whole-install checks run against the main consumer. */
+export const CONSUMER_CHECKS: ReadonlyArray<{
+  name: string;
+  script: string;
+  /** Mutates `consumer/node_modules` (e.g. hides an optional peer) and must run alone against the install. */
+  mutatesInstall?: true;
+}> = [
   {
     name: "packed query source and default JavaScript imports",
     script: "checks/check-query-package.ts",
@@ -300,6 +306,7 @@ export const CONSUMER_CHECKS: ReadonlyArray<{ name: string; script: string }> = 
   {
     name: "packed ui-server graph and keyterms through the optional core peer",
     script: "checks/check-ui-server-query-package.ts",
+    mutatesInstall: true,
   },
   {
     name: "packed jobs hygiene through the packed core loader and queries",
@@ -516,6 +523,41 @@ export async function run(
   return { code, output: out + err };
 }
 
+async function runChecked(label: string, argv: string[], cwd: string): Promise<string> {
+  const { code, output } = await run(label, argv, cwd, true);
+  if (code !== 0) {
+    const detail = output.trim();
+    throw new Error(detail ? `${label} failed (${code}):\n${detail}` : `${label} failed (${code})`);
+  }
+  return output;
+}
+
+/** Runs `worker` over `items` with bounded concurrency, draining active work on failure. */
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let firstError: unknown;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (firstError === undefined) {
+      const index = next++;
+      if (index >= items.length) return;
+      try {
+        results[index] = await worker(items[index]!);
+      } catch (error) {
+        if (firstError === undefined) firstError = error;
+        return;
+      }
+    }
+  });
+  await Promise.all(workers);
+  if (firstError !== undefined) throw firstError;
+  return results;
+}
+
 function fail(label: string, problems: string[]): void {
   if (problems.length) throw new Error(`${label}:\n  ${problems.join("\n  ")}`);
 }
@@ -534,9 +576,13 @@ async function phase(name: string, body: () => Promise<void>): Promise<void> {
   }
 }
 
-async function probe(consumer: string, runtime: "bun" | "node", spec: ProbeSpec): Promise<void> {
+async function probe(consumer: string, runtime: "bun" | "node", spec: ProbeSpec): Promise<string> {
   const executable = runtime === "bun" ? process.execPath : await node();
-  await run(`${spec.label} under ${runtime}`, [executable, PROBE, JSON.stringify(spec)], consumer);
+  return runChecked(
+    `${spec.label} under ${runtime}`,
+    [executable, PROBE, JSON.stringify(spec)],
+    consumer,
+  );
 }
 
 export const BIN_PROBES: Record<BinProbe, (consumer: string) => Promise<void>> = {
@@ -551,7 +597,16 @@ export const BIN_PROBES: Record<BinProbe, (consumer: string) => Promise<void>> =
       throw new Error("Packed native storage launcher lost its usage interface");
   },
   "brain-version": async (consumer) => {
-    await run("brain --version", ["./node_modules/.bin/brain", "--version"], consumer);
+    const { code, output } = await run(
+      "brain --version",
+      ["./node_modules/.bin/brain", "--version"],
+      consumer,
+      true,
+    );
+    if (code !== 0 || !output.trim())
+      throw new Error(
+        `brain --version failed (${code})${output.trim() ? `: ${output.trim()}` : ""}`,
+      );
   },
   "brain-ui-cron-usage": async (consumer) => {
     const { code, output } = await run(
@@ -561,13 +616,16 @@ export const BIN_PROBES: Record<BinProbe, (consumer: string) => Promise<void>> =
       true,
     );
     fail("Packed brain-ui-cron usage", cronUsageProblems(code, output));
-    console.log("brain-ui-cron: usage ok");
   },
 };
 
 async function ciPack(root: string, work: string): Promise<void> {
   const entries = packPlan(root);
   const bun = process.execPath;
+  const cpus = availableParallelism();
+  const packConcurrency = Math.max(2, Math.min(6, cpus));
+  // Reserve two slots for the concurrent node/bun tsc runs in check-dist-types.
+  const probeConcurrency = Math.max(2, Math.min(6, cpus - 2));
   const tarballs = join(work, "brainkit-tarballs");
   const consumer = join(work, "brainkit-consumer");
   const react18 = join(work, "brainkit-react18-consumer");
@@ -577,26 +635,18 @@ async function ciPack(root: string, work: string): Promise<void> {
   }
   console.log(`Packing: ${entries.map(({ pkg }) => pkg.dir).join(" ")}`);
 
-  // The release-time probe, run on every PR: packs each package and asserts
-  // every internal dep pin equals the current workspace version. Must run
-  // BEFORE the consumers below, whose file: overrides resolve every internal
-  // dep to a local tarball and would mask a wrong pin. No registry access.
-  await phase("Workspace pins match the packed manifests", async () => {
-    await run(
-      "check-publish-pins",
-      [bun, join(root, "scripts/checks/check-publish-pins.ts")],
-      root,
-    );
-  });
-
   await phase("Built bin targets are executable in the workspace", async () => {
     fail("Built bin targets that node_modules/.bin cannot run", binModeProblems(root));
   });
 
-  await phase("Pack every publishable package and check its entries", async () => {
-    for (const { pkg, row } of entries) {
+  // Pack each package once in parallel, verify every required entry, and assert
+  // workspace pins on the packed manifests BEFORE any consumer install, whose
+  // file: overrides resolve internal deps to local tarballs and would mask a
+  // wrong pin. No registry access.
+  await phase("Pack every publishable package, check entries and workspace pins", async () => {
+    await mapConcurrent(entries, packConcurrency, async ({ pkg, row }) => {
       const tarball = join(tarballs, `${pkg.dir}.tgz`);
-      await run(
+      await runChecked(
         `pack ${pkg.dir}`,
         [bun, "pm", "pack", "--filename", tarball],
         join(root, "packages", pkg.dir),
@@ -608,106 +658,79 @@ async function ciPack(root: string, work: string): Promise<void> {
         `${pkg.dir}.tgz lacks required entries`,
         missingEntries(listing.output.split("\n"), row.files),
       );
-    }
+    });
+    await assertTarballPublishPins(root, tarballs);
   });
 
-  await phase("Install and smoke-test the packed packages", async () => {
+  // Serialize `bun add` calls so concurrent consumers never contend on Bun's
+  // global install cache while still overlapping installs with probes and tsc.
+  let addChain: Promise<void> = Promise.resolve();
+  const serialBunAdd = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const prev = addChain;
+    let release!: () => void;
+    addChain = new Promise<void>((r) => {
+      release = r;
+    });
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
+
+  await phase("Install main consumer", async () => {
     writeFileSync(
       join(consumer, "package.json"),
       JSON.stringify(consumerManifest("brainkit-pack-smoke", entries), null, 2) + "\n",
     );
-    await run(
-      "consumer install",
-      [
-        bun,
-        "add",
-        ...entries.map(({ pkg }) => join(tarballs, `${pkg.dir}.tgz`)),
-        "react",
-        "react-dom",
-      ],
-      consumer,
+    await serialBunAdd(() =>
+      run(
+        "consumer install",
+        [
+          bun,
+          "add",
+          ...entries.map(({ pkg }) => join(tarballs, `${pkg.dir}.tgz`)),
+          "react",
+          "react-dom",
+        ],
+        consumer,
+      ),
     );
     cpSync(join(root, "scripts/ci-pack-probe.mjs"), join(consumer, PROBE));
-    const combined = combinedSpecs(entries);
-    await probe(consumer, "bun", combined.bun);
-    for (const { pkg, row } of entries) {
-      const own = (row.bunProbes ?? []).filter((name) => OWN_PROCESS.includes(name));
-      if (own.length)
-        await probe(consumer, "bun", { label: `${pkg.dir} ${own.join(", ")}`, probes: own });
-    }
-    await probe(consumer, "node", combined.node);
-    for (const { pkg, row } of entries) {
-      await probe(consumer, "bun", { label: pkg.dir, imports: row.bun });
-      await probe(
-        consumer,
-        "node",
-        row.node === "bun-only"
-          ? { label: pkg.dir, bunOnly: [pkg.name] }
-          : { label: pkg.dir, imports: row.node },
-      );
-    }
-    for (const { row } of entries)
-      for (const bin of row.bins ?? []) await BIN_PROBES[bin](consumer);
+    await node();
   });
-
-  for (const check of CONSUMER_CHECKS) {
-    await phase(`Check ${check.name}`, async () => {
-      await run(check.script, [bun, join(root, "scripts", check.script), "--root", consumer], root);
-    });
-  }
-
-  // The repo's own typecheck resolves cross-package imports to src via
-  // customConditions ["bun"], so the emitted .d.ts consumers get is otherwise
-  // never typechecked — and the workspace's hoisted node_modules would let an
-  // UNDECLARED dependency of a .d.ts resolve anyway. Running the probes
-  // against the tarball-consumer install (which holds only declared
-  // dependencies) closes both holes. The @types packages are the
-  // consumer-side typing setup our optional peers and React peer deps
-  // document. See scripts/checks/check-dist-types.ts.
-  await phase(
-    "Typecheck the published type surface (dist .d.ts, consumer conditions)",
-    async () => {
-      await run(
-        "consumer @types install",
-        [bun, "add", "-d", "@types/bun", "@types/react", "@types/react-dom"],
-        consumer,
-      );
-      await run(
-        "check-dist-types",
-        [bun, join(root, "scripts/checks/check-dist-types.ts"), "--root", consumer],
-        root,
-      );
-    },
-  );
 
   // The primary consumer above follows the current React release. This narrow
   // second consumer keeps the package's >=18 peer claim honest without
-  // reinstalling or rechecking the complete package matrix. The packed
-  // brain-ui-react pins its internal dependencies to the workspace version,
-  // which npm does not have between versioning and publishing, so the same
-  // file: overrides make every internal package resolve to its packed tarball.
-  await phase("Smoke-test brain-ui-react against React 18", async () => {
+  // reinstalling or rechecking the complete package matrix. Because it lives in
+  // its own directory and only reads `tarballs/`, it runs concurrently with the
+  // main consumer's checks once the main install finishes.
+  const react18Task = (async (): Promise<string[]> => {
+    const logs: string[] = [];
     const needed = entries.filter(({ row }) => row.react18);
     writeFileSync(
       join(react18, "package.json"),
       JSON.stringify(consumerManifest("brainkit-react18-smoke", needed), null, 2) + "\n",
     );
-    await run(
-      "React 18 install",
-      [
-        bun,
-        "add",
-        ...needed.map(({ pkg }) => join(tarballs, `${pkg.dir}.tgz`)),
-        "react@^18",
-        "react-dom@^18",
-      ],
-      react18,
-    );
-    await run(
-      "React 18 types install",
-      [bun, "add", "-d", "@types/react@^18", "@types/react-dom@^18"],
-      react18,
-    );
+    await serialBunAdd(async () => {
+      await runChecked(
+        "React 18 install",
+        [
+          bun,
+          "add",
+          ...needed.map(({ pkg }) => join(tarballs, `${pkg.dir}.tgz`)),
+          "react@^18",
+          "react-dom@^18",
+        ],
+        react18,
+      );
+      await runChecked(
+        "React 18 types install",
+        [bun, "add", "-d", "@types/react@^18", "@types/react-dom@^18"],
+        react18,
+      );
+    });
     const version = (
       JSON.parse(readFileSync(join(root, "packages/ui-react/package.json"), "utf8")) as {
         version: string;
@@ -732,16 +755,6 @@ async function ciPack(root: string, work: string): Promise<void> {
     }
     fail("The React 18 consumer did not install the packed packages on React 18", problems);
     cpSync(join(root, "scripts/ci-pack-probe.mjs"), join(react18, PROBE));
-    for (const runtime of ["bun", "node"] as const) {
-      await probe(react18, runtime, {
-        label: "ui-react on React 18",
-        imports: [
-          "@schlessera/brain-ui-react",
-          "@schlessera/brain-ui-react/content-figures",
-          "@schlessera/brain-module-diagrams/ui",
-        ],
-      });
-    }
     writeFileSync(
       join(react18, "index.ts"),
       `import * as ui from "@schlessera/brain-ui-react";\nimport * as diagram from "@schlessera/brain-module-diagrams/ui";\nui; diagram;\n`,
@@ -767,12 +780,205 @@ async function ciPack(root: string, work: string): Promise<void> {
         2,
       ) + "\n",
     );
-    await run(
-      "React 18 typecheck",
-      [join(root, "node_modules/.bin/tsc"), "-p", "tsconfig.json", "--pretty", "false"],
-      react18,
+    const react18Spec: ProbeSpec = {
+      label: "ui-react on React 18",
+      imports: [
+        "@schlessera/brain-ui-react",
+        "@schlessera/brain-ui-react/content-figures",
+        "@schlessera/brain-module-diagrams/ui",
+      ],
+    };
+    const [bunOut, nodeOut] = await Promise.all([
+      probe(react18, "bun", react18Spec),
+      probe(react18, "node", react18Spec),
+      runChecked(
+        "React 18 typecheck",
+        [join(root, "node_modules/.bin/tsc"), "-p", "tsconfig.json", "--pretty", "false"],
+        react18,
+      ),
+    ]);
+    for (const out of [bunOut, nodeOut]) {
+      const trimmed = out.trim();
+      if (trimmed) logs.push(trimmed);
+    }
+    return logs;
+  })();
+
+  try {
+    // Checks that mutate `consumer/node_modules` (e.g. hiding an optional peer)
+    // run exclusively before any concurrent consumer tasks start.
+    for (const check of CONSUMER_CHECKS.filter((c) => c.mutatesInstall)) {
+      await phase(`Check ${check.name}`, async () => {
+        await run(
+          check.script,
+          [bun, join(root, "scripts", check.script), "--root", consumer],
+          root,
+        );
+      });
+    }
+
+    // Install consumer-side @types before starting the read-only concurrent
+    // pool so check-dist-types overlaps the smoke probes and read-only checks.
+    await serialBunAdd(() =>
+      runChecked(
+        "consumer @types install",
+        [bun, "add", "-d", "@types/bun", "@types/react", "@types/react-dom"],
+        consumer,
+      ),
     );
-  });
+
+    const combined = combinedSpecs(entries);
+    const readOnlyChecks = CONSUMER_CHECKS.filter((c) => !c.mutatesInstall);
+
+    // Order the read-only pool heaviest-first so long probes (combined passes,
+    // inbox's exclusive-lock wait, travel CLI) start immediately while shorter
+    // per-package probes backfill idle slots.
+    type PoolTask =
+      | { kind: "smoke"; order: number; run: () => Promise<string> }
+      | { kind: "check"; check: (typeof readOnlyChecks)[number]; run: () => Promise<string> };
+
+    const poolTasks: PoolTask[] = [];
+    let smokeOrder = 0;
+    poolTasks.push({
+      kind: "smoke",
+      order: smokeOrder++,
+      run: () => probe(consumer, "bun", combined.bun),
+    });
+    poolTasks.push({
+      kind: "smoke",
+      order: smokeOrder++,
+      run: () => probe(consumer, "node", combined.node),
+    });
+    for (const { pkg, row } of entries) {
+      const own = (row.bunProbes ?? []).filter((name) => OWN_PROCESS.includes(name));
+      if (own.length) {
+        poolTasks.push({
+          kind: "smoke",
+          order: smokeOrder++,
+          run: () => probe(consumer, "bun", { label: `${pkg.dir} ${own.join(", ")}`, probes: own }),
+        });
+      }
+    }
+    // Start inbox check early (its exclusive-lock wait is ~1s), then the remaining read-only checks.
+    const sortedReadOnlyChecks = [...readOnlyChecks].sort((a, b) =>
+      a.script.includes("inbox") ? -1 : b.script.includes("inbox") ? 1 : 0,
+    );
+    for (const check of sortedReadOnlyChecks) {
+      poolTasks.push({
+        kind: "check",
+        check,
+        run: () =>
+          runChecked(
+            check.script,
+            [bun, join(root, "scripts", check.script), "--root", consumer],
+            root,
+          ),
+      });
+    }
+    for (const { pkg, row } of entries) {
+      poolTasks.push({
+        kind: "smoke",
+        order: smokeOrder++,
+        run: () => probe(consumer, "bun", { label: pkg.dir, imports: row.bun }),
+      });
+      poolTasks.push({
+        kind: "smoke",
+        order: smokeOrder++,
+        run: () =>
+          probe(
+            consumer,
+            "node",
+            row.node === "bun-only"
+              ? { label: pkg.dir, bunOnly: [pkg.name] }
+              : { label: pkg.dir, imports: row.node },
+          ),
+      });
+    }
+    for (const { row } of entries) {
+      for (const bin of row.bins ?? []) {
+        poolTasks.push({
+          kind: "smoke",
+          order: smokeOrder++,
+          run: async () => {
+            await BIN_PROBES[bin](consumer);
+            return bin === "brain-ui-cron-usage" ? "brain-ui-cron: usage ok" : "";
+          },
+        });
+      }
+    }
+
+    const poolPromise = mapConcurrent(poolTasks, probeConcurrency, async (task) => ({
+      task,
+      output: await task.run(),
+    }));
+    const distTypesPromise = runChecked(
+      "check-dist-types",
+      [bun, join(root, "scripts/checks/check-dist-types.ts"), "--root", consumer],
+      root,
+    );
+
+    // Wait for every stream to settle before printing or throwing so no child
+    // remains alive when `finally` cleans up the working directory.
+    const [poolResult, distTypesResult, react18Result] = await Promise.allSettled([
+      poolPromise,
+      distTypesPromise,
+      react18Task,
+    ]);
+
+    await phase("Smoke-test the packed packages", async () => {
+      if (poolResult.status === "rejected") throw poolResult.reason;
+      const smokeOutputs = poolResult.value
+        .filter((entry) => entry.task.kind === "smoke")
+        .sort(
+          (a, b) =>
+            (a.task as Extract<PoolTask, { kind: "smoke" }>).order -
+            (b.task as Extract<PoolTask, { kind: "smoke" }>).order,
+        );
+      for (const { output } of smokeOutputs) {
+        const trimmed = output.trim();
+        if (trimmed) console.log(trimmed);
+      }
+    });
+
+    if (poolResult.status === "fulfilled") {
+      const byScript = new Map(
+        poolResult.value
+          .filter((entry) => entry.task.kind === "check")
+          .map((entry) => [
+            (entry.task as Extract<PoolTask, { kind: "check" }>).check.script,
+            entry.output,
+          ]),
+      );
+      for (const check of readOnlyChecks) {
+        await phase(`Check ${check.name}`, async () => {
+          const trimmed = (byScript.get(check.script) ?? "").trim();
+          if (trimmed) console.log(trimmed);
+        });
+      }
+    }
+
+    // The repo's own typecheck resolves cross-package imports to src via
+    // customConditions ["bun"], so the emitted .d.ts consumers get is otherwise
+    // never typechecked — and the workspace's hoisted node_modules would let an
+    // UNDECLARED dependency of a .d.ts resolve anyway. Running the probes
+    // against the tarball-consumer install (which holds only declared
+    // dependencies) closes both holes. See scripts/checks/check-dist-types.ts.
+    await phase(
+      "Typecheck the published type surface (dist .d.ts, consumer conditions)",
+      async () => {
+        if (distTypesResult.status === "rejected") throw distTypesResult.reason;
+        const trimmed = distTypesResult.value.trim();
+        if (trimmed) console.log(trimmed);
+      },
+    );
+
+    await phase("Smoke-test brain-ui-react against React 18", async () => {
+      if (react18Result.status === "rejected") throw react18Result.reason;
+      for (const line of react18Result.value) console.log(line);
+    });
+  } finally {
+    await react18Task.catch(() => {});
+  }
 }
 
 if (import.meta.main) {

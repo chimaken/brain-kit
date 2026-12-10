@@ -150,3 +150,71 @@ test("measured ordinary layout costs balance expensive files without admitting e
   );
   assertBrowserPartition(emitted, partitions);
 });
+
+test("multi-project browser balancing keeps both peak project and total runner load even", () => {
+  // Reproduces the fractional-peak tiebreak regression: when rail-fine lands on
+  // shards at 305.1s / 304.9s / 305.2s, subsequent unrelated projects must
+  // balance total runner work across all shards instead of piling onto the
+  // shard with the 0.2s-lower rail-fine peak.
+  const multi = [
+    { project: "rail-fine", key: "rail-fine::a" },
+    { project: "rail-fine", key: "rail-fine::b" },
+    { project: "rail-fine", key: "rail-fine::c" },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      project: i % 2 === 0 ? "visual" : "storybook",
+      key: `${i % 2 === 0 ? "visual" : "storybook"}::spec-${i}`,
+    })),
+  ];
+  const multiCosts: { seconds: Record<string, number> } = {
+    seconds: {
+      "rail-fine::a": 305.2,
+      "rail-fine::b": 305.1,
+      "rail-fine::c": 304.9,
+      ...Object.fromEntries(
+        multi.filter((spec) => spec.project !== "rail-fine").map((spec) => [spec.key, 30]),
+      ),
+    },
+  };
+  const partitions = balanceBrowserSpecs(multi, 3, multiCosts);
+  const totals = partitions.map((shard) =>
+    shard.reduce((sum, spec) => sum + multiCosts.seconds[spec.key]!, 0),
+  );
+  expect(Math.max(...totals) - Math.min(...totals)).toBeLessThan(1);
+  assertBrowserPartition(multi, partitions);
+});
+
+test("MeasuredBrowserSequencer.sort orders heaviest projects and specs first while respecting groupOrder", async () => {
+  const root = resolve(import.meta.dir, "../..");
+  const measured = readBrowserCosts();
+  const pickSpec = (project: string, rel: string, groupOrder = 0) =>
+    ({
+      project: { name: `${project} (chromium)`, config: { sequence: { groupOrder } } },
+      moduleId: join(root, rel),
+    }) as TestSpecification;
+
+  const layoutKeys = Object.keys(measured.seconds)
+    .filter((key) => key.startsWith("ui-react-layout::"))
+    .sort((a, b) => measured.seconds[b]! - measured.seconds[a]!);
+  const heaviestLayout = layoutKeys[0]!.slice("ui-react-layout::".length);
+  const lightestLayout = layoutKeys.at(-1)!.slice("ui-react-layout::".length);
+  expect(measured.seconds[layoutKeys[0]!]!).toBeGreaterThan(measured.seconds[layoutKeys.at(-1)!]!);
+
+  const railKeys = Object.keys(measured.seconds)
+    .filter((key) => key.startsWith("rail-fine::"))
+    .sort((a, b) => measured.seconds[b]! - measured.seconds[a]!);
+  const heaviestRail = railKeys[0]!.slice("rail-fine::".length);
+
+  const lightFirst = pickSpec("ui-react-layout", lightestLayout, 0);
+  const heavyLayout = pickSpec("ui-react-layout", heaviestLayout, 0);
+  const heavyRail = pickSpec("rail-fine", heaviestRail, 0);
+  const laterGroup = pickSpec("rail-fine", heaviestRail, 1);
+
+  const sequencer = new MeasuredBrowserSequencer({ config: {} } as Vitest);
+  const ordered = await sequencer.sort([laterGroup, lightFirst, heavyLayout, heavyRail]);
+  expect(ordered).toHaveLength(4);
+  expect(new Set(ordered)).toEqual(new Set([laterGroup, lightFirst, heavyLayout, heavyRail]));
+  // groupOrder 1 runs after groupOrder 0 regardless of weight.
+  expect(ordered.at(-1)).toBe(laterGroup);
+  // Within ui-react-layout, the heavier spec precedes the lighter spec.
+  expect(ordered.indexOf(heavyLayout)).toBeLessThan(ordered.indexOf(lightFirst));
+});

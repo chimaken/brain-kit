@@ -14,11 +14,17 @@ import {
 } from "./test-invocation";
 
 /** Reviewed files at or above this cost run alone so they never trap lighter files behind them. */
-const HEAVY_CHUNK_THRESHOLD_SECONDS = 5;
-/** Target weight for grouping reviewed lightweight files into one Bun invocation. */
-const LIGHT_CHUNK_TARGET_SECONDS = 5;
-/** Hard cap on lightweight files per chunk to keep rebalancing responsive. */
-const LIGHT_CHUNK_MAX_FILES = 15;
+const HEAVY_CHUNK_THRESHOLD_SECONDS = 12;
+/** Target weight for grouping bulk reviewed lightweight files into one Bun invocation. */
+const LIGHT_CHUNK_TARGET_SECONDS = 20;
+/** Hard cap on bulk lightweight files per chunk to limit per-chunk cold starts while staying bounded. */
+const LIGHT_CHUNK_MAX_FILES = 40;
+/** Smaller tail chunk weight so the last work rebalances tightly across sibling workers. */
+const TAIL_CHUNK_TARGET_SECONDS = 5;
+/** Hard cap on lightweight files per tail chunk (also used directly for small runs). */
+const TAIL_CHUNK_MAX_FILES = 15;
+/** Remaining lightweight seconds at which packing tapers down to fine-grained tail chunks. */
+const TAIL_RESERVE_SECONDS = 40;
 
 export interface WorkQueueServer {
   readonly token: string;
@@ -68,20 +74,22 @@ export function buildWorkQueue(
       chunks.push({ files: [file], weight: weight(file) });
     }
     light.sort((a, b) => weight(b) - weight(a) || a.localeCompare(b));
+    let remainingLight = light.reduce((sum, file) => sum + weight(file), 0);
     let current: string[] = [];
     let currentWeight = 0;
     for (const file of light) {
       const w = weight(file);
-      if (
-        current.length > 0 &&
-        (current.length >= LIGHT_CHUNK_MAX_FILES || currentWeight + w > LIGHT_CHUNK_TARGET_SECONDS)
-      ) {
+      const inTail = remainingLight <= TAIL_RESERVE_SECONDS;
+      const targetSeconds = inTail ? TAIL_CHUNK_TARGET_SECONDS : LIGHT_CHUNK_TARGET_SECONDS;
+      const maxFiles = inTail ? TAIL_CHUNK_MAX_FILES : LIGHT_CHUNK_MAX_FILES;
+      if (current.length > 0 && (current.length >= maxFiles || currentWeight + w > targetSeconds)) {
         chunks.push({ files: current, weight: currentWeight });
         current = [];
         currentWeight = 0;
       }
       current.push(file);
       currentWeight += w;
+      remainingLight -= w;
     }
     if (current.length > 0) chunks.push({ files: current, weight: currentWeight });
   }

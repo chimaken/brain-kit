@@ -284,28 +284,44 @@ function ownDiagnostics(tscOutput: string): string[] {
 }
 
 rmSync(PROBE_ROOT, { recursive: true, force: true });
-let failed = false;
-for (const flavor of ["node-consumers", "bun-consumers"] as const) {
+const flavors = (["node-consumers", "bun-consumers"] as const).map((flavor) => {
   const wanted = flavor === "node-consumers" ? nodeNames : bunNames;
   const members = packages.filter((p) => wanted.has(p.manifest.name));
   const dir = writeProbeProject(flavor, members);
+  return { flavor, members, dir };
+});
 
+// The two consumer flavors write into disjoint probe directories and only read
+// node_modules, so running their tsc invocations concurrently preserves every
+// diagnostic while cutting wall time to the slower flavor.
+const results = await Promise.all(
+  flavors.map(async ({ flavor, members, dir }) => {
+    const tsc = Bun.spawn([bun, "run", "tsc", "-p", dir, "--pretty", "false"], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(tsc.stdout).text(),
+      new Response(tsc.stderr).text(),
+      tsc.exited,
+    ]);
+    return {
+      flavor,
+      members,
+      exitCode,
+      own: exitCode === 0 ? [] : ownDiagnostics(stdout + stderr),
+    };
+  }),
+);
+
+let failed = false;
+for (const { flavor, members, exitCode, own } of results) {
   console.log(
     `Typechecking dist for ${flavor} against ${RESOLVE_ROOT} ` +
       `(${members.map((m) => m.dir).join(", ")})...`,
   );
-  const tsc = Bun.spawn([bun, "run", "tsc", "-p", dir, "--pretty", "false"], {
-    cwd: ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr] = await Promise.all([
-    new Response(tsc.stdout).text(),
-    new Response(tsc.stderr).text(),
-  ]);
-  const exitCode = await tsc.exited;
   if (exitCode === 0) continue;
-  const own = ownDiagnostics(stdout + stderr);
   if (own.length > 0) {
     console.error(own.join("\n"));
     failed = true;
