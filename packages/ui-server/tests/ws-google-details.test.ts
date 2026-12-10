@@ -452,11 +452,13 @@ test("a body read Google asks about is answered by the chat's session grant for 
     googleMcpFetch: fake.fetch,
   } as Parameters<typeof createApp>[0]);
   try {
-    const owner = createPrincipal(app.db, {
-      authMethod: "password",
-      label: "Penelope's loom",
-      ttlSeconds: 600,
-    });
+    const owner = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Penelope's loom",
+        ttlSeconds: 600,
+      }),
+    );
     confirmTraining(app, brain, owner);
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(
       ";",
@@ -563,7 +565,7 @@ test("a body read Google asks about is answered by the chat's session grant for 
     });
 
     // No grant: Google asks, the route refuses with a reason the owner can act on, and Google gets no answer.
-    app.db.query("DELETE FROM google_read_grants").run();
+    seedServingDb(app.db, (seeding) => seeding.query("DELETE FROM google_read_grants").run());
     const ungranted = await get(path);
     expect(
       [

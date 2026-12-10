@@ -61,6 +61,7 @@ import {
   ithacaPolicy,
   seedGoogleToken,
 } from "./fixtures/google-host-fixture.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-retained";
@@ -281,7 +282,9 @@ async function hosted(options: {
           let dispatched: boolean | undefined;
           if (admitted && spec.withdrawBeforeDispatch) {
             // As the relay goes on to dispatch: the owner withdraws first, and the dispatch is the last boundary.
-            currentApp!.db.query("DELETE FROM google_training_confirmations").run();
+            seedServingDb(currentApp!.db, (seeding) =>
+              seeding.query("DELETE FROM google_training_confirmations").run(),
+            );
             let sent = false;
             const decision = operation!.dispatch(() => {
               sent = true;
@@ -390,24 +393,28 @@ async function hosted(options: {
   } as Parameters<typeof createApp>[0]);
   currentApp = app;
   try {
-    const owner = createPrincipal(app.db, {
-      authMethod: "password",
-      label: "Odysseus",
-      ttlSeconds: 60,
-    });
+    const owner = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Odysseus",
+        ttlSeconds: 60,
+      }),
+    );
     for (const [n, confirmed] of (options.confirmed ?? []).entries())
-      app.db
-        .query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+      seedServingDb(app.db, (seeding) =>
+        seeding
+          .query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
       VALUES (?,?,?,?,?,?,?)`)
-        .run(
-          `training-ithaca-${n}`,
-          googleBrainId(brain),
-          googleTrainingRecipientKey(confirmed.recipient),
-          JSON.stringify(confirmed.recipient),
-          confirmed.account ?? ACCOUNT,
-          owner.id,
-          Date.now(),
-        );
+          .run(
+            `training-ithaca-${n}`,
+            googleBrainId(brain),
+            googleTrainingRecipientKey(confirmed.recipient),
+            JSON.stringify(confirmed.recipient),
+            confirmed.account ?? ACCOUNT,
+            owner.id,
+            Date.now(),
+          ),
+      );
     const sent: ServerMessage[] = [];
     const handlers = createWsHandlers(app.wsHost, owner);
     const ws = {
@@ -573,7 +580,10 @@ async function hosted(options: {
 
 /** The owner withdraws every confirmation after the first turn. */
 const withdrawAll = (n: number, app: Awaited<ReturnType<typeof createApp>>) => {
-  if (n === 0) app.db.query("DELETE FROM google_training_confirmations").run();
+  if (n === 0)
+    seedServingDb(app.db, (seeding) =>
+      seeding.query("DELETE FROM google_training_confirmations").run(),
+    );
 };
 
 for (const backend of ["claude", "pi"] as const) {
@@ -648,7 +658,10 @@ for (const backend of ["claude", "pi"] as const) {
     const outcome = await hosted({
       confirmed: [{ recipient: RECIPIENTS[backend] }],
       between: (n, app) => {
-        if (n === 1) app.db.query("DELETE FROM google_training_confirmations").run();
+        if (n === 1)
+          seedServingDb(app.db, (seeding) =>
+            seeding.query("DELETE FROM google_training_confirmations").run(),
+          );
       },
       turns: [
         { backend, search: {} },
@@ -730,7 +743,11 @@ for (const backend of ["claude", "pi"] as const) {
       confirmed: [{ recipient: RECIPIENTS[backend] }],
       between: (n, app) => {
         if (n === 0)
-          app.db.query("UPDATE google_training_confirmations SET account = ?").run(OTHER_ACCOUNT);
+          seedServingDb(app.db, (seeding) =>
+            seeding
+              .query("UPDATE google_training_confirmations SET account = ?")
+              .run(OTHER_ACCOUNT),
+          );
       },
       turns: [
         { backend, search: {} },
@@ -817,9 +834,13 @@ test("a source chat that receives its first Google result while its history is r
     prepare: true,
     turns: [{ backend: "pi" }],
     onSummaryHistory: (app) => {
-      app.db
-        .query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)")
-        .run(SESSION, ACCOUNT, Date.now());
+      seedServingDb(app.db, (seeding) =>
+        seeding
+          .query(
+            "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)",
+          )
+          .run(SESSION, ACCOUNT, Date.now()),
+      );
     },
   });
   expect(outcome.summaries, "RETAINED_SUMMARY_RECHECKED_AFTER_HISTORY").toEqual([]);

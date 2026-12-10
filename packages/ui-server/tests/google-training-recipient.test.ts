@@ -59,6 +59,7 @@ import {
   ithacaPolicy,
   seedGoogleToken,
 } from "./fixtures/google-host-fixture.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-recipient";
@@ -279,24 +280,28 @@ async function hostedTurns(options: {
   } as Parameters<typeof createApp>[0]);
   if (options.turnTimeoutMs !== undefined) app.wsHost.turnTimeoutMs = options.turnTimeoutMs;
   try {
-    const owner = createPrincipal(app.db, {
-      authMethod: "password",
-      label: "Odysseus",
-      ttlSeconds: 60,
-    });
+    const owner = seedServingDb(app.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Odysseus",
+        ttlSeconds: 60,
+      }),
+    );
     for (const [n, confirmed] of (options.confirmed ?? []).entries())
-      app.db
-        .query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+      seedServingDb(app.db, (seeding) =>
+        seeding
+          .query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
       VALUES (?,?,?,?,?,?,?)`)
-        .run(
-          `training-ithaca-${n}`,
-          googleBrainId(brain),
-          googleTrainingRecipientKey(confirmed),
-          JSON.stringify(confirmed),
-          "odysseus@example.com",
-          owner.id,
-          Date.now(),
-        );
+          .run(
+            `training-ithaca-${n}`,
+            googleBrainId(brain),
+            googleTrainingRecipientKey(confirmed),
+            JSON.stringify(confirmed),
+            "odysseus@example.com",
+            owner.id,
+            Date.now(),
+          ),
+      );
     const socket = () => {
       const handlers = createWsHandlers(app.wsHost, owner);
       const ws = {

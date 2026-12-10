@@ -42,6 +42,7 @@ import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createFixtureApp } from "./helpers/native-app-fixture.js";
 import { testServerConfig } from "./helpers/test-config.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const MARKED_AT = Date.parse("2026-07-12T09:05:00Z");
@@ -315,11 +316,13 @@ describe("a disconnect on a host whose Google owner is the ambient principal", (
 
     // An owner login of a password host is the Google owner too, and stays so for its disconnect.
     const password = await host("password");
-    const owner = createPrincipal(password.db, {
-      authMethod: "password",
-      label: "Odysseus phone",
-      ttlSeconds: 86_400,
-    }).id;
+    const owner = seedServingDb(password.db, (seeding) =>
+      createPrincipal(seeding, {
+        authMethod: "password",
+        label: "Odysseus phone",
+        ttlSeconds: 86_400,
+      }),
+    ).id;
     await password.chat("ithaca", owner);
     expect(
       await password.disconnect.confirm(owner, { reviewed: password.reviewed(), keep: [] }),
@@ -344,11 +347,13 @@ describe("a disconnect on a host whose Google owner is the ambient principal", (
       });
       const confirmer =
         mode === "password"
-          ? createPrincipal(h.db, {
-              authMethod: "password",
-              label: "Odysseus phone",
-              ttlSeconds: 86_400,
-            }).id
+          ? seedServingDb(h.db, (seeding) =>
+              createPrincipal(seeding, {
+                authMethod: "password",
+                label: "Odysseus phone",
+                ttlSeconds: 86_400,
+              }),
+            ).id
           : resolveAmbientPrincipal(h.db, "tailscale", "100.101.102.104", "100.101.102.104").id;
       await h.chat("ithaca", confirmer);
       between =
@@ -488,11 +493,13 @@ describe("through createApp", () => {
     const ambient = ambientPrincipalId("none", "No authentication");
     none.wsHost.catalog.persistSessionStub("voyage", "The voyage chat", null, "claude", ambient);
     await none.wsHost.catalog.settled?.();
-    none.db
-      .query(
-        "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES ('voyage', 'odysseus@example.com', ?)",
-      )
-      .run(MARKED_AT);
+    seedServingDb(none.db, (seeding) =>
+      seeding
+        .query(
+          "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES ('voyage', 'odysseus@example.com', ?)",
+        )
+        .run(MARKED_AT),
+    );
     const preview = (await (await get(none, "/api/google/disconnect")).json()) as {
       chats: { sessionId: string }[];
     };
