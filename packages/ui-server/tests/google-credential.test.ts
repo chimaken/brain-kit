@@ -15,6 +15,7 @@
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
@@ -34,26 +35,40 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { createGoogleToolsHost } from "../src/google/host.js";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
 import {
   GOOGLE_GMAIL_WRITE_SCOPE,
+  GOOGLE_REVOCATION_FILE,
   GOOGLE_TOKEN_FILE,
   GoogleTokenError,
   writeGoogleTokenFile,
   type GoogleTokenFetch,
   type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
+import * as hostRuntime from "@schlessera/brain-host-runtime/internal";
+import { workerExecHelpers } from "@schlessera/brain-host-runtime";
+import type { ExecWrapperConfig, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 import * as turnJournal from "../src/brain/turn-journal.js";
 import * as codeChangeHistory from "../src/brain/code-change-history.js";
+import * as hostExecution from "../src/brain/host-execution.js";
 import { createApp } from "../src/app.js";
-import { createStaticBackendRegistry } from "../src/agent/backend.js";
+import * as agentBackends from "../src/agent/backend.js";
+import {
+  createStaticBackendRegistry,
+  loadBackendDescriptor,
+  type BackendRegistryOptions,
+} from "../src/agent/backend.js";
+import { createWorkerSpawn } from "../../ui-backend-claude/src/worker-spawn.js";
+import { openPiWorkerSession } from "../../ui-backend-pi/src/worker-session.js";
+import { workerPrivateHomes } from "../../host-runtime/src/server/worker-private-homes.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { googleHostEnv, resolveCronConfig, subprocessEnv } from "../src/config/env.js";
 import { testServerConfig } from "./helpers/test-config";
@@ -72,6 +87,7 @@ import {
 import {
   BRAIN_GOOGLE_DEFAULT_DIR,
   checkGoogleHome,
+  cronGoogleHomes,
   cronWorkerMaskPaths,
   GOOGLE_DEFAULT_DIRS,
   googleHomeAreas,
@@ -89,7 +105,8 @@ import {
   type GoogleWorkerMasks,
 } from "../src/google/home.js";
 import { serverInstallation } from "../src/brain/host-boundary.js";
-import { syncTransportCommand } from "../src/brain/sync-mirror.js";
+import * as syncMirror from "../src/brain/sync-mirror.js";
+import { syncMirrorPath, syncTransportCommand } from "../src/brain/sync-mirror.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -115,6 +132,8 @@ const leaked = (env: Record<string, string | undefined>) =>
   Object.keys(env).filter(
     (name) => /^(BRAIN_UI_GOOGLE_|BRAIN_GOOGLE_)/.test(name) || String(env[name]).includes(KEY),
   );
+/** The registry factory itself, kept before a hosted app's case replaces it with its scripted one. */
+const realCreateBackendRegistry = agentBackends.createBackendRegistry;
 /** The Bun runtime's directory, which every worker binds, and its parent. */
 const RUNTIME = dirname(realpathSync(process.execPath));
 
@@ -1214,6 +1233,8 @@ describe("google availability probe", () => {
         writeScope: null,
         connectedAt: null,
         revoked: false,
+        revocation: null,
+        disconnect: null,
       });
       expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(
         reason,
@@ -1246,6 +1267,8 @@ describe("google availability probe", () => {
       writeScope: false,
       connectedAt: "2026-07-12T09:00:00.000Z",
       revoked: false,
+      revocation: null,
+      disconnect: null,
     });
     expect(
       secretsIn(JSON.stringify(status) + JSON.stringify(reports)),
@@ -1387,6 +1410,8 @@ describe("google availability probe", () => {
       writeScope: false,
       connectedAt: "2026-07-12T09:00:00.000Z",
       revoked: true,
+      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true },
+      disconnect: null,
     });
     const requests = fake.requests.length;
     expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
@@ -1469,7 +1494,7 @@ describe("google availability probe", () => {
     expect(token.calls, "NO_REFRESH_AFTER_DISCONNECT").toHaveLength(3);
   });
 
-  test("google: the host never writes the token file across refreshes, a rotation and a revocation, and logs a rotation once without the token", async () => {
+  test("google: the host never writes the token file across refreshes, a rotation and a revocation, keeps only the revocation beside it, and logs a rotation once without the token", async () => {
     const f = layout();
     await connect(f.home);
     const file = join(f.home, GOOGLE_TOKEN_FILE);
@@ -1488,6 +1513,13 @@ describe("google availability probe", () => {
     };
     const WRITE_FLAGS =
       fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+    // Each write names the file it touches, so the revocation record (#5124) is told apart from the token file.
+    const touched = (name: string, args: any[]) =>
+      basename(
+        name === "writeSync"
+          ? fs.readlinkSync(`/proc/self/fd/${args[0]}`)
+          : String(name === "renameSync" ? args[1] : args[0]),
+      );
     const watch = <
       K extends "openSync" | "writeSync" | "renameSync" | "unlinkSync" | "writeFileSync",
     >(
@@ -1496,7 +1528,7 @@ describe("google availability probe", () => {
     ) => {
       const real = fs[name] as (...args: any[]) => any;
       const spy = spyOn(fs, name).mockImplementation(((...args: any[]) => {
-        if (written(...args)) writes.push(name);
+        if (written(...args)) writes.push(`${name} ${touched(name, args)}`);
         return real(...args);
       }) as never);
       cleanups.push(() => spy.mockRestore());
@@ -1527,7 +1559,14 @@ describe("google availability probe", () => {
       token.calls.map((form) => form.get("refresh_token")),
       "ROTATED_TOKEN_SENT_FROM_MEMORY",
     ).toEqual([REFRESH, "1//odysseus-rotated-on-the-host", "1//odysseus-rotated-on-the-host"]);
-    expect(writes, "NOTHING_WRITTEN_IN_THE_HOME").toEqual([]);
+    // The one write in the home keeps Google's refusal (#5124): a temporary file renamed to the record, never the token file.
+    expect(
+      writes.filter(
+        (write) => !/ (?:\.revocation-[a-f0-9]{24}\.tmp|revocation\.json)$/.test(write),
+      ),
+      "ONLY_THE_REVOCATION_RECORD_WRITTEN_IN_THE_HOME",
+    ).toEqual([]);
+    expect(writes.at(-1), "THE_REVOCATION_IS_KEPT").toBe(`renameSync ${GOOGLE_REVOCATION_FILE}`);
     expect(
       [readFileSync(file).equals(bytes), statSync(file, { bigint: true }).mtimeNs === mtime],
       "TOKEN_FILE_BYTES_AND_MTIME_UNCHANGED",
@@ -1860,10 +1899,16 @@ describe("google availability probe", () => {
 
 describe("google and the host", () => {
   /** A real app on the fixture native manager, with a fake backend whose one turn runs `script`. */
+  /**
+   * `registries`, when given, receives what boot hands the host's own backend
+   * registry factory (#5540); the factory then answers with the scripted
+   * backend, and the backend runtime probes answer with none.
+   */
   async function hostedApp(
     google: (paths: { root: string; brain: string }) => Record<string, string>,
     script: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>,
     fetch?: GoogleTokenFetch,
+    registries?: BackendRegistryOptions[],
   ) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-host-google-"))),
       brain = join(root, "brain");
@@ -1907,6 +1952,17 @@ describe("google and the host", () => {
     const observability = createRecordingObservability();
     const native = createNativeJournalFixture(brain, root),
       broker = native.serve();
+    const registry = createStaticBackendRegistry([backend], backend.id);
+    const factory = registries
+      ? [
+          spyOn(agentBackends, "assertBackendResolvable").mockReturnValue([]),
+          spyOn(agentBackends, "probeBackendRuntimes").mockResolvedValue([]),
+          spyOn(agentBackends, "createBackendRegistry").mockImplementation((options) => {
+            registries.push(options);
+            return registry;
+          }),
+        ]
+      : [];
     try {
       app = await createApp({
         config: testServerConfig(
@@ -1918,7 +1974,7 @@ describe("google and the host", () => {
             COOKIE_SECRET: "odysseus-google-cookie-secret-0123456789",
           },
         ),
-        registry: createStaticBackendRegistry([backend], backend.id),
+        ...(registries ? {} : { registry }),
         observability,
         ...(fetch ? { googleOverrides: { fetch } } : {}),
       });
@@ -1970,6 +2026,7 @@ describe("google and the host", () => {
         await app.close();
       }
     } finally {
+      for (const spy of factory) spy.mockRestore();
       broker.close();
       await native.close();
       for (const [name, value] of Object.entries(previous)) {
@@ -2146,9 +2203,11 @@ describe("google and the host", () => {
   test("google: a host with a good home masks it, serves a chat, refreshes and revokes through its credential, and no secret reaches a file of the home or the host's log", async () => {
     const journal = spyOn(turnJournal, "createTurnJournal"),
       history = spyOn(codeChangeHistory, "createCodeChangeHistory");
+    const execution = spyOn(hostExecution, "createHostExecution");
     cleanups.push(() => {
       journal.mockRestore();
       history.mockRestore();
+      execution.mockRestore();
     });
     let status: GoogleAvailabilityStatus | undefined,
       revokedStatus: GoogleAvailabilityStatus | undefined;
@@ -2173,9 +2232,53 @@ describe("google and the host", () => {
           return false;
         }
       });
+    const registries: BackendRegistryOptions[] = [];
+    const piAgentDir = join(f.root, "pi-agent");
+    let registered: ReturnType<typeof workerPrivateHomes> | undefined,
+      claudeTurn = "",
+      appBrain = "";
+    const claudeStarted: string[] = [];
     const outcome = await hostedApp(
-      () => ({ BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }),
+      ({ brain }) => {
+        appBrain = brain;
+        return {
+          BRAIN_UI_GOOGLE_HOME: f.home,
+          BRAIN_UI_GOOGLE_TOKEN_KEY: KEY,
+          PI_CODING_AGENT_DIR: piAgentDir,
+        };
+      },
       async (app) => {
+        registered = workerPrivateHomes(appBrain);
+        // The registry boot builds hands Claude its turn whatever the exec killer is: Claude never binds the killer,
+        // and the launcher checks only what a launch binds (#5540, reversing the first round's uniform refusal).
+        const descriptor = await loadBackendDescriptor("claude"),
+          resolveFromEnv = descriptor.resolveFromEnv;
+        const built = spyOn(descriptor, "resolveFromEnv").mockImplementation(async (context) => {
+          const resolution = await resolveFromEnv.call(descriptor, context);
+          if (resolution.ok)
+            resolution.value.backend.startTurn = async (request) => {
+              claudeStarted.push(request.prompt);
+            };
+          return resolution;
+        });
+        try {
+          const backend = await realCreateBackendRegistry({
+            ...registries[0]!,
+            exec: { killer: join(f.home, GOOGLE_TOKEN_FILE) },
+          }).getDefaultBackend();
+          claudeTurn = await backend
+            .startTurn({
+              prompt: "Odysseus asks the way home to Ithaca",
+              signal: new AbortController().signal,
+              bridge: {} as StartTurnRequest["bridge"],
+            })
+            .then(
+              () => "started",
+              (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
+        } finally {
+          built.mockRestore();
+        }
         const google = app.wsHost.google!;
         status = await google.status();
         access = await google.accessToken(signal());
@@ -2187,6 +2290,7 @@ describe("google and the host", () => {
         whileServing = holding();
       },
       token.fetch,
+      registries,
     );
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_GOOD_HOME").toBe(true);
     expect(outcome.maskPaths, "GOOD_HOME_IS_A_WORKER_MASK").toContain(f.home);
@@ -2199,6 +2303,28 @@ describe("google and the host", () => {
       history.mock.calls[0]?.[1]?.maintenance?.serverMaskPaths ?? [],
       "APP_CODE_HISTORY_RECEIVES_SERVER_MASKS",
     ).toContain(f.home);
+    // Each named, so a launch whose operator-configured read path is one refuses (#5350).
+    expect(
+      execution.mock.calls[0]?.[0]?.googleHomes ?? [],
+      "APP_BOUNDARY_RECEIVES_NAMED_GOOGLE_HOMES",
+    ).toContainEqual({ path: f.home, name: "the Google home BRAIN_UI_GOOGLE_HOME names" });
+    // The registry boot builds refuses no turn for a helper: Claude never binds the killer (#5540).
+    expect(registries, "APP_BUILDS_ITS_REGISTRY_THROUGH_THE_FACTORY_ONCE").toHaveLength(1);
+    expect(
+      [claudeTurn, claudeStarted],
+      "HOST_REGISTRY_STARTS_A_CLAUDE_TURN_WHOSE_KILLER_IS_IN_A_HOME",
+    ).toEqual(["started", ["Odysseus asks the way home to Ithaca"]]);
+    // The launcher checks every launch on this brain instead, whichever backend or registry asks, with the
+    // settings a worker may bind, so a bind that would show the home refuses naming both (#5540).
+    expect(
+      registered?.homes ?? [],
+      "APP_REGISTERS_NAMED_GOOGLE_HOMES_FOR_EVERY_LAUNCH",
+    ).toContainEqual({ path: f.home, name: "the Google home BRAIN_UI_GOOGLE_HOME names" });
+    expect(registered?.settings ?? [], "APP_REGISTERS_THE_SETTINGS_A_WORKER_BINDS").toContainEqual({
+      setting: "PI_CODING_AGENT_DIR",
+      path: piAgentDir,
+    });
+    expect(workerPrivateHomes(appBrain).homes, "APP_CLOSE_UNREGISTERS_THE_HOMES").toEqual([]);
     expect(status, "GOOD_HOME_AVAILABLE").toMatchObject({
       state: "available",
       account: { email: "odysseus@example.com" },
@@ -2217,10 +2343,11 @@ describe("google and the host", () => {
     expect(holding(), "APP_CLOSE_RELEASES_THE_HOME").toEqual([]);
     // Every file of the home, and everything the host logged: no secret in any form.
     const files = filesIn(f.home);
+    // Beside the token file, only the revocation the host kept (#5124), which holds a digest of the grant, never a secret.
     expect(
-      files.map((path) => path.slice(f.home.length + 1)),
-      "ONLY_THE_TOKEN_FILE_IN_THE_HOME",
-    ).toEqual([GOOGLE_TOKEN_FILE]);
+      files.map((path) => path.slice(f.home.length + 1)).sort(),
+      "ONLY_THE_TOKEN_FILE_AND_THE_REVOCATION_IN_THE_HOME",
+    ).toEqual([GOOGLE_REVOCATION_FILE, GOOGLE_TOKEN_FILE]);
     for (const path of files)
       expect(secretsIn(readFileSync(path, "latin1")), `NO_SECRET_IN_A_HOME_FILE: ${path}`).toEqual(
         [],
@@ -2263,6 +2390,824 @@ describe("google and the host", () => {
     expect(leaked(observed), "HOST_BOUNDARY_CHILD_HOLDS_NO_GOOGLE_NAME").toEqual([]);
     expect(observed.CUSTOM_TOKEN, "HOST_BOUNDARY_CHILD_KEEPS_ITS_OTHER_ENV").toBe("ithaca");
   });
+});
+
+describe("google homes and operator-configured read paths", () => {
+  const CONFIGURED = "the Google home BRAIN_UI_GOOGLE_HOME names";
+  const STANDALONE = "the standalone `brain google` home under the server's HOME";
+  const URL = "https://example.com/ithaca/loom";
+  type View = Record<"home" | "token" | "standalone" | "standaloneToken" | "chart", unknown>;
+
+  /**
+   * #5350: a brain, a database directory, the server's HOME with the
+   * standalone default home in it, and the configured home in a vault beside
+   * a sea chart: each home holds a token file, and both are masked as boot
+   * masks them. The layout lies under the repository's own tmp directory,
+   * below the `/home` host mask, so a read path is bound back over it.
+   */
+  function readPathLayout() {
+    const f = layout();
+    const vault = join(f.root, "vault"),
+      home = join(vault, "google-home"),
+      chart = join(vault, "chart.md");
+    const standalone = join(f.serverHome, BRAIN_GOOGLE_DEFAULT_DIR),
+      dbPath = join(f.state, "ui.db");
+    for (const path of [home, standalone]) {
+      mkdirSync(path, { recursive: true, mode: 0o700 });
+      chmodSync(path, 0o700);
+    }
+    writeFileSync(join(home, GOOGLE_TOKEN_FILE), "Odysseus's fixture credential", { mode: 0o600 });
+    writeFileSync(join(standalone, GOOGLE_TOKEN_FILE), "Penelope's fixture credential", {
+      mode: 0o600,
+    });
+    writeFileSync(chart, "The way home to Ithaca.\n");
+    const masks = heldMasks(
+      home,
+      googleHostLayout({ brainPath: f.brain, dbPath, serverHome: f.serverHome }),
+    );
+    return { ...f, vault, home, chart, standalone, dbPath, masks };
+  }
+
+  /**
+   * One synchronous maintenance launch through a real host boundary, with the
+   * operator's exec wrapper and the job's module repository mirrors as given.
+   * Its command is a probe of what the worker view shows, standing in for
+   * whatever program the launch runs: a wrapper that is a directory could not
+   * itself be run. The answer is the refusal's message, or "ran", and every
+   * view a worker started with.
+   */
+  async function launch(
+    f: ReturnType<typeof readPathLayout>,
+    read: { wrapper?: string; mirrors?: string[] },
+  ) {
+    const views: View[] = [];
+    const original = hostRuntime.runMaintenanceWorkerSync;
+    const probe = `const fs = require("node:fs");
+      const attempt = read => { try { return read(); } catch (error) { return error.code ?? String(error); } };
+      console.log(JSON.stringify({ home: attempt(() => fs.readdirSync(${JSON.stringify(f.home)})),
+        token: attempt(() => fs.readFileSync(${JSON.stringify(join(f.home, GOOGLE_TOKEN_FILE))}, "utf8")),
+        standalone: attempt(() => fs.readdirSync(${JSON.stringify(f.standalone)})),
+        standaloneToken: attempt(() => fs.readFileSync(${JSON.stringify(join(f.standalone, GOOGLE_TOKEN_FILE))}, "utf8")),
+        chart: attempt(() => fs.readFileSync(${JSON.stringify(f.chart)}, "utf8")) }));`;
+    const worker = spyOn(hostRuntime, "runMaintenanceWorkerSync").mockImplementation((input) => {
+      const result = original({
+        ...input,
+        command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", probe],
+      });
+      expect(result.exitCode, `READ_PATH_PROBE_RAN: ${result.stderr}`).toBe(0);
+      views.push(JSON.parse(result.stdout.trim().split("\n").at(-1)!) as View);
+      return result;
+    });
+    const boundary = createHostBoundary({
+      brainPath: f.brain,
+      dbPath: f.dbPath,
+      exec: read.wrapper ? { wrapper: read.wrapper } : {},
+      nativeMaskPaths: f.masks.paths,
+      serverMaskPaths: f.masks.serverPaths,
+      googleHomes: f.masks.homes,
+      history: () => true,
+    });
+    const startupView = createFixtureWorkerStartupView(f.brain);
+    try {
+      const outcome = await boundary
+        .runSync({
+          argv: [process.execPath, "--version"],
+          env: { PATH: "/usr/bin:/bin" },
+          credentials: false,
+          purpose: "Odysseus reads a chart",
+          startupView,
+          timeoutMs: watchdogMs(20_000),
+          ...(read.mirrors
+            ? { repositories: read.mirrors.map((mirror) => ({ url: URL, mirror })) }
+            : {}),
+        })
+        .then(
+          () => "ran",
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+      return { outcome, views };
+    } finally {
+      worker.mockRestore();
+      startupView.cleanup();
+      boundary.disposePrivateState?.();
+    }
+  }
+
+  test("google: boot names every home it masks, the configured one by its setting, and the cron runner names the same", () => {
+    const f = readPathLayout();
+    expect(f.masks.homes, "MASKED_GOOGLE_HOMES_NAMED").toEqual([
+      { path: f.home, name: CONFIGURED },
+      { path: f.standalone, name: STANDALONE },
+    ]);
+    expect(
+      f.masks.homes.map((home) => home.path),
+      "NAMED_HOMES_ARE_THE_SERVER_MASKS",
+    ).toEqual([...f.masks.serverPaths]);
+    const config = resolveCronConfig({
+      PATH: "/usr/bin:/bin",
+      HOME: f.serverHome,
+      BRAIN_PATH: f.brain,
+      DB_PATH: f.dbPath,
+      BRAIN_UI_GOOGLE_HOME: f.home,
+    });
+    expect(cronGoogleHomes(config), "CRON_RUNNER_NAMES_THE_SERVER_HOMES").toEqual(f.masks.homes);
+  });
+
+  const refusals: [
+    name: string,
+    read: (f: ReturnType<typeof readPathLayout>) => { wrapper?: string; mirrors?: string[] },
+    setting: string,
+    home: string,
+  ][] = [
+    [
+      "an exec wrapper that is the configured home",
+      (f) => ({ wrapper: f.home }),
+      "BRAIN_UI_EXEC_WRAPPER is",
+      CONFIGURED,
+    ],
+    [
+      "an exec wrapper that is the standalone default home",
+      (f) => ({ wrapper: f.standalone }),
+      "BRAIN_UI_EXEC_WRAPPER is",
+      STANDALONE,
+    ],
+    [
+      "a module repository mirror that is the configured home",
+      (f) => ({ mirrors: [f.home] }),
+      `module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is`,
+      CONFIGURED,
+    ],
+    [
+      "a module repository mirror that is the standalone default home",
+      (f) => ({ mirrors: [f.standalone] }),
+      `module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is`,
+      STANDALONE,
+    ],
+    [
+      "an exec wrapper inside the configured home: its token file",
+      (f) => ({ wrapper: join(f.home, GOOGLE_TOKEN_FILE) }),
+      "BRAIN_UI_EXEC_WRAPPER is",
+      CONFIGURED,
+    ],
+    [
+      "an exec wrapper that links to the configured home",
+      (f) => {
+        const link = join(f.root, "wrapper-link");
+        symlinkSync(f.home, link);
+        return { wrapper: link };
+      },
+      "BRAIN_UI_EXEC_WRAPPER is",
+      CONFIGURED,
+    ],
+    // The launcher binds Bun's resolution, which collapses `link/..` lexically
+    // to the home; the kernel's lands on the layout's other, unmasked directory.
+    [
+      "an exec wrapper whose `link/..` spelling the launcher resolves to the configured home",
+      (f) => {
+        mkdirSync(join(f.root, "elsewhere"));
+        symlinkSync(join(f.root, "elsewhere"), join(f.vault, "detour"));
+        return { wrapper: `${f.vault}/detour/../google-home` };
+      },
+      "BRAIN_UI_EXEC_WRAPPER is",
+      CONFIGURED,
+    ],
+  ];
+  for (const [name, read, setting, home] of refusals)
+    test(`google: ${name} refuses the launch, naming the setting and the home, and no worker sees the home`, async () => {
+      const f = readPathLayout();
+      const { outcome, views } = await launch(f, read(f));
+      // Before the guard (#5350), the worker's view showed the home and its token file.
+      expect(views, `READ_PATH_GOOGLE_HOME_NEVER_IN_A_WORKER_VIEW: ${name}`).toEqual([]);
+      expect(outcome, `READ_PATH_GOOGLE_HOME_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(
+        `${setting} ${home}, or a path inside it`,
+      );
+      for (const path of [f.home, f.standalone, f.root])
+        expect(outcome, `READ_PATH_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(path);
+    }, 60_000);
+
+  // A home inside the read path is laid again as an empty tmpfs (`[]`); one
+  // outside it stays under the `/home` host mask and is absent (ENOENT).
+  const ancestors: [
+    name: string,
+    read: (f: ReturnType<typeof readPathLayout>) => { wrapper?: string; mirrors?: string[] },
+    expected: View,
+  ][] = [
+    // The control: the vault's chart is in view, so the vault was bound.
+    [
+      "a module repository mirror holding the configured home",
+      (f) => ({ mirrors: [f.vault] }),
+      {
+        home: [],
+        token: "ENOENT",
+        standalone: "ENOENT",
+        standaloneToken: "ENOENT",
+        chart: "The way home to Ithaca.\n",
+      },
+    ],
+    [
+      "an exec wrapper holding the standalone default home",
+      (f) => ({ wrapper: dirname(f.standalone) }),
+      {
+        home: "ENOENT",
+        token: "ENOENT",
+        standalone: [],
+        standaloneToken: "ENOENT",
+        chart: "ENOENT",
+      },
+    ],
+  ];
+  for (const [name, read, expected] of ancestors)
+    test(`google: ${name} is bound, and the home inside it stays masked`, async () => {
+      const f = readPathLayout();
+      const { outcome, views } = await launch(f, read(f));
+      expect(outcome, `ANCESTOR_READ_PATH_RUNS: ${name}`).toBe("ran");
+      expect(views, `ANCESTOR_READ_PATH_KEEPS_THE_HOME_MASKED: ${name}`).toEqual([expected]);
+    }, 60_000);
+
+  test("google: a refused read path refuses only its own launch: the next one with another mirror runs, and sees neither home", async () => {
+    const f = readPathLayout();
+    const refused = await launch(f, { mirrors: [f.home] });
+    expect(refused.outcome, "REFUSED_LAUNCH_NAMES_ITS_CAUSE").toContain(
+      `module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is ${CONFIGURED}`,
+    );
+    const mirror = join(f.root, "loom.git");
+    mkdirSync(mirror);
+    const next = await launch(f, { mirrors: [mirror] });
+    expect(next.outcome, "NEXT_LAUNCH_RUNS").toBe("ran");
+    expect(next.views, "NEXT_LAUNCH_SEES_NEITHER_HOME").toEqual([
+      {
+        home: "ENOENT",
+        token: "ENOENT",
+        standalone: "ENOENT",
+        standaloneToken: "ENOENT",
+        chart: "ENOENT",
+      },
+    ]);
+  }, 60_000);
+
+  /**
+   * #5540: what one agent backend hands the launcher for a turn, planned by
+   * the real launcher (`workerCommand`) and stopped there: the refusal, or the
+   * mount plan its worker would start with. The host registers its named
+   * homes and the operator's settings through a real host boundary, as boot
+   * does, and the turn's sandbox carries the boot masks, as the host's does.
+   * Claude builds its launch in its worker spawn, pi in its worker session.
+   */
+  async function agentLaunch(
+    f: ReturnType<typeof readPathLayout>,
+    backendId: "claude" | "pi",
+    options: {
+      exec: ExecWrapperConfig;
+      restricted?: boolean;
+      claudeCodePath?: string;
+      piAgentDir?: string;
+      maskPaths?: readonly string[];
+      run?: string;
+    },
+  ) {
+    const PLANNED = "Odysseus stops the launch once it is planned";
+    const plans: string[][] = [];
+    const runs: {
+      exitCode: number | null;
+      stdout: string;
+      stderr: string;
+      payloadLast: boolean;
+    }[] = [];
+    const host = spyOn(hostRuntime, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
+    const probe = spyOn(hostRuntime.workerHostBoundary, "probe").mockReturnValue({ ok: true });
+    const launch = spyOn(hostRuntime, "launchAgentWorkerAsync").mockImplementation(
+      async (input) => {
+        const planned = workerCommand(input);
+        plans.push(planned);
+        if (options.run) {
+          // #5565: the planned argv itself under real bubblewrap, while the host's homes are registered: only the
+          // payload at its end is replaced by a shell script (a different command would plan a different view).
+          const payload = input.command.length,
+            payloadLast = JSON.stringify(planned.slice(-payload)) === JSON.stringify(input.command);
+          const result = Bun.spawnSync(
+            [...planned.slice(0, -payload), "/bin/sh", "-c", options.run],
+            {
+              cwd: "/",
+              env: {},
+              stdin: Buffer.from("go\n"),
+              stdout: "pipe",
+              stderr: "pipe",
+              timeout: watchdogMs(20_000),
+            },
+          );
+          runs.push({
+            exitCode: result.exitCode,
+            stdout: result.stdout.toString(),
+            stderr: result.stderr.toString(),
+            payloadLast,
+          });
+        }
+        throw new Error(PLANNED);
+      },
+    );
+    const claudeCodePath = options.claudeCodePath ?? program(f, "claude");
+    const piAgentDir = options.piAgentDir ?? join(f.root, "pi-agent");
+    const boundary = createHostBoundary({
+      brainPath: f.brain,
+      dbPath: f.dbPath,
+      exec: options.exec,
+      nativeMaskPaths: f.masks.paths,
+      serverMaskPaths: f.masks.serverPaths,
+      googleHomes: f.masks.homes,
+      boundSettings: [
+        { setting: "CLAUDE_CODE_PATH", path: claudeCodePath },
+        { setting: "PI_CODING_AGENT_DIR", path: piAgentDir },
+      ],
+      history: () => true,
+    });
+    const restoreEnv = Object.fromEntries(
+      ["ANTHROPIC_API_KEY", "PI_CODING_AGENT_DIR"].map((name) => [name, process.env[name]]),
+    );
+    const relay: { stop?: () => void } = {};
+    let view: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
+    try {
+      let failure: unknown;
+      if (backendId === "claude") {
+        let inferenceDir: string | undefined;
+        if (options.restricted) {
+          // tmp-path: a prefix; createPrivateSocketDirectory makes the directory with mkdtemp.
+          inferenceDir = hostRuntime.createPrivateSocketDirectory(
+            join(tmpdir(), "odysseus-relay-"),
+            false,
+          );
+          const socket = join(inferenceDir, "relay.sock"),
+            listener = Bun.listen({ unix: socket, socket: { data() {} } });
+          hostRuntime.securePrivateSocket(inferenceDir, socket, false);
+          relay.stop = () => {
+            listener.stop(true);
+            rmSync(inferenceDir!, { recursive: true, force: true });
+          };
+        }
+        const sandbox = {
+          brain: f.brain,
+          profile: "governed",
+          restricted: false,
+          areas: [],
+          scratchAliasesRemoved: [],
+          maskPaths: options.maskPaths ?? f.masks.paths,
+        };
+        const spawner = createWorkerSpawn(
+          f.brain,
+          options.exec,
+          new AbortController().signal,
+          inferenceDir ? { inferenceDir } : undefined,
+          inferenceDir ? undefined : (sandbox as never),
+          undefined,
+          undefined,
+          {
+            ledger: hostRuntime.createStateLedger(),
+            limits: { allowanceBytes: 4 * 1024 * 1024, budgetBytes: 8 * 1024 * 1024 },
+            turnTempLimits: { allowanceBytes: 1024 * 1024, budgetBytes: 2 * 1024 * 1024 },
+          },
+        );
+        const child = spawner.spawn({
+          command: claudeCodePath,
+          args: [],
+          env: { HOME: f.root },
+          signal: new AbortController().signal,
+        } as never);
+        child.on("error", () => {});
+        await spawner.finish();
+        failure = spawner.startFailure();
+      } else {
+        process.env.ANTHROPIC_API_KEY = "sk-odysseus-offline";
+        process.env.PI_CODING_AGENT_DIR = piAgentDir;
+        view = options.restricted ? createFixtureWorkerStartupView(f.brain) : undefined;
+        const sandbox = {
+          brain: f.brain,
+          profile: options.restricted ? "restricted" : "governed",
+          restricted: Boolean(options.restricted),
+          areas: [],
+          scratchAliasesRemoved: [],
+          maskPaths: options.maskPaths ?? f.masks.paths,
+        };
+        failure = await openPiWorkerSession(
+          { brainPath: f.brain, model: "anthropic/claude-sonnet-4-6", exec: options.exec },
+          join(f.root, `pi-sessions-${plans.length}`),
+          {
+            workerSandbox: sandbox as never,
+            ...(view ? { workerStartupView: view } : {}),
+            caps: {
+              askUser: false,
+              askUserList: false,
+              askUserRank: false,
+              location: false,
+              activity: false,
+              mask: false,
+            },
+            ...(options.restricted
+              ? {
+                  autonomous: {
+                    origin: "autonomous" as const,
+                    persistence: "none" as const,
+                    containment: "restricted" as const,
+                    allowedTools: [],
+                    systemPromptAppend: "Odysseus offline fixture.",
+                  },
+                }
+              : {}),
+          } as never,
+        ).then(
+          () => "a session opened",
+          (error: unknown) => error,
+        );
+      }
+      const outcome =
+        failure instanceof Error
+          ? failure.message === PLANNED
+            ? "planned"
+            : failure.message
+          : `no launch: ${String(failure)}`;
+      return { outcome, plans, runs };
+    } finally {
+      launch.mockRestore();
+      probe.mockRestore();
+      host.mockRestore();
+      relay.stop?.();
+      await view?.cleanup();
+      for (const [name, value] of Object.entries(restoreEnv)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      boundary.disposePrivateState?.();
+    }
+  }
+  /** A program an operator could point a setting at, outside every home. */
+  const program = (f: ReturnType<typeof readPathLayout>, name = "odysseus-wrapper") => {
+    const path = join(f.root, name);
+    writeFileSync(path, '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+    return path;
+  };
+  /**
+   * What a launch's worker would see of a home, read off its mount plan the
+   * way bubblewrap lays it (#5565): a bind whose source is a home or lies
+   * inside one, and a bind whose source holds one, at the home's place inside
+   * that bind, unless a later mount lands on that place or a directory above
+   * it (a later bind is read the same way on its own). bubblewrap skips a
+   * `--*-try` bind whose source is missing: it shows and covers nothing.
+   */
+  const homeBinds = (f: ReturnType<typeof readPathLayout>, plans: readonly string[][]) =>
+    plans.flatMap((argv) => {
+      const mounts: { at: number; source?: string; target: string; mounted: boolean }[] = [];
+      for (let at = 0; at < argv.length; at++) {
+        if (
+          [
+            "--bind",
+            "--ro-bind",
+            "--bind-try",
+            "--ro-bind-try",
+            "--dev-bind",
+            "--dev-bind-try",
+          ].includes(argv[at]!)
+        ) {
+          mounts.push({
+            at,
+            source: argv[at + 1]!,
+            target: argv[at + 2]!,
+            mounted: !argv[at]!.endsWith("-try") || fs.existsSync(argv[at + 1]!),
+          });
+          at += 2;
+        } else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(argv[at]!)) {
+          mounts.push({ at, target: argv[at + 1]!, mounted: true });
+          at += 1;
+        }
+      }
+      const under = (dir: string, path: string) =>
+        path === dir || path.startsWith(dir === "/" ? "/" : `${dir}/`);
+      return mounts.flatMap((mount) => {
+        if (mount.source === undefined || !mount.mounted) return [];
+        let source = mount.source;
+        try {
+          source = realpathSync(source);
+        } catch {
+          /* as written */
+        }
+        return [f.home, f.standalone].flatMap((home) => {
+          if (under(home, source)) return [mount.source!];
+          if (!under(source, home)) return [];
+          const place = join(mount.target, relative(source, home));
+          return mounts.some(
+            (later) => later.at > mount.at && later.mounted && under(later.target, place),
+          )
+            ? []
+            : [`${mount.source} shows ${home} at ${place}`];
+        });
+      });
+    });
+
+  test("google: the plan oracle reads an optional bind as bubblewrap does: a --*-try bind whose source is missing covers nothing", () => {
+    const f = readPathLayout();
+    const missing = join(f.root, "missing"),
+      present = join(f.root, "present");
+    mkdirSync(present);
+    const parent = ["--ro-bind", f.vault, "/ithaca"];
+    expect(
+      homeBinds(f, [[...parent, "--ro-bind-try", missing, "/ithaca"]]),
+      "ORACLE_MISSING_TRY_BIND_COVERS_NOTHING",
+    ).toEqual([`${f.vault} shows ${f.home} at /ithaca/google-home`]);
+    expect(
+      homeBinds(f, [[...parent, "--ro-bind-try", present, "/ithaca"]]),
+      "ORACLE_PRESENT_TRY_BIND_COVERS_CONTROL",
+    ).toEqual([]);
+  });
+
+  test("google: an agent backend's own exec helper check takes a home's token file as a read path to bind, so the launcher refuses it", () => {
+    const f = readPathLayout();
+    const token = join(f.home, GOOGLE_TOKEN_FILE),
+      standaloneToken = join(f.standalone, GOOGLE_TOKEN_FILE);
+    // The exposure #5540 closes: each backend binds what this returns into its worker's view.
+    expect(
+      workerExecHelpers({ wrapper: token, killer: standaloneToken }),
+      "AGENT_HELPER_CHECK_ALONE_BINDS_A_HOME_TOKEN_FILE",
+    ).toEqual([token, standaloneToken]);
+  });
+
+  type AgentCase = [
+    name: string,
+    launch: (f: ReturnType<typeof readPathLayout>) => Parameters<typeof agentLaunch>[2],
+    setting: string,
+    home: string,
+  ];
+  const agentRefusals: Record<"claude" | "pi", AgentCase[]> = {
+    claude: [
+      [
+        "an exec wrapper that is the configured home's token file",
+        (f) => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) } }),
+        "BRAIN_UI_EXEC_WRAPPER",
+        CONFIGURED,
+      ],
+      [
+        "a runtime (CLAUDE_CODE_PATH) inside the standalone default home",
+        (f) => ({ exec: {}, claudeCodePath: program({ ...f, root: f.standalone }, "claude") }),
+        "CLAUDE_CODE_PATH",
+        STANDALONE,
+      ],
+    ],
+    pi: [
+      [
+        "an exec wrapper that is the configured home's token file",
+        (f) => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) } }),
+        "BRAIN_UI_EXEC_WRAPPER",
+        CONFIGURED,
+      ],
+      [
+        "an exec killer that links to the standalone default home's token file",
+        (f) => {
+          const link = join(f.root, "killer-link");
+          symlinkSync(join(f.standalone, GOOGLE_TOKEN_FILE), link);
+          return { exec: { wrapper: program(f), killer: link } };
+        },
+        "BRAIN_UI_EXEC_KILLER",
+        STANDALONE,
+      ],
+      [
+        "prepared npm resources in an agent directory (PI_CODING_AGENT_DIR) inside the configured home",
+        (f) => {
+          const agentDir = join(f.home, "pi-agent");
+          mkdirSync(join(agentDir, "npm", "node_modules"), { recursive: true });
+          return { exec: {}, piAgentDir: agentDir };
+        },
+        "PI_CODING_AGENT_DIR",
+        CONFIGURED,
+      ],
+      [
+        "an exec killer that is the configured home's token file, in the restricted envelope, which binds both helpers",
+        (f) => ({
+          exec: { wrapper: program(f), killer: join(f.home, GOOGLE_TOKEN_FILE) },
+          restricted: true,
+        }),
+        "BRAIN_UI_EXEC_KILLER",
+        CONFIGURED,
+      ],
+    ],
+  };
+  for (const backendId of ["claude", "pi"] as const)
+    for (const [name, options, setting, home] of agentRefusals[backendId])
+      test(`google: on the ${backendId} backend, ${name} refuses the worker's launch, naming the setting and the home, and no plan shows the home`, async () => {
+        const f = readPathLayout();
+        const { outcome, plans } = await agentLaunch(f, backendId, options(f));
+        // Before the launcher's check (#5540), the plan bound the home back over its own mask.
+        expect(
+          homeBinds(f, plans),
+          `AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: ${backendId}, ${name}`,
+        ).toEqual([]);
+        expect(outcome, `AGENT_LAUNCH_REFUSED_WITH_ITS_CAUSE: ${backendId}, ${name}`).toContain(
+          `${setting} is ${home}, or a path inside it`,
+        );
+        for (const path of [f.home, f.standalone, f.root])
+          expect(outcome, `AGENT_REFUSAL_NEVER_NAMES_A_PATH: ${backendId}, ${name}`).not.toContain(
+            path,
+          );
+      }, 60_000);
+
+  test("google: a Claude runtime whose package directory holds the configured home is bound with the home masked inside it, by a sandbox that carries no boot mask", async () => {
+    const f = readPathLayout();
+    // The vault is the runtime's package: the launcher binds its owning package directory, which holds the home.
+    writeFileSync(join(f.vault, "package.json"), JSON.stringify({ name: "odysseus-claude-code" }));
+    mkdirSync(join(f.vault, "bin"));
+    const claudeCodePath = join(f.vault, "bin", "claude");
+    writeFileSync(claudeCodePath, '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+    // A sandbox an injected registry built without the boot masks: nothing but the launcher's check covers the home.
+    const { outcome, plans } = await agentLaunch(f, "claude", {
+      exec: {},
+      claudeCodePath,
+      maskPaths: [],
+    });
+    expect(outcome, "PARENT_BOUND_RUNTIME_LAUNCH_PLANNED").toBe("planned");
+    expect(
+      plans[0]!.some((arg, at) => arg === "--ro-bind" && plans[0]![at + 1] === f.vault),
+      "RUNTIME_PACKAGE_HOLDING_THE_HOME_BOUND_CONTROL",
+    ).toBe(true);
+    // Before #5565, the plan bound the vault, home and all, with no mask inside it.
+    expect(
+      homeBinds(f, plans),
+      "AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: claude, a runtime package holding the configured home",
+    ).toEqual([]);
+  }, 60_000);
+
+  test("google: that Claude runtime's planned view, run under real bubblewrap, shows the runtime package but not the home inside it", async () => {
+    const f = readPathLayout();
+    writeFileSync(join(f.vault, "package.json"), JSON.stringify({ name: "odysseus-claude-code" }));
+    mkdirSync(join(f.vault, "bin"));
+    const claudeCodePath = join(f.vault, "bin", "claude");
+    writeFileSync(claudeCodePath, '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+    const token = join(f.home, GOOGLE_TOKEN_FILE);
+    const run = `if [ -e ${JSON.stringify(token)} ]; then echo "token in view"; else echo "token absent"; fi\nls -A ${JSON.stringify(f.home)} 2>&1\ncat ${JSON.stringify(f.chart)}\n`;
+    const { outcome, runs } = await agentLaunch(f, "claude", {
+      exec: {},
+      claudeCodePath,
+      maskPaths: [],
+      run,
+    });
+    expect(outcome, "PARENT_BOUND_RUNTIME_VIEW_PLANNED").toBe("planned");
+    expect(
+      runs.map(({ payloadLast }) => payloadLast),
+      "PARENT_BOUND_RUNTIME_PAYLOAD_ENDS_THE_PLAN_CONTROL",
+    ).toEqual([true]);
+    expect(runs[0]!.exitCode, `PARENT_BOUND_RUNTIME_VIEW_RAN: ${runs[0]!.stderr}`).toBe(0);
+    // The package's own chart is in view, so the vault was bound; the home inside it is an empty mask.
+    expect(
+      runs[0]!.stdout,
+      "AGENT_VIEW_NEVER_READS_A_GOOGLE_HOME: claude, a runtime package holding the configured home",
+    ).toBe("token absent\nThe way home to Ithaca.\n");
+  }, 60_000);
+
+  // A helper is checked only where it is bound (#5540, reversing the first round's uniform refusal):
+  // Claude never binds the killer, and its restricted envelope binds no wrapper.
+  const unbound: [
+    name: string,
+    launch: (f: ReturnType<typeof readPathLayout>) => Parameters<typeof agentLaunch>[2],
+  ][] = [
+    [
+      "an exec killer in the configured home",
+      (f) => ({ exec: { wrapper: program(f), killer: join(f.home, GOOGLE_TOKEN_FILE) } }),
+    ],
+    [
+      "an exec wrapper in the configured home, in the restricted envelope",
+      (f) => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) }, restricted: true }),
+    ],
+  ];
+  for (const [name, options] of unbound)
+    test(`google: on the claude backend, ${name} is not bound, so the worker's launch is planned and shows no home`, async () => {
+      const f = readPathLayout();
+      const { outcome, plans } = await agentLaunch(f, "claude", options(f));
+      expect(outcome, `CLAUDE_LAUNCH_WITH_AN_UNBOUND_HELPER_IN_A_HOME_PLANNED: ${name}`).toBe(
+        "planned",
+      );
+      expect(plans, `CLAUDE_LAUNCH_PLANNED_ONCE: ${name}`).toHaveLength(1);
+      expect(homeBinds(f, plans), `CLAUDE_VIEW_SHOWS_NO_HOME: ${name}`).toEqual([]);
+    }, 60_000);
+
+  for (const backendId of ["claude", "pi"] as const)
+    test(`google: on the ${backendId} backend, exec helpers outside every home are bound, and the launch is planned as before`, async () => {
+      const f = readPathLayout();
+      const wrapper = program(f);
+      const { outcome, plans } = await agentLaunch(f, backendId, {
+        exec: { wrapper, killer: program(f, "odysseus-killer") },
+      });
+      expect(outcome, `AGENT_LAUNCH_WITH_HELPERS_OUTSIDE_EVERY_HOME_PLANNED: ${backendId}`).toBe(
+        "planned",
+      );
+      expect(
+        plans[0]!.some((arg, at) => arg === "--ro-bind" && plans[0]![at + 1] === wrapper),
+        `AGENT_VIEW_BINDS_THE_WRAPPER_CONTROL: ${backendId}`,
+      ).toBe(true);
+      expect(homeBinds(f, plans), `AGENT_VIEW_SHOWS_NO_HOME: ${backendId}`).toEqual([]);
+    }, 60_000);
+
+  test("google: a refused agent launch refuses only itself: once the wrapper resolves outside every home, the next launch is planned", async () => {
+    const f = readPathLayout();
+    const wrapper = join(f.root, "wrapper-link");
+    symlinkSync(join(f.home, GOOGLE_TOKEN_FILE), wrapper);
+    expect(
+      (await agentLaunch(f, "claude", { exec: { wrapper } })).outcome,
+      "FIRST_AGENT_LAUNCH_REFUSED",
+    ).toContain(`BRAIN_UI_EXEC_WRAPPER is ${CONFIGURED}, or a path inside it`);
+    rmSync(wrapper);
+    symlinkSync(program(f), wrapper);
+    expect(
+      (await agentLaunch(f, "claude", { exec: { wrapper } })).outcome,
+      "NEXT_AGENT_LAUNCH_PLANNED_ONCE_THE_WRAPPER_MOVES",
+    ).toBe("planned");
+  }, 60_000);
+
+  /**
+   * #5540: a brain, its database directory and the server's HOME, with the
+   * configured home placed where the host keeps this brain's sync mirror, in
+   * the database directory, or apart in a vault. A home strictly inside the
+   * database directory is masked, so it is the one masked home a mirror can be.
+   */
+  function mirrorLayout(placement: "mirror" | "apart") {
+    const f = layout();
+    const dbPath = join(f.state, "ui.db"),
+      mirror = syncMirrorPath(f.brain, dbPath);
+    const home = placement === "mirror" ? mirror : join(f.root, "vault", "google-home");
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    chmodSync(home, 0o700);
+    writeFileSync(join(home, GOOGLE_TOKEN_FILE), "Odysseus's fixture credential", { mode: 0o600 });
+    const masks = heldMasks(
+      home,
+      googleHostLayout({ brainPath: f.brain, dbPath, serverHome: f.serverHome }),
+    );
+    return { ...f, dbPath, home, mirror, masks };
+  }
+
+  /**
+   * One hosted sync through a real host boundary, by `run` or `launch`. The
+   * mirror sync is a witness standing in for what binds the mirror into a
+   * worker: it records each mirror it is handed and succeeds.
+   */
+  async function syncRun(f: ReturnType<typeof mirrorLayout>, via: "run" | "launch") {
+    const synced: string[] = [];
+    const sync = spyOn(syncMirror, "runMirrorSync").mockImplementation(async (input) => {
+      synced.push(input.mirror);
+      return { stdout: "", stderr: "", exitCode: 0 };
+    });
+    const boundary = createHostBoundary({
+      brainPath: f.brain,
+      dbPath: f.dbPath,
+      nativeMaskPaths: f.masks.paths,
+      serverMaskPaths: f.masks.serverPaths,
+      googleHomes: f.masks.homes,
+      history: () => true,
+    });
+    try {
+      const execution = {
+        argv: [process.execPath, "--version"],
+        env: { PATH: "/usr/bin:/bin" },
+        credentials: false,
+        gate: "none" as const,
+        purpose: "Odysseus syncs the ship's log",
+        sync: true,
+        timeoutMs: watchdogMs(20_000),
+      };
+      const pending =
+        via === "run"
+          ? boundary.run(execution).then((result) => `exit ${result.exitCode}`)
+          : boundary.launch(execution).then(async (started) => `exit ${await started.exited}`);
+      const outcome = await pending.then(
+        (answer) => answer,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      return { outcome, synced };
+    } finally {
+      sync.mockRestore();
+      boundary.disposePrivateState?.();
+    }
+  }
+
+  for (const via of ["run", "launch"] as const)
+    test(`google: a sync by ${via} whose mirror is the configured home is refused before it binds the mirror, naming the home`, async () => {
+      const f = mirrorLayout("mirror");
+      expect(f.masks.homes, "MIRROR_PLACED_HOME_IS_MASKED_CONTROL").toContainEqual({
+        path: f.mirror,
+        name: CONFIGURED,
+      });
+      const { outcome, synced } = await syncRun(f, via);
+      // Before the guard (#5540), the sync bound the home as its mirror: read-only, its objects and refs writable.
+      expect(synced, `SYNC_MIRROR_GOOGLE_HOME_NEVER_BOUND: ${via}`).toEqual([]);
+      expect(outcome, `SYNC_MIRROR_GOOGLE_HOME_REFUSED_WITH_ITS_CAUSE: ${via}`).toContain(
+        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), is ${CONFIGURED}, or a path inside it`,
+      );
+      expect(outcome, `SYNC_MIRROR_REFUSAL_NEVER_NAMES_A_PATH: ${via}`).not.toContain(f.root);
+    }, 60_000);
+
+  for (const via of ["run", "launch"] as const)
+    test(`google: a sync by ${via} whose mirror is apart from every home binds its mirror as before`, async () => {
+      const f = mirrorLayout("apart");
+      const { outcome, synced } = await syncRun(f, via);
+      expect(outcome, `SYNC_MIRROR_APART_FROM_EVERY_HOME_RUNS: ${via}`).toBe("exit 0");
+      expect(synced, `SYNC_MIRROR_APART_FROM_EVERY_HOME_BOUND: ${via}`).toEqual([f.mirror]);
+    }, 60_000);
+
+  // Two consecutive real sync preparations against a home moved after boot, and the
+  // recovery once the setting moves, are in sync-mirror.test.ts (#5540 F5): they need
+  // the managed-storage fixture and a remote, and bind for real.
 });
 
 describe("google homes in a qualified credentialed maintenance launch", () => {
@@ -2333,6 +3278,7 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
+    type Unchanged = { ok: boolean; same: boolean; error?: string };
     type Boot = {
       home: string;
       standalone: string;
@@ -2343,6 +3289,7 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
       plan: Plan;
       separatePlan: Plan;
       control: Plan;
+      registered: Record<"agent" | "separateMaintenance" | "serverMaintenance", Unchanged>;
     };
     type Launch = {
       exitCode?: number;
@@ -2508,6 +3455,7 @@ describe("google masks under a separate worker identity", () => {
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
+    type Unchanged = { ok: boolean; same: boolean; error?: string };
     type Boot = {
       home: string;
       standalone: string;
@@ -2518,6 +3466,7 @@ describe("google masks under a separate worker identity", () => {
       plan: Plan;
       separatePlan: Plan;
       control: Plan;
+      registered: Record<"agent" | "separateMaintenance" | "serverMaintenance", Unchanged>;
     };
     const seen = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as {
       uid: number;
@@ -2589,7 +3538,141 @@ describe("google masks under a separate worker identity", () => {
       reason: "home_moved",
       detail: expect.stringContaining("no longer behind a directory workers cannot pass"),
     });
+    // #5565: with every home boot named registered, today's launches plan the same argv. The closed
+    // homes stay behind the 0700 directory the root bind keeps; the open ones are masked at boot.
+    for (const layout of ["closed", "open"] as const)
+      for (const launch of ["agent", "separateMaintenance", "serverMaintenance"] as const)
+        expect(
+          seen[layout].registered[launch],
+          `REGISTERED_HOMES_LEAVE_TODAYS_PLAN_UNCHANGED: ${layout}, ${launch}`,
+        ).toEqual({ ok: true, same: true });
   });
+
+  test("google: boot leaves a home unmasked behind a directory the worker identity cannot search only where the launcher credits that directory too, and the home's check agrees with the launches (#5589 review F2)", () => {
+    mkdirSync(join(ROOT, "tmp"), { recursive: true });
+    const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    // The helper the launcher qualifies: root-owned inside the namespace, where this user is root. Nothing runs it.
+    const helper = join(root, "identity-helper");
+    writeFileSync(helper, "#!/bin/sh\nexit 1\n");
+    chmodSync(helper, 0o755);
+    const result = Bun.spawnSync(
+      [
+        Bun.which("bwrap")!,
+        "--unshare-user",
+        "--uid",
+        "0",
+        "--gid",
+        "0",
+        "--unshare-net",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--tmpfs",
+        "/opt",
+        "--tmpfs",
+        "/tmp",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--setenv",
+        "HOME",
+        "/opt/odysseus-server-home",
+        "--setenv",
+        "TMPDIR",
+        "/tmp",
+        "--setenv",
+        "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
+        "0",
+        "--setenv",
+        "BRAIN_UI_WORKER_IDENTITY_HELPER",
+        helper,
+        "--",
+        process.execPath,
+        "--no-install",
+        "--config=/dev/null",
+        "--no-env-file",
+        join(import.meta.dir, "fixtures/google-identity-masks.ts"),
+      ],
+      {
+        env: { PATH: "/usr/bin:/bin" },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: watchdogMs(60_000),
+      },
+    );
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
+    type Boot = {
+      home: string;
+      masks: string[];
+      unreachable: boolean;
+      check: GoogleHomeCheck;
+      separatePlan: Plan;
+      registered: Record<"agent", { ok: boolean; same: boolean }>;
+    };
+    const { uid, penelope: seen } = JSON.parse(
+      result.stdout.toString().trim().split("\n").at(-1)!,
+    ) as {
+      uid: number;
+      penelope: {
+        credited: Boot;
+        uncredited: Boot;
+        overBrain: Boot;
+        planner: Record<"credited" | "uncredited", string[] | string>;
+        restated: GoogleHomeCheck;
+      };
+    };
+    expect(uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
+    const { home } = seen.credited;
+    // The controls: on the namespace's own tmpfs the directory is credited, so boot and the launcher both leave the home behind it.
+    expect(
+      seen.credited.unreachable && !seen.credited.masks.includes(home),
+      "CREDITED_BARRIER_HOME_UNMASKED_AT_BOOT_CONTROL",
+    ).toBe(true);
+    expect(seen.credited.check, "CREDITED_BARRIER_HOME_PASSES_ITS_CHECK_CONTROL").toEqual({
+      ok: true,
+      path: home,
+    });
+    expect(seen.planner.credited, "CREDITED_BARRIER_ROOT_BIND_NEEDS_NO_MASK_CONTROL").toEqual([]);
+    // Where the launcher does not credit it, it would refuse the root bind; boot masks the home instead, widened to that directory.
+    expect(seen.planner.uncredited, "UNCREDITED_BARRIER_ROOT_BIND_REFUSED_BY_THE_LAUNCHER").toBe(
+      "refused: unverified_barrier",
+    );
+    expect(seen.uncredited.masks, "UNCREDITED_BARRIER_HOME_MASKED_AT_BOOT").toContain(home);
+    expect(seen.uncredited.unreachable, "UNCREDITED_BARRIER_HOME_NOT_MARKED_UNREACHABLE").toBe(
+      false,
+    );
+    expect(seen.uncredited.check, "UNCREDITED_BARRIER_HOME_PASSES_ITS_CHECK").toEqual({
+      ok: true,
+      path: home,
+    });
+    expect(
+      seen.uncredited.separatePlan.ok && seen.uncredited.separatePlan.tmpfs,
+      "UNCREDITED_BARRIER_MASK_WIDENED_TO_THE_DIRECTORY",
+    ).toContain(dirname(home));
+    expect(seen.uncredited.registered.agent, "UNCREDITED_BARRIER_AGENT_PLAN_STANDS").toEqual({
+      ok: true,
+      same: true,
+    });
+    // Boot credited the directory and the launcher no longer does: the check refuses, as every launch that holds the home does.
+    expect(seen.restated, "BARRIER_NO_LONGER_CREDITED_REFUSES_THE_CHECK").toMatchObject({
+      ok: false,
+      reason: "home_moved",
+    });
+    // An uncredited directory that also holds the brain: no mask there is safe, so boot lays none and every launch still plans its masks.
+    expect(
+      seen.overBrain.unreachable && !seen.overBrain.masks.includes(seen.overBrain.home),
+      "UNCREDITED_BARRIER_OVER_THE_BRAIN_LEAVES_THE_HOME_UNMASKED",
+    ).toBe(true);
+    expect(
+      seen.overBrain.separatePlan,
+      "UNCREDITED_BARRIER_OVER_THE_BRAIN_PLAN_STANDS",
+    ).toMatchObject({ ok: true });
+  }, 90_000);
 });
 
 describe("google and the cron runner", () => {
@@ -2666,6 +3749,7 @@ test("host call refuses a sealed token for another policy account before request
     fetch: fake.fetch,
     principal: () => "owner",
     untrusted: async () => {},
+    training: TRAINING_CONFIRMED,
   });
   const policy = resolveGooglePolicy({
     enabled: true,
@@ -2715,6 +3799,7 @@ test("host session checks the token record after transportFor passed and preserv
   const status = google.status.bind(google);
   let probes = 0;
   const host = createGoogleToolsHost({
+    training: TRAINING_CONFIRMED,
     credential: {
       ...google,
       async status(account) {
@@ -2773,6 +3858,7 @@ test("host 401 refresh is bound to the policy account: a token file swapped befo
     fetch: rejecting,
     principal: () => "owner",
     untrusted: async () => {},
+    training: TRAINING_CONFIRMED,
   });
   const policy = resolveGooglePolicy({
     enabled: true,

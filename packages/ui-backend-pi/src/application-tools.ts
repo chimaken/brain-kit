@@ -80,8 +80,10 @@ export function routedApplicationTool(
           );
         Object.assign(input, { expectedBaseHash: receipt ?? null });
       }
+      // The call's own id, so a card the host raises for this application names it (#5126).
       const pending = bridge.applyBrain(
         input as Parameters<NonNullable<BackendBridge["applyBrain"]>>[0],
+        id,
       );
       turn.pendingMutations?.add(pending);
       let result;

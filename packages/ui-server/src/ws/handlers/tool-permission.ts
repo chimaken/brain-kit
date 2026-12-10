@@ -1,7 +1,11 @@
 import {
   GOOGLE_MAIL_APPROVAL_SCHEMA,
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA,
+  GOOGLE_NOTE_BODY_SCHEMA,
   GOOGLE_READ_APPROVAL_SCHEMA,
   GOOGLE_READ_ANSWER_SCHEMA,
+  GOOGLE_TRAINING_ANSWER_SCHEMA,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { approvalRequestFrame, withTurnScope } from "../frames.js";
 import { turnIdMatches, type ClientMessageHandler, type HandlerContext } from "./context.js";
@@ -126,15 +130,26 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
     return;
   }
   if (pending.request.kind === "google") {
+    // The training warning (#5127) accepts only Proceed, never for a session or always; Don't send is a denial.
+    // The note card (#5126) accepts only its one value, for this write alone; Don't write is a denial.
+    const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(pending.request.input).success;
+    const note = GOOGLE_NOTE_BODY_SCHEMA.safeParse(pending.request.input).success;
     const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.request.input);
     const answer = GOOGLE_READ_ANSWER_SCHEMA.safeParse(msg.updatedInput);
     const mail = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.request.input);
     // Route from the host's pending shape; a client's answer cannot select a kind.
-    const valid = card.success
-      ? answer.success &&
-        card.data.choices.includes(answer.data.choice) &&
-        (!msg.forSession || (answer.data.choice === "ALLOW_ONCE" && card.data.sessionGrant))
-      : mail.success && !answer.success;
+    const valid =
+      training || note
+        ? (training ? GOOGLE_TRAINING_ANSWER_SCHEMA : GOOGLE_NOTE_BODY_ANSWER_SCHEMA).safeParse(
+            msg.updatedInput,
+          ).success &&
+          msg.forSession !== true &&
+          msg.always !== true
+        : card.success
+          ? answer.success &&
+            card.data.choices.includes(answer.data.choice) &&
+            (!msg.forSession || (answer.data.choice === "ALLOW_ONCE" && card.data.sessionGrant))
+          : mail.success && !answer.success;
     if (!valid) {
       replyResolution(ctx, msg.toolUseId, msg.turnId);
       redeliverCard(ctx, pending);
@@ -315,17 +330,17 @@ export const handleToolDenial: ClientMessageHandler<"tool_denial"> = (ctx, msg) 
     (p) => turnIdMatches(p, msg.turnId, requireEcho) && mayAnswer(ctx, p),
   );
   if (pending) {
+    // The owner's own denial of a Google read card, the training warning (#5127, its Don't send) or the note card (#5126, its
+    // Don't write) is told apart from a withdrawal.
+    const ownDenial =
+      pending.request.kind === "google" &&
+      (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.request.input).success ||
+        GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(pending.request.input).success ||
+        GOOGLE_NOTE_BODY_SCHEMA.safeParse(pending.request.input).success);
     host.coordinator.settleApproval(
       msg.toolUseId,
       pending,
-      {
-        behavior: "deny",
-        message: msg.message,
-        ...(pending.request.kind === "google" &&
-        GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.request.input).success
-          ? { userDenied: true }
-          : {}),
-      },
+      { behavior: "deny", message: msg.message, ...(ownDenial ? { userDenied: true } : {}) },
       {
         principalId: connection.authorization.principalId,
         ...(msg.channel ? { channel: msg.channel } : {}),

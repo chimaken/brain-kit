@@ -23,13 +23,14 @@ import type { Tone } from "../types.js";
  * | `no-credential` | no access to the source is set up |
  * | `unavailable`   | the source can't be reached from this brain right now (Gmail's `unavailable`) |
  * | `gone`          | the source no longer shows the object to this brain |
+ * | `needs-grant`   | the source asked for approval and this chat holds no session grant to answer with: how to give one (`grantNote`), and Try again |
  *
  * Display-only honesty: what loads here is for the reader. The section says
  * so, and the "Brain read" line on the object never changes.
  *
  * Focus: Load more moves focus to the first new row once it arrives. A
- * failure, empty or unavailable state is announced politely, once, through
- * one live region that changes only when the state does.
+ * failure, empty, unavailable or needs-grant state is announced politely,
+ * once, through one live region that changes only when the state does.
  */
 type DetailState =
   | "idle"
@@ -40,7 +41,8 @@ type DetailState =
   | "rate-limited"
   | "no-credential"
   | "unavailable"
-  | "gone";
+  | "gone"
+  | "needs-grant";
 
 interface DetailSectionProps {
   state: DetailState;
@@ -59,6 +61,13 @@ interface DetailSectionProps {
   /** `rate-limited`: the wall-clock time the limit resets ("14:32"), and how long until then ("12 min"). */
   resetAt?: string;
   resetIn?: string;
+  /**
+   * `needs-grant`: what the reader does so the source answers, in the words of
+   * the source's own approval cards (#5542). The source asked for approval and
+   * this chat holds no grant to answer it with, so nothing failed: the state
+   * never says the source didn't answer.
+   */
+  grantNote?: string;
   /** How the loaded note names what loaded: "these" rows (the default) or "this" one text. */
   pronoun?: "these" | "this";
   /** Its buttons reach 44px under a coarse pointer (`Button`'s `reach`). Off by default, as GitHub's are. */
@@ -140,6 +149,8 @@ export function DetailSection(p: DetailSectionProps) {
     p.onLoadMore?.();
   };
 
+  const grantNote =
+    p.grantNote ?? `${capitalise(p.noun)} shows once this chat holds a session grant for it.`;
   const announcement =
     p.state === "error"
       ? `Couldn't load ${p.noun}.${p.errorStatus !== undefined ? ` ${source} answered ${p.errorStatus}.` : ""}`
@@ -153,7 +164,9 @@ export function DetailSection(p: DetailSectionProps) {
               ? `${capitalise(p.noun)} can't load: ${source} isn't available to this brain right now.`
               : p.state === "gone"
                 ? `${source} no longer shows this ${p.object} to this brain.`
-                : "";
+                : p.state === "needs-grant"
+                  ? grantNote
+                  : "";
 
   const hasRows = p.children !== undefined && p.children !== null && p.children !== false;
   const showRows =
@@ -161,7 +174,8 @@ export function DetailSection(p: DetailSectionProps) {
     (p.state === "loaded" ||
       p.state === "loading" ||
       p.state === "error" ||
-      p.state === "rate-limited");
+      p.state === "rate-limited" ||
+      p.state === "needs-grant");
   const marker = { [p.attribute ?? "data-detail"]: p.state };
 
   return (
@@ -262,6 +276,16 @@ export function DetailSection(p: DetailSectionProps) {
           {`${source} no longer shows this `}
           {p.object} to this brain (removed, or access changed).
         </Notice>
+      ) : null}
+
+      {p.state === "needs-grant" ? (
+        <>
+          {/* Amber with the approval glyph, as the read card that gives the grant is: a question waiting, not a failure. */}
+          <Notice tone="amber" icon="approval">
+            {grantNote}
+          </Notice>
+          <Button label="Try again" tone="ghost" size="md" reach={p.reach} onClick={p.onRetry} />
+        </>
       ) : null}
     </div>
   );

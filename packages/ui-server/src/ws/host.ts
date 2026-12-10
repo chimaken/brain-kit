@@ -147,6 +147,19 @@ export interface WsHostOptions {
    */
   googleOwner?: (principal: Principal) => boolean;
   googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  /** The Google note rule (#5126): every brain write in a chat that read mail passes it. */
+  googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
+  /**
+   * @internal Whether a voice provider may receive a chat's Google results (#5127): the owner's training
+   * confirmation for it and `account`, one the chat's marker names (#5547), or without one the policy's Google
+   * account. Absent or throwing: no, and the text is withheld.
+   */
+  googleVoiceConfirmed?: (providerId: string, account?: string) => boolean;
+  /**
+   * @internal The one check before any model receives a chat's history (#5547): the Google accounts whose data
+   * each chat holds, and whether a turn's recipient may receive them. Absent: no chat is known to hold any.
+   */
+  googleHistory?: import("../google/training.js").GoogleHistoryAdmission;
   maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
@@ -361,6 +374,11 @@ export class WsHost {
   readonly googleTools?: import("../google/host.js").GoogleToolsHost;
   readonly googleOwner?: (principal: Principal) => boolean;
   readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
+  /** @internal Whether a voice provider may receive a chat's Google results from an account (#5127, #5547). */
+  readonly googleVoiceConfirmed?: (providerId: string, account?: string) => boolean;
+  /** @internal The one check before any model receives a chat's history (#5547). */
+  readonly googleHistory?: import("../google/training.js").GoogleHistoryAdmission;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<
     string,
@@ -487,6 +505,9 @@ export class WsHost {
     this.googleState = options.googleState;
     this.googleOwner = options.googleOwner;
     this.googleReadGrants = options.googleReadGrants;
+    this.googleNoteGuard = options.googleNoteGuard;
+    this.googleVoiceConfirmed = options.googleVoiceConfirmed;
+    this.googleHistory = options.googleHistory;
     this.maintenance = options.maintenance;
     this.sessionProfiles = options.sessionProfiles;
     this.budgets = options.budgets;

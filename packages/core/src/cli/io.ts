@@ -80,6 +80,7 @@ export const BOOLEAN_FLAGS = new Set([
   "overview",
   "write",
   "remote",
+  "yes",
 ]);
 
 /** Flags that take a value. Used together with BOOLEAN_FLAGS to reject typos. */

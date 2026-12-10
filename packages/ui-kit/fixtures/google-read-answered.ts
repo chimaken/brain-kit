@@ -50,6 +50,16 @@ export const changeReads: GoogleReadAnsweredEntry[] = [
 ];
 export const draftReadBack: GoogleReadAnsweredEntry = { id: "answered-change-draft", choice: "ALLOW_ONCE", request: { ...draftRead, sessionGrant: false } };
 
+/**
+ * A thread read the session grant chose Allow once for, whose answer never
+ * left (#5576): the chat's routing turned away while the request carrying it
+ * waited for its token, so Google never received it.
+ */
+export const answeredWithheld: GoogleReadAnsweredEntry = { ...answeredThread, id: "answered-loom-withheld", withheld: { reason: "recipient_restricted" } };
+
+/** A change's two reads, the second withheld: the policy changed before its answer left (#5576). */
+export const changeReadsPartlyWithheld: GoogleReadAnsweredEntry[] = [changeReads[0]!, { ...changeReads[1]!, withheld: { reason: "policy_changed" } }];
+
 /** A thread read whose dialog runs past three lines. */
 export const answeredLong: GoogleReadAnsweredEntry = { id: "answered-long", request: messageLong, choice: "ALLOW_ONCE" };
 

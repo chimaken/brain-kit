@@ -879,6 +879,15 @@ describe("the rest of a cut body", () => {
     ],
     [429, "rate_limited", null, "rate-limited", "Gmail's request limit is used up."],
     [403, "forbidden", "not_owner", "error", "Couldn't load the rest of this message."],
+    [
+      403,
+      "approval_denied",
+      "no_session_grant",
+      "needs-grant",
+      "The rest of this message shows once this chat holds a session grant for reading emails.",
+    ],
+    [403, "approval_denied", "approval", "error", "Couldn't load the rest of this message."],
+    [403, "approval_denied", null, "error", "Couldn't load the rest of this message."],
     [502, "upstream_error", null, "error", "Couldn't load the rest of this message."],
     [400, "invalid_input", "message", "error", "Couldn't load the rest of this message."],
   ] as const) {
@@ -892,6 +901,42 @@ describe("the rest of a cut body", () => {
       expect(text(view)).not.toContain(REST_MARK);
     });
   }
+
+  // #5542: Google asked to approve the read and the chat holds no session grant for reading emails (#5278).
+  test("a route refusal for want of the session grant says how to give one, not that Gmail didn't answer; Try again loads once the grant exists", async () => {
+    const NOTE =
+      'The rest of this message shows once this chat holds a session grant for reading emails. Choose "Allow for this session" on a Google read card for an email in this chat, then try again.';
+    answer = () =>
+      Response.json(
+        {
+          error: {
+            code: "approval_denied",
+            reason: "no_session_grant",
+            message: "This chat has no session grant for reading emails.",
+          },
+        },
+        { status: 403 },
+      );
+    const { view } = output("read", messageRead("content"));
+    await press(view, showTheRest(view));
+    expect(detailState(view), "GMAIL_NO_SESSION_GRANT_NEEDS_GRANT").toEqual(["needs-grant"]);
+    const section = view.container.querySelector("[data-gmail-detail]")!;
+    expect(
+      section.querySelector("[role='status']")?.textContent,
+      "GMAIL_NO_SESSION_GRANT_ANNOUNCED",
+    ).toBe(NOTE);
+    expect(text(view), "GMAIL_NO_SESSION_GRANT_NOTE").toContain(`${NOTE}Try again`);
+    expect(text(view), "GMAIL_NO_SESSION_GRANT_NOT_NO_ANSWER").not.toMatch(
+      /didn't answer|Couldn't load/,
+    );
+    expect(text(view)).not.toContain(REST_MARK);
+    // The owner chose "Allow for this session" on a read card: the route now answers with the body.
+    answer = () => Response.json(raftBody());
+    await press(view, view.getByRole("button", { name: "Try again" }));
+    expect(detailCalls().length, "GMAIL_NO_SESSION_GRANT_TRY_AGAIN_ASKS_AGAIN").toBe(2);
+    expect(detailState(view), "GMAIL_NO_SESSION_GRANT_THEN_LOADS").toEqual(["loaded"]);
+    expect(text(view)).toContain(REST_MARK);
+  });
 
   for (const [label, reply] of [
     ["an unreadable 504 from a proxy", () => new Response("<html>", { status: 504 })],
@@ -1097,6 +1142,14 @@ describe("a failed load of the rest reports its cause (#5444)", () => {
       null,
       "Google's own approval for this read was denied.",
       "error",
+      "GMAIL_DETAIL_APPROVAL_DENIED",
+    ),
+    ungranted: typed(
+      403,
+      "approval_denied",
+      "no_session_grant",
+      "This chat has no session grant for reading emails.",
+      "needs-grant",
       "GMAIL_DETAIL_APPROVAL_DENIED",
     ),
     silent: {

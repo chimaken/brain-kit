@@ -550,6 +550,20 @@ export {
   type GoogleReadGrant,
   type GoogleReadGrantListProps,
 } from "./google/GoogleReadGrantList.js";
+/* Brain's warning before a Gmail result first reaches a model provider the owner has not confirmed (#5127). */
+export {
+  GoogleTrainingWarningCard,
+  trainingRecipientName,
+  type GoogleTrainingAnswer,
+  type GoogleTrainingRecipientView,
+  type GoogleTrainingWarningCardProps,
+} from "./google/GoogleTrainingWarningCard.js";
+/* Brain's card before a write puts a whole mail from the chat into the brain (#5126). */
+export {
+  GoogleNoteBodyCard,
+  type GoogleNoteBodyAnswer,
+  type GoogleNoteBodyCardProps,
+} from "./google/GoogleNoteBodyCard.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
 export {
@@ -646,7 +660,8 @@ export {
   type GoogleRevocationView,
   type GoogleScopeView,
   type GoogleTrainingConfirmation,
-  type GoogleTrainingRecipientView,
+  // Settings' recipient (a model or a voice provider): the warning card's model-only type (#5127) has the plain name.
+  type GoogleTrainingRecipientView as GoogleTrainingConfirmationRecipientView,
 } from "./google/google-settings.js";
 
 /* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */

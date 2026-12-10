@@ -35,6 +35,13 @@ export type {
 export { parseMountinfo } from "./server/namespace-qualification.js";
 export type { MountRow } from "./server/namespace-qualification.js";
 export {
+  kernelEnforcesPermissions,
+  registerWorkerPrivateHomes,
+  workerPrivateHomeRefusal,
+  WorkerPrivateHomeError,
+} from "./server/worker-private-homes.js";
+export type { WorkerFilesystemReads, WorkerHomeSetting } from "./server/worker-private-homes.js";
+export {
   egressWorkerReadPaths,
   launchAgentWorker,
   launchAgentWorkerAsync,

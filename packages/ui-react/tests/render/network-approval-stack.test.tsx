@@ -1189,7 +1189,7 @@ describe("#5579: the network stack prints the allow `a` makes, and a grant's Rev
     },
   );
 
-  test("a card whose only allow the stack's Allow all bar holds prints no `a`, and `a` on it allows nothing", () => {
+  test("a card whose only allow the stack's Allow all bar holds prints no `a`, and `a` on it allows nothing; `d` denies that card's request, and the bar allows all (#5588)", () => {
     const restore = finePointer();
     const { root, sent, view, printedA, group } = offered(
       ["session"],
@@ -1204,13 +1204,28 @@ describe("#5579: the network stack prints the allow `a` makes, and a grant's Rev
       fireEvent.keyDown(group("ithaca.example"), { key: "a" });
       expect(sent, "NETWORK_STACK_A_ONLY_WHEN_PRINTED").toEqual([]);
       fireEvent.keyDown(group("ithaca.example"), { key: "d" });
-      expect(
-        sent.map((frame) => frame.type),
-        "the card's d still denies",
-      ).toEqual(["tool_denial"]);
+      expect(sent, "NETWORK_STACK_D_DENIES_ITS_OWN_REQUEST").toEqual([
+        {
+          type: "tool_denial",
+          toolUseId: "net-1",
+          turnId: "turn-1",
+          revision: "rev-1",
+          message: "Denied by user",
+          channel: "card",
+        },
+      ]);
     } finally {
+      view.unmount();
       root.dispose();
       restore();
+    }
+    // The bar itself, pressed on a fresh stack: one session allow, for the first site's request.
+    const bar = offered(["session"], ["ithaca.example", "pylos.example"]);
+    try {
+      fireEvent.click(bar.view.getByRole("button", { name: "Allow all 2 sites for this chat" }));
+      expect(bar.sent, "NETWORK_STACK_BAR_ALLOWS_ALL").toEqual([approval("session")]);
+    } finally {
+      bar.root.dispose();
     }
   });
 

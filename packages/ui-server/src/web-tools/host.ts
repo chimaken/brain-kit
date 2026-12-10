@@ -26,6 +26,11 @@
  * admission, and stops it once the turn's calls are done. One session lends
  * one turn's model at a time: a call from another turn, or for another model,
  * while one is lent is refused rather than relayed under the wrong turn.
+ * Every request of a lent model also passes the turn's own inference check
+ * (#5547 review F3): the search text the model chose may quote Google results
+ * its conversation holds, so the request is refused, before it is admitted
+ * and again at its dispatch, where the turn's model provider may not receive
+ * them.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { webSearchBrief } from "@schlessera/brain-ui-sdk/internal";
@@ -171,6 +176,64 @@ export async function admitConnection(
   call.authority.attempt({ recipient, host, callId: call.callId });
 }
 
+/**
+ * A request of the turn's model lent to this session (#3688), each time the route admits it (#5547 review F3): the
+ * in-flight call's turn decides whether the Google results its conversation holds may reach that model, as the
+ * turn's own relayed inference is decided. A refusal settles the call and sends nothing.
+ * @internal Exported for its unit test.
+ */
+export async function admitInference(
+  broker: WebBroker,
+  owner: { principalId: string; sessionId: string },
+): Promise<void> {
+  const call = lentModelCall(broker, owner);
+  if (!call.authority?.inference) return;
+  let refusal: WebCallRefusal | null;
+  try {
+    refusal = await call.authority.inference();
+  } catch {
+    refusal = {
+      code: "unavailable",
+      message: "The host could not check this web model request's admission; nothing was sent.",
+    };
+  }
+  if (refusal) {
+    for (const each of broker.inFlight(owner)) each.refuse(refusal);
+    throw new EgressAdmissionRefused(refusal.message);
+  }
+}
+
+/** The same check, synchronously, at the lent model request's dispatch (#5547 review F4): the refusal, or null. */
+function inferenceHolds(
+  broker: WebBroker,
+  owner: { principalId: string; sessionId: string },
+): WebCallRefusal | null {
+  let refusal: WebCallRefusal | null;
+  try {
+    refusal = lentModelCall(broker, owner).authority?.inferenceHolds?.() ?? null;
+  } catch (error) {
+    refusal = {
+      code: "unavailable",
+      message:
+        error instanceof Error
+          ? error.message
+          : "The web model request has no call to belong to; nothing was sent.",
+    };
+  }
+  if (refusal) for (const each of broker.inFlight(owner)) each.refuse(refusal);
+  return refusal;
+}
+
+/** The one turn's call a lent model request belongs to, or a refusal when it could belong to none or to several. */
+function lentModelCall(broker: WebBroker, owner: { principalId: string; sessionId: string }) {
+  const calls = broker.inFlight(owner);
+  if (!calls.length)
+    throw new EgressAdmissionRefused("No web call is running for this conversation.");
+  if (new Set(calls.map((call) => call.scope.turnId)).size !== 1)
+    throw new EgressAdmissionRefused("This connection could belong to more than one turn.");
+  return calls[0]!;
+}
+
 type HostWebModelEgress = WebModelEgress & { remainingBytes(): number };
 
 /** One session's lent model relay (#3688): one turn's model at a time, stopped with that turn's last call. */
@@ -243,11 +306,14 @@ export function createHostWebTools(options: HostWebToolsOptions): WebBroker {
           ...(options.lookup ? { lookup: options.lookup } : {}),
           ...(options.egressPorts ? { ports: options.egressPorts } : {}),
         },
-        admitted: (destination) =>
-          admitConnection(broker, owner, destination.host, providerHosts, {
+        admitted: async (destination) => {
+          // A lent model's request first passes its turn's own inference check (#5547 review F3).
+          if (destination.inference) await admitInference(broker, owner);
+          return admitConnection(broker, owner, destination.host, providerHosts, {
             id: destination.connectionId,
             counted,
-          }),
+          });
+        },
         observe: (record) => {
           if (record.connectionId) counted.delete(record.connectionId);
           try {
@@ -259,8 +325,21 @@ export function createHostWebTools(options: HostWebToolsOptions): WebBroker {
       });
       routes.set(ownerKey(owner), {
         dir: egress.dir,
-        inference: egress.inference,
         remainingBytes: egress.remainingBytes,
+        // Each lent model request is checked again at its dispatch, with nothing awaited after it (#5547 review F4).
+        inference: (method, target, signal) => {
+          const operation = egress.inference(method, target, signal);
+          return {
+            ...operation,
+            dispatch: (send: () => void) => {
+              if (inferenceHolds(broker, owner)) {
+                operation.finish("denied", "google_retained_history");
+                return { ok: false as const, reason: "policy_denied" as const };
+              }
+              return operation.dispatch(send);
+            },
+          };
+        },
       });
       try {
         const state = options.module.prepareWebExecutorState({

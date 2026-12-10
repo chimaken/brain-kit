@@ -3792,14 +3792,30 @@ answered with the draft's id adds that `draft_id` (#4213; never verified). New h
 `missing_confirmation` and `admission_closed` (`policy_denied`; a misused
 admission of a write that needs no call, an answer to Google's confirmation
 with none allowed, or an admission after the call ended, #4213; nothing is
-sent), `card_schema` (`draft_not_displayable`; a prepared change the card
+sent), `already_dispatched` (`policy_denied`; an admission asked for more
+often than the call's decision allows, a send once and a modify or trash once
+per message it changes, #5521;
+`already_dispatched`, `packages/ui-server/src/google/write-engine.ts`; nothing
+more is sent), `missing_admission` (`policy_denied`; a prepared write that
+ended without passing its final admission, or a confirmation of a call that
+sent nothing, #5521;
+`missing_admission`, `packages/ui-server/src/google/write-engine.ts`; nothing
+is sent), `cancelled` (`policy_denied`; the turn ended before a request left,
+the transport's own cancellation of a write request still waiting for its
+catalog, write slot or token included, #5521; nothing was sent, a single-call
+write withdraws its inverse, and a modify or trash lists that message
+unchanged; a cancellation once a request may have left stays
+`outcome_unknown/cancelled`), `card_schema` (`draft_not_displayable`; a prepared change the card
 schema cannot represent, #4213), `transport_unavailable` (`unavailable`; a
 host without a Google transport for writes, #4213), `card_too_large`
 (`draft_not_displayable`: the card's JSON exceeds `GOOGLE_APPROVAL_CARD_BYTES`
 and is never shown, so an approval frame is never shrunk in transit), and
 `recording_unavailable` or `state_unavailable` (`unavailable`). A timeout or
 ambiguous failure after dispatch is `outcome_unknown`: the write may have
-happened; the host never retries it. A send's own refusal reasons are
+happened; the host never retries it. Each write request the host admits
+leaves once, and when Google asks to confirm it, one answer follows; the
+transport never sends a write request again, whatever follows it, a 401 or
+403 included (#4657). A send's own refusal reasons are
 [below](#irreversible-gmail-writes-4214).
 
 Additively (#4212), reversible untainted cards offer `allow_always`; reversible
@@ -4272,18 +4288,34 @@ The account-scoped digest ledger refuses a recorded digest as
 `outcome_unknown/digest_pending`, including after restart, before any card;
 missing or unreadable digest storage refuses
 `unavailable/digest_store_unavailable`. The send reserves its digest
-synchronously at its final admission, immediately before the request. A send
-the MCP transport proves Google never ran (it answered `dispatched: false`:
+synchronously at its final admission, immediately before the request; a
+failure before it (a token refresh that fails, the turn ending) reserves
+nothing and sends nothing.
+
+**Attempts (#4657).** One approved card makes exactly one `send_message`
+request. When Google asks to confirm it, the host sends at most one answer to
+that request, and nothing after a confirmation asked again. Nothing sends it
+again: not the engine, which admits one dispatch per send and refuses a
+second as `policy_denied/already_dispatched`, and not the transport, which
+never repeats a write request, whatever follows it (a timeout, a lost
+connection or response, a body that ends without a result, a 5xx, a 401 or a
+403).
+
+A send the MCP transport proves Google never ran (it answered `dispatched: false`:
 nothing left, or Google's confirmation was declined or its answer never left)
 releases the reservation with the cause `mcp/not_dispatched`
-(`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`) and
-answers its own refusal; when that release cannot be recorded it answers
+(`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`), the
+only cause that releases one, and answers its own refusal (a cancellation as
+`policy_denied/cancelled`); when that release cannot be recorded it answers
 `outcome_unknown/digest_failure_recording_failed` (the draft was not sent, and
 the digest stays pending, so that input is never sent). Every other failure after
 the request, a definite refusal from Google such as `forbidden/http_403`
-included, keeps the
-digest pending and answers `outcome_unknown` saying the send may have gone;
-an ambiguous send is never retried (#4657). A confirmed send records its
+included, is `outcome_unknown`: the request may have reached Google, so the
+message may have been sent. The digest stays pending with the cause
+`outcome_unknown/<reason>` (still pending, without it, when that cause cannot
+be recorded), so that input is never sent again, and the answer keeps the
+failure's reason and tells the owner to check Gmail's Sent folder, or to edit
+the draft to send new input. A confirmed send records its
 digest as sent; when that record fails it answers
 `outcome_unknown/digest_confirmation_failed` and the digest stays pending.
 The ledger stores no body, address headers or conversation content.
@@ -4390,15 +4422,20 @@ enters provider history.
 ## Google read approvals (additive, #4207)
 
 `tool_approval_request.kind` accepts `google`. A Google input must match exactly
-one of the strict read and mail schemas. Their operation enums are disjoint;
-reads additionally require `request: "read"`. Server/client unions preserve
-both shapes. Host answers route by the stored pending input, never a client
-kind or answer shape: a read choice cannot approve mail and a bare mail allow
-cannot answer a read. UI rows, subagents, Actions and restored transcripts
-select the card by the same input schema.
+one of the strict read, training warning and mail schemas: since #5127 the
+input may be Brain's training warning (`GoogleTrainingWarning`,
+[below](#google-training-warning-additive-5127)), and `/schemas` takes exactly
+one of the read-or-training union (`GOOGLE_PERMISSION_INPUT_SCHEMA`) and the
+mail schema. The read and mail operation enums are disjoint; reads
+additionally require `request: "read"`, and the training warning
+`request: "training"`. Server/client unions preserve every shape. Host answers
+route by the stored pending input, never a client kind or answer shape: a read
+choice cannot approve mail and a bare mail allow cannot answer a read. UI rows,
+subagents, Actions and restored transcripts select the card by the same input
+schema.
 
-A frame whose Google input matches neither schema fails the frame schema, for
-example from a host of a later release. `BrainUiClient` drops and reports it
+A frame whose Google input matches none of these schemas fails the frame
+schema, for example from a host of a later release. `BrainUiClient` drops and reports it
 unless its consumer passes `onUnreadableGoogleApproval` (#5478). It then keeps
 only the request's `toolUseId`, `toolName`, raw `input`, `sessionId`, `turnId`
 and `revision`, and remembers the turn for the reply. The first-party chat
@@ -4488,7 +4525,19 @@ session grant.
 `answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
 (epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
 `answeredBy: { kind: "grant", id } | { kind: "search" } | { kind: "write" }`,
-and `approval` (the bounded read payload). `write` (additive, #5517) answers
+`approval` (the bounded read payload) and, additive (#5343), an optional
+`sourceToolUseId`: the id of the tool call whose read Google asked about, as
+the read card's `sourceToolUseId` above names it. The host sets it from the
+same per-call scope, so every answer of one call carries the same id: a
+search's own thread reads carry the search's. It is absent when the runtime
+named no causing call, and a value that is not a 1 to 256 character string
+is dropped on parse rather than refusing the record. It is display
+correlation only, and a client groups records by it alone: records that name
+the same call may share one line, and records without it are never grouped.
+An answer the display-only message-body route gave (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)) names no turn and no call: its `turnId` is an id
+the host minted for that request, which no turn has, and it carries no
+`sourceToolUseId`. `write` (additive, #5517) answers
 a read a Gmail write call makes for itself: in its re-preparation after its
 card, a read that repeats one its first preparation had answered Allow once
 (the same operation, tool and arguments, under the same credential), and,
@@ -4497,7 +4546,16 @@ updated, under the credential the draft was written with. A client whose schema 
 line for it. Each automatic answer commits one session-owned
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
-acceptance receipts. They do not enter canonical dialogue or provider history.
+acceptance receipts. Additively since #5576, an answer whose request never
+left carries `withheld: { reason }`: the request carrying it was refused at
+its last check (routing, policy or authority changed while it waited), or
+failed before it reached that check (the call was cancelled, or its token
+failed). `reason` is the host's reason token (1–64 characters of `a`–`z`,
+`0`–`9` and `_`), never Google's text. The host marks the record and emits it
+again under its id, and a replay carries the mark; a client replaces the record
+it holds for that id with the marked one and never lets an unmarked one replace
+a marked one. A mark is only ever added. A client whose schema lacks `withheld`
+drops the marked record. The answered line draws a withheld answer as such. They do not enter canonical dialogue or provider history.
 Only the owner of the chat receives them. Deleting that chat scrubs them and
 its item record; handoff, fork and import copy neither. The chat draws a
 `google` read request as the read card (#5208; `GoogleReadApprovalCard`,
@@ -4507,3 +4565,175 @@ answered line (#5215; `GoogleReadAnsweredLine`,
 live grants in the read-grant list (`GoogleReadGrantList`,
 `packages/ui-kit/src/google/GoogleReadGrantList.tsx`), which
 [the read-grant routes](http.md#google-read-grants-additive-4207) feed.
+
+
+## Google training warning (additive, #5127)
+
+Ruling 7 (Nov 30 Q7: warn and confirm per combination). Google's terms forbid
+using the owner's mail for training, and the ban covers every recipient (U5).
+A Gmail call runs only once the owner has confirmed that the turn's model
+provider does not train on their data, for the policy's Google account. The
+host checks this after the policy admitted the call and the account's
+credential is available, before anything reaches Google. With no
+confirmation, an interactive turn with a current owner raises a `google` card
+whose `input` is `GoogleTrainingWarning`, while one of the owner's clients is
+connected to show it:
+
+```ts
+{ request: "training",
+  recipient: { kind: "model", backend: string, origin: string, billing: "subscription" | "api" | "unknown", vendor: string | null },
+  account: string }
+```
+
+`recipient` is the identity of what the turn actually sends to (#5550), from
+one report of the turn's host inference relay: the backend, the one exact
+origin the relay forwards to, whatever the provider folders, and the billing
+class of what it sends there (`subscription` for a login, `api` for a key),
+which separates a subscription from an API key on the same origin. The class
+is that of the credential the relay's requests carry after configured header
+precedence (#5573), classified from each request's own credential resolution:
+a configured header that replaces a login with a key is `api`, a login sent
+only as a header is `subscription`, a credential that would send both has no
+class, so its turn runs with no recipient and its Google calls are refused,
+naming that credential, and pi's relays refuse a request whose
+credential changed shape or class during the turn. No profile stands in for it: the owner's billing override, which only
+prices runs, never changes it, and a resumed session that runs its saved model
+is named by that model's origin and credential, whatever profile its turn
+names. `unknown` is never named for a new warning; it remains valid only in
+stored confirmations. A turn whose relay reported nothing has no recipient and
+its Google calls are refused. A relay that reports a second, different origin
+or billing class leaves the turn with no recipient for good: a warning still
+open expires (`tool_resolution` `expired`, `expiryCause: "operation_cancelled"`,
+where the client asked for resolutions), a Proceed on it records nothing, and
+the call refuses `training_recipient_unknown`; a confirmation that was being
+written when the recipient changed, or whose write or read-back failed, is
+removed; when its removal fails, the host reads the row back, and the refusal
+says it stays recorded only when the row is still there, and otherwise that
+nothing was recorded (the row is gone) or that it may remain recorded (it
+cannot be read back, or its write failed), for the recipient the card named
+(#5573). `vendor` is the provider-policy name of a built-in
+first-party origin (`anthropic`, `openai`, …), display only; it never takes
+part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
+Google account as the mailbox parser normalizes it. Bounds are
+`GOOGLE_TRAINING_LIMITS`. The card's `toolUseId` starts `google-training-`;
+it carries the causing call's `sourceToolUseId` like a read card, is
+`rememberable: false` and is never auto-allowed.
+
+The same warning is raised before a turn's inference (#5547) when the chat
+already holds Google results: a chat is marked with each Google account whose
+results reached it, and before each model request the turn's relay sends
+(a new turn, a resume, a retry, a handoff's destination, whose first turn
+also carries its source's marks) the recipient needs a confirmation for each
+of those accounts. Such a card names the account the chat's results came
+from, which may differ from the policy's; its `toolName` is
+`google_retained_history` and it has no `sourceToolUseId`, since no tool call
+caused it. Proceed records the confirmation and the request goes on; Don't
+send, and every turn that never asks, has the model request refused, so the
+model receives nothing.
+
+Only a current Google owner answers it. Proceed is a `tool_approval` whose
+`updatedInput` is exactly `{ choice: "PROCEED" }` (`GOOGLE_TRAINING_ANSWER_SCHEMA`),
+with no `forSession` and no `always`; Don't send is a `tool_denial`. Any other
+reply, and any voice-attributed grant, leaves the card pending, returns a
+resolution when supported and redelivers it. Proceed records the confirmation
+(brain, recipient, account, the answering principal and the time) before the
+call runs, and a record that cannot be read back sends nothing. Later calls of
+the same recipient and account run without a card; a different backend,
+origin, billing or account warns again. Concurrent calls of one combination
+share one card. The owner lists and withdraws confirmations through
+[the training-confirmation routes](http.md#google-training-confirmations-additive-5127);
+a withdrawal applies to the next call.
+
+Voice never shows the warning and never grants it, and nor does a turn whose
+authority lapsed or a turn with no owner's client connected: the card is not
+parked for a reconnect, the call is refused and a later call asks again. The
+card is first delivered only while one of the owner's clients is still
+connected; otherwise it expires at delivery (`expiryCause:
+"operation_cancelled"`) and the call refuses `training_unconfirmed`. Once
+delivered it is an approval like any other (#5573): when the owner's last
+client leaves it stays pending, it is redelivered when a client reconnects,
+and it expires with the turn (`training_unconfirmed`). Any connected client of
+the owner counts: no `client_hello` capability says whether a connection shows
+cards. A
+live conversation's task runs as typed work, so its warning shows on screen
+and only an on-screen Proceed grants it. A voice
+provider (`gpt-live`, `gemini-live`) is itself a recipient: a voice session
+started in a chat whose native history holds a Google tool call carries none
+of the text that may hold a result unless that provider is confirmed for the
+policy's account. Its history then omits every assistant message from the
+first Google call on, every task result of a turn from there on and every
+earlier generated voice reply, keeps the owner's own messages and recognized
+speech, and reports coverage `partial` with `source_unavailable`; its resync
+carries no task results. A chat whose marks name a Google account (#5547)
+holds Google results wherever its transcript shows them, a subagent's read
+included, so its history omits every assistant message from the start, and
+the provider must be confirmed for every account the marks name; the marks
+and the confirmations are read where the history is projected, at the last
+step before the provider opens (#5547 review F5), and again before every
+send. A handoff's summary message is inherited text that may quote the
+source's results, so it is withheld the same way (review F1); the saved
+transcript is unchanged. Once the
+conversation knows the chat holds Google results (its history did when an
+epoch opened, one of its tasks called a Google tool, or the chat's marks name
+an account, as after a typed turn's read while the session is open), every
+task result it returns to an unconfirmed provider is the fixed notice
+`GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.ts`)
+instead; the result stays in the chat. No surface records a voice
+provider's confirmation yet (#4218), so until then voice receives no Google
+text in a marked chat. Nothing here enters provider
+history; the warning and its answer are host cards like Google's read
+approvals.
+
+## Google note card (additive, #5126)
+
+Ruling 7 (Nov 30 Q12). A write that would put a mail from the chat into the
+brain word for word, 40 or more normalised words in a row
+([the note rule](mcp.md#the-note-rule-additive-5126)), raises a `google` card
+whose `input` is `GoogleNoteBody`:
+
+```ts
+{
+  request: "note_body",
+  check: "copy" | "unverified",
+  path: string | null,
+  words: number,
+  preview: { field: string; text: string }[],
+  omitted: number,
+}
+```
+
+`check` is `copy` for a write that repeats a mail from the chat, and
+`unverified` for a write of 40 or more words in a chat whose record of its
+mail is missing or damaged, which the host cannot check. `path` is where the
+write goes when it names a file (at most 1,024 characters, else null), and
+`words` how many of its words repeat the mail or, unverified, how many words
+it adds (at least `GOOGLE_NOTE_RUN_WORDS`). `preview` is the write itself, as
+plain text, field by field as the tool names them (`content`, `new_string`,
+`summary`, `tags`, `edits[0].new_string`, `files[1].content` and so on) and
+in the order the rule checks them: 1 to 64 parts, field names of at most 256
+characters, at most 32,768 characters in all. `omitted` counts the
+characters the preview leaves out past that bound; zero when it is whole. A
+client shows the preview as text, never as markup, and the owner reads what
+they allow. It holds what the write would put into the brain, which may be
+mail text already in the chat's transcript; it is a pending card's display
+data, never provider history.
+
+The card's `sourceToolUseId` names the call that would write: a backend's own
+write, or, on the server application route, the tool call the backend names
+in `applyBrain`'s second argument; a route call that names none gets an id of
+its own. Its `toolName` is that call's. The card's `toolUseId` starts
+`google-note-`; it is `rememberable: false` and never auto-allowed. It is
+raised only on an interactive turn of the owner's while one of the owner's
+clients is connected; voice, a lapsed turn and a turn with no owner's client
+get the refusal instead, and are never asked.
+
+Only a current Google owner answers it. Write it once is a `tool_approval`
+whose `updatedInput` is exactly `{ choice: "WRITE_ONCE" }`
+(`GOOGLE_NOTE_BODY_ANSWER_SCHEMA`), with no `forSession` and no `always`; Don't
+write is a `tool_denial`. Any other reply, and any voice-attributed grant,
+leaves the card pending, returns a resolution when supported and redelivers
+it. Write it once lets that one call run with the input it was asked about:
+asked again for the same call with that input, the host lets it go on without
+a second card, and a different input for it is a different write, asked about
+on its own. A later write asks again. Nothing here enters provider history:
+the model sees only the call's result or its refusal.

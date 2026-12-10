@@ -10,6 +10,7 @@ import {
   GOOGLE_READ_APPROVAL_LIMITS as LIMITS,
   GOOGLE_READ_APPROVAL_SCHEMA,
   GOOGLE_READ_ANSWER_SCHEMA,
+  GOOGLE_READ_ANSWERED_SCHEMA,
   type GoogleReadApproval,
   type GoogleReadAnswered,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
@@ -18,13 +19,79 @@ import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
 import { errorClass, type GoogleItemGaps } from "./read-items.js";
 
+/**
+ * What an approval needs of the read Google asks about: a turn's call, or the owner's message-body display route
+ * (#5278), which has no turn, offers no card and so answers only with the chat's session grant.
+ */
+export type GoogleReadApprovalTurn = Pick<
+  GoogleToolsTurn,
+  | "turnId"
+  | "sourceToolUseId"
+  | "signal"
+  | "principalId"
+  | "sessionId"
+  | "posture"
+  | "policy"
+  | "policyHash"
+  | "requestPermission"
+  | "isCurrent"
+  | "toolName"
+>;
+
 /** `undo`: the owner's Undo click approved a precondition read of that undo's own target (#4217, `answerUndoRead` in `./undo.ts`). */
 export interface GoogleReadApprovalAudit {
   tool: string;
   answeredBy: "card" | "grant" | "search" | "write" | "undo" | "none";
   choice: string | null;
   reason: string | null;
+  /**
+   * The answer `answeredBy` chose never left (#5576): its request was refused at its last check, or failed
+   * before it. `choice` is then null, as nothing was sent, and `reason` says why.
+   */
+  withheld?: true;
 }
+
+/**
+ * One read's requests as the host's client sends them (#5576). An allowing
+ * answer the host chose for the read waits here for the request that carries
+ * it: the answer went once that request passed its last check, and was
+ * withheld if that check refused it or the read ended before the request
+ * reached it (the call was cancelled, or its token failed). A read sends its
+ * requests one at a time, so the first request to reach its check after an
+ * answer is the one that carries it.
+ */
+export interface GoogleReadContinuation {
+  /** An allowing answer was chosen for the read: `withhold` records it if its request does not leave. */
+  served(withhold: (cause: GoogleError) => void): void;
+  /** A request of the read reached its last check: null, it leaves; an error, it was refused there. */
+  request(refusal: GoogleError | null): void;
+  /** The read ended with `cause`: an answer still waiting never left, and one chosen after this never will. */
+  ended(cause: GoogleError): void;
+}
+export function googleReadContinuation(): GoogleReadContinuation {
+  let waiting: ((cause: GoogleError) => void) | null = null;
+  let over: GoogleError | null = null;
+  const settle = (cause: GoogleError | null) => {
+    const withhold = waiting;
+    waiting = null;
+    if (withhold && cause) withhold(cause);
+  };
+  return {
+    served(withhold) {
+      if (over) withhold(over);
+      else waiting = withhold;
+    },
+    request: settle,
+    ended(cause) {
+      over ??= cause;
+      settle(cause);
+    },
+  };
+}
+
+/** A cause as the record and the audit carry it: the host's reason token, or its code when the reason is not one. */
+const withheldReason = (cause: GoogleError) =>
+  cause.reason !== null && /^[a-z0-9_]{1,64}$/.test(cause.reason) ? cause.reason : cause.code;
 
 /**
  * One Gmail write call's own reads (#5517): the host keeps it with the call,
@@ -290,7 +357,7 @@ export function createGoogleReadApprovals(options: {
       /* Dropped. */
     }
   };
-  const current = (turn: GoogleToolsTurn, signal?: AbortSignal): boolean => {
+  const current = (turn: GoogleReadApprovalTurn, signal?: AbortSignal): boolean => {
     try {
       return (
         !signal?.aborted &&
@@ -363,7 +430,7 @@ export function createGoogleReadApprovals(options: {
    * may say `not_returned` for mail that result returned. The card then names
    * nothing and says so; it never names the wrong mail.
    */
-  function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
+  function itemFor(request: McpApproval, turn: GoogleReadApprovalTurn): GoogleReadApproval["item"] {
     const kind =
       request.operation === "gmail.thread.get"
         ? "thread"
@@ -392,13 +459,17 @@ export function createGoogleReadApprovals(options: {
     }
   }
 
-  /** `write`: the call's own reads when the call is a write (#5517). */
+  /**
+   * `write`: the call's own reads when the call is a write (#5517). `continuation`: the read's requests (#5576), told of
+   * each allowing answer, so one whose request never leaves is recorded withheld.
+   */
   async function approve(
     request: McpApproval,
-    turn: GoogleToolsTurn | undefined,
+    turn: GoogleReadApprovalTurn | undefined,
     audit: GoogleReadApprovalAudit[],
     signal: AbortSignal,
     write?: GoogleWriteReads,
+    continuation?: GoogleReadContinuation,
   ): Promise<string | null> {
     const entry: GoogleReadApprovalAudit = {
       tool: request.tool,
@@ -410,6 +481,14 @@ export function createGoogleReadApprovals(options: {
     const decline = (reason: string) => {
       entry.reason = reason;
       return null;
+    };
+    /** The chosen answer never left (#5576): the audit says nothing was sent, and why. */
+    const unsent = (cause: GoogleError) => {
+      const reason = withheldReason(cause);
+      entry.choice = null;
+      entry.reason = reason;
+      entry.withheld = true;
+      return reason;
     };
     if (!turn || !current(turn, signal)) return decline("no_card");
     const approval = payload(request, false);
@@ -427,9 +506,11 @@ export function createGoogleReadApprovals(options: {
       // Only a grant and an answered record need this context; without it the owner's card
       // is still raised, without the session choice.
       let c: GoogleReadGrantContext | null = null;
+      let grantsUnknown = false;
       try {
         c = await context(turn);
       } catch {
+        grantsUnknown = true;
         report("Google read grant storage failed; this read offers no session grant.");
       }
       if (!current(turn, signal)) return decline("stale_authority");
@@ -497,6 +578,11 @@ export function createGoogleReadApprovals(options: {
         if (stop) return decline(stop);
         // Without session storage there can be no honest answered chat item.
         if (!storage || !c) return decline("answer_recording_unavailable");
+        // The causing call's id (#5343) lets a client draw one call's answers as one line; never authority. One
+        // the record cannot carry is left out, so the live record is the one stored.
+        const source = GOOGLE_READ_ANSWERED_SCHEMA.shape.sourceToolUseId.parse(
+          turn.sourceToolUseId,
+        );
         const answer: GoogleReadAnswered = {
           id: randomUUID(),
           sessionId: c.sessionId,
@@ -507,6 +593,7 @@ export function createGoogleReadApprovals(options: {
           choice: "ALLOW_ONCE",
           answeredBy,
           approval,
+          ...(source ? { sourceToolUseId: source } : {}),
         };
         // Recorded pending, and selected only once the credential's check passes (#5388): a failure before the
         // select leaves a row the owner is never shown, even when its delete fails too.
@@ -545,10 +632,27 @@ export function createGoogleReadApprovals(options: {
         entry.answeredBy = answeredBy.kind;
         entry.choice = "ALLOW_ONCE";
         if (write?.phase === "prepare") write.answered.add(writeReadKey(request));
+        // Shown as answered, then its request never left (#5576): the item is marked withheld, with its cause, in
+        // memory at once and then on its row, and sent again under its id, so no record of it still reads as answered.
+        const store = storage.store,
+          served = answer;
+        continuation?.served((cause) => {
+          const withheld = { reason: unsent(cause) };
+          store.withholdAnswer(served.sessionId, served.id, withheld).catch(() => {
+            /* Reported by the store; marked in memory. */
+          });
+          try {
+            storage.answered({ ...served, withheld });
+          } catch {
+            /* Replay carries the mark. */
+          }
+        });
         return "ALLOW_ONCE";
       }
-      if (turn.posture !== "interactive" || !turn.requestPermission || !stable())
-        return decline("no_card");
+      if (!stable()) return decline("no_card");
+      // With the grants unreadable a card-less read cannot tell "no grant" from "a grant it could not check" (#5542).
+      if (turn.posture !== "interactive" || !turn.requestPermission)
+        return decline(grantsUnknown ? "grant_storage_failed" : "no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
       const item = itemFor(request, turn);
       if (item) approval.item = item;
@@ -624,6 +728,12 @@ export function createGoogleReadApprovals(options: {
       entry.choice = choice;
       if (choice === "ALLOW_ONCE" && write?.phase === "prepare")
         write.answered.add(writeReadKey(request));
+      // An allowing card answer whose request never leaves is not recorded as sent (#5576). A denial is sent unchecked,
+      // so nothing marks its request: the audit keeps the denial chosen.
+      if (choice !== "DENY_ONCE")
+        continuation?.served((cause) => {
+          unsent(cause);
+        });
       return choice;
     } catch {
       return decline("approval_storage_unavailable");

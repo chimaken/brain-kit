@@ -286,8 +286,24 @@ describe("detailErrorState", () => {
   test("every route code has its state", () => {
     expect(Object.keys(expected).sort()).toEqual([...GOOGLE_ERROR_CODES].sort());
     expect(
-      Object.fromEntries(GOOGLE_ERROR_CODES.map((code) => [code, detailErrorState(code)])),
+      Object.fromEntries(GOOGLE_ERROR_CODES.map((code) => [code, detailErrorState(code, null)])),
     ).toEqual(expected);
+  });
+
+  test("only approval_denied with reason no_session_grant waits on the session grant; every other code and reason keeps its state (#5542)", () => {
+    const ungranted = Object.fromEntries(
+      GOOGLE_ERROR_CODES.map((code) => [code, detailErrorState(code, "no_session_grant")]),
+    );
+    expect(ungranted, "GMAIL_DETAIL_ONLY_NO_SESSION_GRANT_NEEDS_GRANT").toEqual({
+      ...expected,
+      approval_denied: "needs-grant",
+    });
+    for (const reason of [null, "approval", "no_card", "no_session_grant_", "NO_SESSION_GRANT"]) {
+      expect(
+        detailErrorState("approval_denied", reason),
+        `GMAIL_DETAIL_OTHER_APPROVAL_DENIED_IS_ERROR: ${reason}`,
+      ).toBe("error");
+    }
   });
 });
 

@@ -279,6 +279,9 @@ signatures (every public export and the types it is made of)
         listAllProviders(options?: {
             includeHidden?: boolean;
         }): Promise<ProviderInfo[]>;
+        runProfile?(backendId: string, profileId: string | undefined): Promise<{
+            id: string;
+        } | undefined>;
         listUnavailableProviders(): Promise<UnavailableProfileInfo[]>;
         getPreferredProfileId(): Promise<string | null>;
         getBackendsInfo(): Promise<Record<string, {
@@ -788,8 +791,13 @@ signatures (every public export and the types it is made of)
                     choice: z.ZodNullable<z.ZodString>;
                     reason: z.ZodNullable<z.ZodString>;
                     tool: z.ZodString;
+                    withheld: z.ZodOptional<z.ZodLiteral<true>>;
                 }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
+                cause: z.ZodOptional<z.ZodEnum<{
+                    credential_unclassified: "credential_unclassified";
+                    retained_google_data: "retained_google_data";
+                }>>;
                 code: z.ZodNullable<z.ZodString>;
                 confirmations: z.ZodOptional<z.ZodArray<z.ZodObject<{
                     answeredBy: z.ZodEnum<{
@@ -825,6 +833,7 @@ signatures (every public export and the types it is made of)
                 outcome: z.ZodEnum<{
                     refused: "refused";
                     returned: "returned";
+                    withheld: "withheld";
                 }>;
                 reason: z.ZodNullable<z.ZodString>;
                 standingFailures: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -847,6 +856,18 @@ signatures (every public export and the types it is made of)
                     content: "content";
                     structured: "structured";
                 }>>;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly google_mark_unreadable: {
+            payload: z.ZodObject<{
+                errorClass: z.ZodString;
+                message: z.ZodString;
+                read: z.ZodEnum<{
+                    activity_turn: "activity_turn";
+                    chat_deletion: "chat_deletion";
+                }>;
+                sessionId: z.ZodString;
             }, z.core.$strict>;
             version: number;
         };
@@ -1405,6 +1426,23 @@ signatures (every public export and the types it is made of)
     export type GmailOperation = (typeof GMAIL_OPERATIONS)[number];
   GoogleIrreversibleMode (packages/common/src/google/policy.ts)
     export type GoogleIrreversibleMode = "deny" | "ask";
+  GoogleNoteGuard (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteGuard {
+        check(turn: GoogleNoteTurn, write: {
+            toolUseId: string;
+            toolName: string;
+            input: unknown;
+        }): Promise<string | null>;
+    }
+  GoogleNoteTurn (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteTurn {
+        readonly principalId: string;
+        readonly sessionId: () => string | null;
+        readonly posture: "interactive" | "voice";
+        readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
+        readonly isCurrent: () => boolean;
+        readonly connectedPrincipals: () => readonly string[];
+    }
   GoogleOperation (packages/common/src/google/catalog.ts)
     export type GoogleOperation = GmailOperation;
   GooglePolicy (packages/common/src/google/policy.ts)
@@ -1443,6 +1481,8 @@ signatures (every public export and the types it is made of)
     export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
+  GoogleReadWithheld (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadWithheld = NonNullable<GoogleReadAnswered["withheld"]>;
   GoogleReversibleMode (packages/common/src/google/policy.ts)
     export type GoogleReversibleMode = "deny" | "ask" | "allow";
   GoogleService (packages/common/src/google/catalog.ts)
@@ -2322,6 +2362,9 @@ signatures (every public export and the types it is made of)
         };
         removableBackends: readonly string[];
         at: number;
+        googleDisconnect?: {
+            authMode: AuthMode;
+        };
     }
   RetireChatResult (packages/ui-server/src/ws/chat-lifecycle.ts)
     export type RetireChatResult = {
@@ -2847,6 +2890,7 @@ signatures (every public export and the types it is made of)
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
         readonly googleOwner?: (principal: Principal) => boolean;
         readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
@@ -2867,6 +2911,7 @@ signatures (every public export and the types it is made of)
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
         googleOwner?: (principal: Principal) => boolean;
         googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;
@@ -2957,6 +3002,7 @@ signatures (every public export and the types it is made of)
         delete(input: Omit<RetireChatInput, "at" | "removableBackends">): Promise<ChatDeletionResult>;
         read(operationId: string, principalId: string): Promise<ChatDeletionReceipt | null>;
         reconcile(): Promise<void>;
+        resume(operationId: string): Promise<ChatDeletionReceipt | null>;
     };
   createConsoleLoggerProvider (packages/ui-server/src/observability/loggers.ts)
     export function createConsoleLoggerProvider(options?: ConsoleLoggerProviderOptions): LoggerProvider;
@@ -2987,6 +3033,7 @@ signatures (every public export and the types it is made of)
         selectAnswer: (sessionId: string, answerId: string) => Promise<void>;
         serveAnswer(answerId: string): void;
         withdraw(grantId: string): void;
+        withholdAnswer: (sessionId: string, answerId: string, mark: GoogleReadWithheld) => Promise<void>;
     };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;

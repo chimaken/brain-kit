@@ -246,6 +246,24 @@ function answeredWords(
     : null;
 }
 
+/**
+ * What a read card is called once it settled (#5588): "Google read approval:",
+ * then its outcome in the answered line's own words, then what was read
+ * ("Google read approval: allowed once, read thread"). The name a host gives
+ * the group it wraps an answered or closed card in, so the transcript reads
+ * it as settled, never as still asking. A choice Brain does not know is named
+ * by Google's label, as the line quotes it, every hidden character spoken.
+ */
+export function googleReadSettledName(request: GoogleReadRequest, settled: GoogleReadAnswer | GoogleReadClosure): string {
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  let outcome = answeredWords(request, settled);
+  if (outcome === null && typeof settled !== "string") {
+    const chosen = request.choices.indexOf(settled.choice);
+    outcome = `chose ${accessibleName(chosen === -1 ? settled.choice : choiceLabel(request, chosen).text)}`;
+  }
+  return `Google read approval: ${lower(outcome ?? "")}, ${lower(OPERATION[request.operation].short)}`;
+}
+
 /** The first line of Google's message, with its bold markers dropped: the answered line's summary. */
 export function firstLine(message: string | undefined): string | null {
   const line = message

@@ -57,6 +57,8 @@ import {
   type RetireChatInput,
 } from "./chat-lifecycle.js";
 import { cleanChatStore, type HostChatStore } from "./chat-store-cleanup.js";
+import { googleMarkUnreadable } from "../google/authority.js";
+import { recordGovernanceEvent } from "../governance/events.js";
 import { principalAccount } from "../middleware/account-partition.js";
 import { pricingForSpeed } from "../pricing/fast-output.js";
 export const url = import.meta.url;
@@ -433,7 +435,9 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
       return saveEffectiveThinkingLevel(db, sessionId, turnId, level);
     },
     // A stub that failed to persist leaves no row to update: that is not a
-    // recorded link, and saying so keeps the caller's key fail-closed.
+    // recorded link, and saying so keeps the caller's key fail-closed. The
+    // destination holds what its summary may quote, so it carries the
+    // source's Google marks with the link, in one transaction (#5547).
     handoff(
       sessionId: string,
       handoffId: string,
@@ -441,13 +445,23 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
       sourceTurns: number | null,
     ) {
       live(sessionId);
-      return (
-        db
-          .query(
-            "UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id",
-          )
-          .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null
-      );
+      return db
+        .transaction(() => {
+          const linked =
+            db
+              .query(
+                "UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id",
+              )
+              .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null;
+          if (linked)
+            db.query(`INSERT INTO google_chat_markers (session_id, account, marked_at)
+          SELECT ?, account, marked_at FROM google_chat_markers WHERE session_id = ? ON CONFLICT(session_id, account) DO NOTHING`).run(
+              sessionId,
+              sourceSessionId,
+            );
+          return linked;
+        })
+        .immediate();
     },
     label(sessionId: string, label: string, source: string) {
       live(sessionId);
@@ -470,7 +484,25 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
       bindDialogue(db, conversationId, principalId, sessionId),
     conversationEpoch: (state: import("./conversation-storage.js").StoredConversationEpoch) =>
       saveConversationEpoch(db, state),
-    retireChat: (input: RetireChatInput) => retireChat(db, input),
+    // A Google disconnect's deletion whose mark cannot be read keeps the cause with its refusal (#5553 review F3),
+    // as the `google_mark_unreadable` governance event the owner reads. The refusal stands if that record fails.
+    retireChat: (input: RetireChatInput) =>
+      retireChat(db, input, {
+        unreadableMark: (mark) => {
+          try {
+            recordGovernanceEvent(
+              db,
+              googleMarkUnreadable("chat_deletion", mark.sessionId, mark.error, {
+                turnId: null,
+                actor: "user",
+                profile: null,
+              }),
+            );
+          } catch {
+            /* The disconnect's answer still lists the chat as not deleted, and its WARN reports the partial end. */
+          }
+        },
+      }),
     chatCleanup: (
       lifecycleId: string,
       store: ChatStore,

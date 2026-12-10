@@ -98,6 +98,12 @@ const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> }
     code: null,
     reason: null,
   },
+  google_mark_unreadable: {
+    read: "activity_turn",
+    sessionId: "sess-ithaca",
+    errorClass: "SQLiteError:SQLITE_ERROR",
+    message: "no such table: google_chat_markers",
+  },
   egress_connection: {
     host: "ithaca.invalid",
     port: 443,

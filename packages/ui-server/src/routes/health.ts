@@ -72,6 +72,29 @@ interface StatusDeps {
   getSafetyRecording?(): SafetyRecordingStatus;
   /** Owner fallback for automatic safety-recording recovery (#3810). */
   recoverSafetyRecording?(actor: string): SafetyRecovery | Promise<SafetyRecovery>;
+  /**
+   * The host's Google availability for the Google owner (#5124): its state, why
+   * it is unavailable, and a definite revocation's cause. Undefined for anyone
+   * else, or when it cannot be read.
+   */
+  getGoogle?(principalId: string): Promise<GoogleHostStatus | undefined>;
+}
+
+/** The `google` field of `/api/status`: never a token, a secret or mail. */
+export interface GoogleHostStatus {
+  state: "available" | "unavailable";
+  reason: string | null;
+  revocation: {
+    cause: "refresh_refused" | "record_unreadable";
+    at: string | null;
+    kept: boolean;
+  } | null;
+  /** The owner's disconnect kept in the Google home (#5571), or null; while it is there, `reason` is `disconnected`. */
+  disconnect: {
+    phase: "started" | "ended" | null;
+    cause: "revocation_failed" | "token_not_removed" | "record_unreadable" | null;
+    at: string | null;
+  } | null;
 }
 
 // Operational status. Registered BEHIND the auth guard: it exposes the git SHA,
@@ -96,6 +119,11 @@ export function createStatusRoutes(deps: StatusDeps): Hono<AppEnv> {
       const contentRenderers = await deps
         .getContentRenderers?.(c.req.raw.signal)
         .catch(() => undefined);
+      const principalId = c.get("principal")?.id;
+      const google =
+        deps.getGoogle && principalId
+          ? await deps.getGoogle(principalId).catch(() => undefined)
+          : undefined;
       return c.json({
         ...(journalRecovery ? { journalRecovery } : {}),
         ...(nativeRecovery ? { nativeRecovery } : {}),
@@ -123,6 +151,8 @@ export function createStatusRoutes(deps: StatusDeps): Hono<AppEnv> {
         // worked, and what to do about the last auth failure. Never the token.
         ...(subscription ? { subscription } : {}),
         ...(safetyRecording ? { safetyRecording } : {}),
+        // Whether Google is available here, and a definite revocation's cause (#5124). The Google owner's only.
+        ...(google ? { google } : {}),
       });
     })
     .post("/status/worker-host", async (c) => {

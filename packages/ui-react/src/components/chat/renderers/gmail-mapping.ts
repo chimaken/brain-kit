@@ -186,10 +186,18 @@ export function restOfBody(
   return { rest: full.slice(seen.length), truncated: body.body_truncated };
 }
 
-/** The kit's detail state for a refused or failed detail request. */
+/**
+ * The kit's detail state for a refused or failed detail request, from its
+ * code and reason. The route's `approval_denied` with reason
+ * `no_session_grant` is Google asking to approve the read while this chat
+ * holds no session grant for reading emails (#5278): Gmail answered, so it
+ * waits on the grant (`needs-grant`, #5542) rather than reading as an error.
+ * Every other `approval_denied` stays an error.
+ */
 export function detailErrorState(
   code: GoogleErrorCode,
-): Extract<GmailDetailState, "gone" | "unavailable" | "rate-limited" | "error"> {
+  reason: string | null,
+): Extract<GmailDetailState, "gone" | "unavailable" | "rate-limited" | "error" | "needs-grant"> {
   switch (code) {
     case "not_found":
       return "gone";
@@ -199,6 +207,8 @@ export function detailErrorState(
       return "unavailable";
     case "rate_limited":
       return "rate-limited";
+    case "approval_denied":
+      return reason === "no_session_grant" ? "needs-grant" : "error";
     default:
       return "error";
   }

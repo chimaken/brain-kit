@@ -173,7 +173,7 @@ try {
   const gmailHome = join(scratch, "home-gmail");
   mkdirSync(join(gmailHome, ".claude"), { recursive: true });
   for (scenario of GMAIL_SCENARIOS) {
-    capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
+    capture = captures[scenario] = { sessions: [], exchanges: [], appends: [], receiver: server.url.origin };
     sequence = 0;
     const gmailBackend = createClaudeBackend({ brainPath: brain, allowedTools: ["Read", "Bash"], confirmBashPatterns: [],
       profiles: [{ id: "fixture", label: "Fixture", model: PRODUCTION_MODEL, billing: "api", requiredEnvKeys: [], buildEnv: () => ({

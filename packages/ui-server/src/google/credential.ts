@@ -16,17 +16,32 @@
  * reconnect or a disconnect is seen on the next call.
  *
  * The key (`BRAIN_UI_GOOGLE_TOKEN_KEY`) is read once at boot and stays in
- * closures. The host only ever reads the token file; connect (#4208) writes
- * it. Google returns no new refresh token on a refresh (#5122 SQ9), and a
+ * closures. The host never writes the token file; connect (#4208) writes
+ * it, and only the owner's disconnect (#5124, `disconnect`) removes it.
+ * Google returns no new refresh token on a refresh (#5122 SQ9), and a
  * host that wrote the file back would race every reconnect and disconnect,
  * so a new refresh token Google might still return is held in memory only
  * and logged once. The access token lives in memory only, refreshed before
  * it expires, one refresh at a time, and used only while the token file
  * holds the grant it was refreshed for (`createGoogleTokenSession`). A refresh
- * Google refuses as revoked is recorded in memory against that grant (#5124
- * persists it): every later call with it fails without contacting Google,
- * and the probe reports it, until the file holds another grant (a
- * reconnect). A 401 alone never restricts the account.
+ * Google refuses as revoked restricts that grant: it is recorded in memory and
+ * kept beside the token file (`writeGoogleRevocation`, #5124), the one file
+ * the host writes in the home, so the restriction outlives a restart and
+ * `brain google status` reports it too. Every later call with that grant
+ * fails without contacting Google, and the probe reports the cause, until
+ * the file holds another grant (a reconnect) or the owner disconnects. A
+ * kept record that cannot be read restricts too, but proves nothing about
+ * the grant at Google: it is never counted as Google's refusal (#5571). A
+ * 401 alone never restricts the account.
+ *
+ * The owner's disconnect is kept in the home before anything is revoked
+ * (`writeGoogleDisconnectIntent`, #5571): while that record is there, readable
+ * or not, every call answers `unavailable` / `disconnected` and the token file
+ * is not used, after a restart too, until a completed connect removes it.
+ * A connect that started replacing the token and has not published its
+ * connection marker (`googleConnectIncomplete`, #5594) closes Google the same
+ * way, `unavailable` / `connect_incomplete`, whichever grant the file holds
+ * and whatever records the home keeps, until a connect completes.
  *
  * The mask is fixed at boot: the configured home with its symbolic links
  * resolved, laid over every worker view as an exact mask (like the native
@@ -51,10 +66,22 @@ import { googleAccountsMatch } from "@schlessera/brain-common/internal/google-op
 import {
   createGoogleTokenReader,
   createGoogleTokenSession,
+  googleConnectIncomplete,
   GOOGLE_GMAIL_WRITE_SCOPE,
+  GOOGLE_TOKEN_FILE,
+  googleHomePurgeNames,
   googleTokenKeyProblem,
+  purgeGoogleHome,
+  readGoogleDisconnectIntent,
+  readGoogleGeneration,
+  readGoogleRevocation,
+  readGoogleTokenFile,
+  revokeGoogleGrant,
+  writeGoogleDisconnectIntent,
+  writeGoogleRevocation,
   type GoogleTokenEvent,
   type GoogleTokenFetch,
+  type GoogleTokenReader,
   type GoogleTokenReadFailure,
   type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
@@ -81,6 +108,8 @@ export const GOOGLE_UNAVAILABLE_REASONS = [
   "token_changed",
   "account_mismatch",
   "revoked",
+  "disconnected",
+  "connect_incomplete",
   "probe_failed",
 ] as const;
 export type GoogleUnavailableReason = (typeof GOOGLE_UNAVAILABLE_REASONS)[number];
@@ -116,6 +145,67 @@ export interface GoogleAvailabilityStatus {
    * holds; when the probe did not reach the file, for the grant last loaded.
    */
   revoked: boolean;
+  /**
+   * Why the account is restricted after a definite revocation (#5124), or
+   * null: `refresh_refused` when Google refused the grant's refresh,
+   * `record_unreadable` when a kept record is there but cannot be read.
+   * `at` is when the refusal was kept; `kept` whether it outlives a restart.
+   * Always present in what `createGoogleCredential` answers; optional for
+   * the test doubles that predate it, where absent reads as null.
+   */
+  revocation?: GoogleRevocationStatus | null;
+  /**
+   * The owner's disconnect kept in the home (#5571), or null. While it is
+   * there the state is `unavailable` and the reason `disconnected`, whatever
+   * the token file holds. `phase` is `started` (it did not reach its end) or
+   * `ended`, and `cause` the step that did not finish (`revocation_failed`,
+   * `token_not_removed`), or `record_unreadable` when the record is there but
+   * cannot be read (then `phase` and `at` are null). Only a completed connect
+   * clears it. Always present in what `createGoogleCredential` answers;
+   * optional for the test doubles that predate it.
+   */
+  disconnect?: {
+    phase: "started" | "ended" | null;
+    cause: "revocation_failed" | "token_not_removed" | "record_unreadable" | null;
+    at: string | null;
+  } | null;
+}
+
+/** The restriction a definite revocation left on the grant the token file holds. */
+export interface GoogleRevocationStatus {
+  cause: "refresh_refused" | "record_unreadable";
+  at: string | null;
+  kept: boolean;
+}
+
+/** What the owner's disconnect did to the Google home and the grant at Google (#5124). */
+export interface GoogleHomeDisconnect {
+  /**
+   * The grant at Google: `revoked` now, `already_invalid` (Google no longer
+   * accepted the token), `already_revoked` (Google refused this grant's
+   * refresh, as a readable record or this process saw it, so nothing was
+   * sent), `no_token` (no token file), or `failed`, with the reason; the
+   * owner then removes the access by hand. A kept record that cannot be read
+   * proves nothing about the grant, so it is revoked as any other is.
+   */
+  revocation: {
+    state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed";
+    reason: string | null;
+  };
+  /** The token file: `removed`, `absent` already, or `failed`. */
+  token: "removed" | "absent" | "failed";
+  /** The names removed from the home, and those that could not be, with an error code only. */
+  removed: string[];
+  failed: { name: string; code: string }[];
+  /** The account the removed token file named, when it opened. */
+  account: string | null;
+  /**
+   * Whether the disconnect is kept in the home (#5571): `kept`, so Google
+   * stays closed after a restart until a connect completes; `failed` when it
+   * could not be written, and then only this process's fence and the token
+   * file's removal keep Google closed.
+   */
+  intent: "kept" | "failed";
 }
 
 /** One line for the server log, and what it is about. */
@@ -140,6 +230,8 @@ export interface GoogleCredentialOptions {
   now?: () => number;
   /** The bound on one refresh. Default 15 s. */
   refreshTimeoutMs?: number;
+  /** @internal Test-only: the token file reader, so a test can see disconnect drop its decrypted record. Production creates its own. */
+  tokenReader?: GoogleTokenReader;
   /** Told once each time the availability or a refresh outcome changes. Never told a secret. */
   report?: (message: string, report: GoogleCredentialReport) => void;
 }
@@ -190,6 +282,23 @@ export interface GoogleCredential {
         error: import("@schlessera/brain-common/internal/google-operations").GoogleError;
       }
   >;
+  /**
+   * The owner's disconnect (#5124): revokes the grant the token file holds at
+   * Google, unless Google already refused it, then removes the token file and
+   * everything else connect left in the home whenever the home passes its
+   * placement check, even when the revocation failed or the key is missing.
+   * Forgets every access token, refresh token and decrypted record it holds.
+   * Keeps the disconnect in the home first (#5571), and says how it ended
+   * there last. Never rejects.
+   */
+  disconnect(): Promise<GoogleHomeDisconnect>;
+  /**
+   * Keeps the owner's disconnect in the home now (#5571), before anything is
+   * revoked: from here on every call refuses `disconnected`, after a restart
+   * too, until a connect completes. Synchronous; `failed` when the home fails
+   * its placement check or the record cannot be written. Never throws.
+   */
+  keepDisconnect(): "kept" | "failed";
 }
 
 const DETAILS: Readonly<
@@ -215,7 +324,13 @@ const DETAILS: Readonly<
   token_changed:
     "The token file changed while a token was being fetched; the next call uses the account it holds now.",
   revoked:
-    "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
+    "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant, and its data stays until the owner disconnects. " +
+    "Disconnect to purge it, or connect the account again from the host's shell, and calls resume with the new grant.",
+  disconnected:
+    "The owner disconnected Google on this host. No Google call runs, whatever the home still holds, until the account is connected again from the host's shell.",
+  connect_incomplete:
+    "A connect into BRAIN_UI_GOOGLE_HOME started replacing the token and has not completed. No Google call runs until a connect completes: " +
+    "connect the account again from the host's shell.",
 };
 const PROBE_FAILED =
   "The Google availability check failed unexpectedly; the next call checks again.";
@@ -235,7 +350,8 @@ type Gate =
 export function createGoogleCredential(options: GoogleCredentialOptions): GoogleCredential {
   const { env, layout, masks } = options;
   const key = env.tokenKey();
-  const reader = createGoogleTokenReader();
+  const reader = options.tokenReader ?? createGoogleTokenReader();
+  const now = options.now ?? Date.now;
   let reported: string | undefined;
   let refreshNoted: string | undefined;
 
@@ -247,8 +363,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     }
   }
 
-  /** Configuration, home and key, as they are now: synchronous, and on every use. */
-  function gate(): Gate {
+  /** Configuration and the home's placement, as they are now: synchronous, and on every use. Needs no key. */
+  function place(): { ok: true; home: string } | Extract<Gate, { ok: false }> {
     if (!env.home)
       return {
         ok: false,
@@ -273,9 +389,16 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     });
     if (!home.ok)
       return { ok: false, reason: home.reason, detail: home.detail, check: home.reason };
+    return { ok: true, home: home.path };
+  }
+
+  /** Configuration, home and key, as they are now: synchronous, and on every use. */
+  function gate(): Gate {
+    const home = place();
+    if (!home.ok) return home;
     const problem = googleTokenKeyProblem(key);
     if (problem) return { ok: false, reason: problem, detail: DETAILS[problem], check: "ok" };
-    return { ok: true, home: home.path, key: key! };
+    return { ok: true, home: home.home, key: key! };
   }
 
   /**
@@ -283,9 +406,51 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
    * the session decides what a revoked grant answers. Current when it
    * completes: nothing is awaited between its last check and its answer.
    */
-  async function inspect(
-    expectedAccount?: string,
-  ): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
+  async function inspect(expectedAccount?: string): Promise<{
+    status: GoogleAvailabilityStatus;
+    record?: GoogleTokenRecord;
+    revocation?: "revoked" | "unknown";
+  }> {
+    const found = await probe(expectedAccount);
+    // The owner's disconnect, read last, with nothing awaited after it: while it is kept, no record goes out (#5571).
+    const placed = place();
+    if (!placed.ok) return found;
+    const intent = readGoogleDisconnectIntent(placed.home);
+    if (intent.state === "none") {
+      // A connect that has not published its connection (#5594), read last too: the token it would hand out is not used yet.
+      if (found.status.state === "available" && googleConnectIncomplete(placed.home)) {
+        return {
+          status: {
+            ...found.status,
+            state: "unavailable",
+            reason: "connect_incomplete",
+            detail: DETAILS.connect_incomplete,
+          },
+        };
+      }
+      return found;
+    }
+    const disconnect: NonNullable<GoogleAvailabilityStatus["disconnect"]> =
+      intent.state === "kept"
+        ? { phase: intent.intent.phase, cause: intent.intent.cause, at: intent.intent.at }
+        : { phase: null, cause: "record_unreadable", at: null };
+    return {
+      status: {
+        ...found.status,
+        state: "unavailable",
+        reason: "disconnected",
+        detail: DETAILS.disconnected,
+        disconnect,
+      },
+    };
+  }
+
+  /** `inspect` before the kept disconnect is read. */
+  async function probe(expectedAccount?: string): Promise<{
+    status: GoogleAvailabilityStatus;
+    record?: GoogleTokenRecord;
+    revocation?: "revoked" | "unknown";
+  }> {
     // Built where it is used, so nothing in it predates the awaited read below.
     const blank = () => ({
       home: { path: env.home ?? null, check: null },
@@ -295,6 +460,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       writeScope: null,
       connectedAt: null,
       revoked: session.revoked(),
+      revocation: null,
+      disconnect: null,
     });
     const opened = gate();
     if (!opened.ok)
@@ -336,6 +503,24 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       };
     }
     const { record } = read;
+    // A refusal kept beside the token file outlives the process that saw it; one that cannot be read restricts too.
+    const kept = readGoogleRevocation(opened.home, record);
+    // Google's refusal, kept, or evidence of one that cannot be read: both restrict, only the first is a refusal (#5571).
+    const durable =
+      kept.state === "revoked"
+        ? ("revoked" as const)
+        : kept.state === "unknown"
+          ? ("unknown" as const)
+          : undefined;
+    const revoked = durable !== undefined || session.revoked(record);
+    const revocation: GoogleRevocationStatus | null =
+      kept.state === "revoked"
+        ? { cause: "refresh_refused", at: kept.revocation.at, kept: true }
+        : kept.state === "unknown"
+          ? { cause: "record_unreadable", at: null, kept: true }
+          : revoked
+            ? { cause: "refresh_refused", at: null, kept: false }
+            : null;
     const known = {
       ...blank(),
       home,
@@ -344,7 +529,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       scopes: [...record.scopes],
       writeScope: record.scopes.includes(GOOGLE_GMAIL_WRITE_SCOPE),
       connectedAt: record.connectedAt,
-      revoked: session.revoked(record),
+      revoked,
+      revocation,
     };
     if (
       expectedAccount !== undefined &&
@@ -363,8 +549,43 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       return {
         status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked },
         record,
+        ...(durable ? { revocation: durable } : {}),
       };
-    return { status: { ...known, state: "available", reason: null, detail: null }, record };
+    return {
+      status: { ...known, state: "available", reason: null, detail: null },
+      record,
+      ...(durable ? { revocation: durable } : {}),
+    };
+  }
+
+  /**
+   * `keepDisconnect`, logging a failure: the record, `started`, names the
+   * connection marker the home holds now when a completed connect wrote it.
+   */
+  function keepStarted(): { intent: "kept" | "failed"; connection: string | null } {
+    let code = "unknown",
+      connection: string | null = null;
+    try {
+      const placed = place();
+      if (placed.ok) {
+        const generation = readGoogleGeneration(placed.home);
+        connection = generation !== null && /^[a-f0-9]{32}$/.test(generation) ? generation : null;
+        writeGoogleDisconnectIntent(
+          placed.home,
+          { connection, phase: "started", cause: null },
+          new Date(now()),
+        );
+        return { intent: "kept", connection };
+      }
+      code = placed.reason;
+    } catch (error) {
+      code = String((error as NodeJS.ErrnoException).code ?? "unknown");
+    }
+    tell(
+      `Google disconnect could not be kept in the home (${code}): Google stays closed on this host only until it restarts, unless the token file is gone.`,
+      { severity: "WARN", state: "unavailable", reason: "disconnect_unsaved" },
+    );
+    return { intent: "failed", connection };
   }
 
   /**
@@ -414,6 +635,14 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       reported = "revoked";
       return;
     }
+    if (happened.kind === "revocation_unsaved") {
+      tell(
+        "Google's refusal of the connected account could not be kept beside the token file; the account stays restricted until the server restarts, " +
+          "and each later call tries to keep it again.",
+        { severity: "WARN", state: "unavailable", reason: "revocation_unsaved" },
+      );
+      return;
+    }
     if (happened.kind === "refresh_token_rotated") {
       tell(
         "Google issued a new refresh token. It is held in memory only: after a restart the stored one is used, " +
@@ -438,8 +667,19 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       const found = await inspect(expectedAccount);
       note(found.status);
       return found.record
-        ? { ok: true, record: found.record }
+        ? {
+            ok: true,
+            record: found.record,
+            revoked: found.revocation === "revoked",
+            restricted: found.revocation === "unknown",
+          }
         : { ok: false, reason: found.status.reason ?? "probe_failed" };
+    },
+    // Kept in the home the gate passes now; a home that fails its check keeps nothing, and the next load tries again.
+    persistRevocation: (record) => {
+      const opened = gate();
+      if (!opened.ok) throw new Error(opened.reason);
+      writeGoogleRevocation(opened.home, record, new Date(now()));
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.now ? { now: options.now } : {}),
@@ -500,10 +740,111 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
           writeScope: null,
           connectedAt: null,
           revoked: session.revoked(),
+          revocation: null,
+          disconnect: null,
         };
       }
       note(status);
       return status;
     },
+    async disconnect() {
+      let intent: GoogleHomeDisconnect["intent"] = "failed";
+      const failedHome = (reason: string): GoogleHomeDisconnect => ({
+        revocation: { state: "failed", reason },
+        token: "failed",
+        removed: [],
+        failed: [{ name: ".", code: reason }],
+        account: null,
+        intent,
+      });
+      let result: GoogleHomeDisconnect;
+      try {
+        // Removing the home's files needs only a home that passes its placement check; the key only opens the token to revoke it.
+        const placed = place();
+        if (!placed.ok) return failedHome(placed.reason);
+        // Kept before anything is revoked or removed (#5571): from here on, a restart keeps Google closed too, until a connect completes.
+        const started = keepStarted();
+        intent = started.intent;
+        const problem = googleTokenKeyProblem(key);
+        const read = problem ? null : await readGoogleTokenFile(placed.home, key!);
+        let revocation: GoogleHomeDisconnect["revocation"];
+        let account: string | null = null;
+        // Without a key the token cannot be opened to revoke it: a stored one is a failed revocation, named by the key's problem.
+        if (!read)
+          revocation = googleHomePurgeNames(placed.home).includes(GOOGLE_TOKEN_FILE)
+            ? { state: "failed", reason: problem }
+            : { state: "no_token", reason: null };
+        else if (!read.ok)
+          revocation =
+            read.reason === "token_missing"
+              ? { state: "no_token", reason: null }
+              : { state: "failed", reason: read.reason };
+        else {
+          account = read.record.account.email;
+          const kept = readGoogleRevocation(placed.home, read.record);
+          // Google already refused this grant: nothing more is sent. A record that cannot be read proves nothing, so the grant is revoked.
+          if (kept.state === "revoked" || session.revoked(read.record))
+            revocation = { state: "already_revoked", reason: null };
+          else {
+            const revoked = await revokeGoogleGrant(
+              read.record,
+              options.fetch ? { fetch: options.fetch } : {},
+            );
+            revocation = revoked.ok
+              ? { state: revoked.state, reason: null }
+              : { state: "failed", reason: revoked.reason };
+          }
+        }
+        // Awaited work happened: the home is checked again before anything in it is removed.
+        const still = place();
+        if (!still.ok) return { ...failedHome(still.reason), revocation, account };
+        const purged = purgeGoogleHome(still.home);
+        // The kept disconnect says how its home step ended; a failure to say so leaves `started`, which restricts all the same.
+        if (intent === "kept") {
+          const cause =
+            purged.token === "failed"
+              ? ("token_not_removed" as const)
+              : revocation.state === "failed"
+                ? ("revocation_failed" as const)
+                : null;
+          try {
+            writeGoogleDisconnectIntent(
+              still.home,
+              { connection: started.connection, phase: "ended", cause },
+              new Date(now()),
+            );
+          } catch {
+            /* `started` stays, and restricts. */
+          }
+        }
+        result = {
+          revocation,
+          token: purged.token,
+          removed: purged.removed,
+          failed: purged.failed,
+          account,
+          intent,
+        };
+      } catch {
+        result = failedHome("probe_failed");
+      } finally {
+        // Nothing the account gave stays in memory: access and rotated refresh tokens, and the reader's decrypted record.
+        session.forget();
+        reader.forget();
+        reported = undefined;
+      }
+      tell(
+        `Google was disconnected on this host: the grant at Google is ${result.revocation.state}${result.revocation.reason ? ` (${result.revocation.reason})` : ""}, ` +
+          `and the token file is ${result.token}.`,
+        {
+          severity:
+            result.revocation.state === "failed" || result.token === "failed" ? "WARN" : "INFO",
+          state: "unavailable",
+          reason: "disconnected",
+        },
+      );
+      return result;
+    },
+    keepDisconnect: () => keepStarted().intent,
   };
 }

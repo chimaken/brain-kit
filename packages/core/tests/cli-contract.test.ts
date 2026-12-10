@@ -1318,18 +1318,22 @@ describe("google", () => {
         statement: expect.stringContaining("inside this boundary"),
       },
     });
+    // `revocation` since #5124: a definite revocation's cause, null here; `disconnect` since #5571: a kept disconnect, null here.
     expect(Object.keys(out.data).sort()).toEqual([
       "account",
       "boundary",
       "connectedAt",
+      "disconnect",
       "home",
       "policy",
       "reason",
+      "revocation",
       "scopes",
       "state",
       "statement",
       "token",
     ]);
+    expect(out.data.revocation, "GOOGLE_STATUS_NO_REVOCATION").toBeNull();
   });
 
   test("google connect and Gmail reads return unavailable envelopes without an account", async () => {

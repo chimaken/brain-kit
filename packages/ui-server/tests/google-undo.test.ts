@@ -44,6 +44,7 @@ import type { AppEnv } from "../src/app-env.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
 import { GOOGLE_SAFETY, googlePolicy } from "./helpers/google-write-fixture.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import {
   ACCOUNT,
@@ -159,6 +160,7 @@ function fixture(
     audit: (_scope, event) => {
       audits.push(event);
     },
+    training: TRAINING_CONFIRMED,
     credential: {
       status: async () => structuredClone(status),
       accessToken: async (_signal, _account, issued) => {

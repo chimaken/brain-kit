@@ -104,6 +104,51 @@ export function createGoogleTerminal(
 }
 export const googleTerminal = createGoogleTerminal();
 
+/** What disconnect will do, shown before the owner confirms it (#5124). */
+export interface GoogleDisconnectPlan {
+  account: string | null;
+  home: string;
+  /** The Google files in the home it removes. */
+  files: string[];
+  /** Whether it asks Google to revoke the grant, and why not when it does not. */
+  revoke: { will: true } | { will: false; why: string };
+  unreachable: string[];
+}
+
+/** Asks the owner to confirm a disconnect: true or false, or null when nobody can be asked. */
+export type GoogleDisconnectConfirm = (plan: GoogleDisconnectPlan) => Promise<boolean | null>;
+
+/** The plan as the prompt shows it; untrusted controls are rendered inert. */
+export function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
+  return [
+    `Disconnect ${inert(plan.account ?? "the Google account")} from brain google?`,
+    plan.revoke.will ? "This revokes brain-kit's access at Google," : `Google is not asked to revoke the access (${inert(plan.revoke.why)}),`,
+    `then deletes from ${inert(plan.home)}:`,
+    ...(plan.files.length ? plan.files.map(file => `  ${inert(file)}`) : ["  nothing: no Google file is there"]),
+    `It cannot reach: ${plan.unreachable.map(inert).join(", ")}.`,
+    "",
+  ].join("\n");
+}
+
+/** Test dependencies replace the terminal streams and the prompt deadline. */
+export function createGoogleDisconnectConfirm(deps: { open?: () => { input: Readable; output: Writable } | null; timeoutMs?: number } = {}): GoogleDisconnectConfirm {
+  return async plan => {
+    let streams: ReturnType<NonNullable<typeof deps.open>>;
+    try { streams = (deps.open ?? openTerminal)(); } catch { return null; }
+    if (!streams) return null;
+    const { input, output } = streams;
+    const rl = createInterface({ input, output, terminal: true });
+    const timeout = AbortSignal.timeout(deps.timeoutMs ?? 5 * 60_000);
+    try {
+      output.write(renderGoogleDisconnectPlan(plan));
+      const answer = await rl.question("Type yes to disconnect: ", { signal: timeout });
+      return answer.trim().toLowerCase() === "yes";
+    } catch { return false; }
+    finally { rl.close(); input.destroy(); output.destroy(); }
+  };
+}
+export const googleDisconnectConfirm = createGoogleDisconnectConfirm();
+
 export function googleApproval(terminal: GoogleTerminal | null) {
   return async (request: McpApproval, signal: AbortSignal): Promise<string | null> => {
     if (

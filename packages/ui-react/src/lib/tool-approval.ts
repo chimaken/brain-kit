@@ -1,7 +1,11 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import {
   GOOGLE_MAIL_APPROVAL_SCHEMA,
+  GOOGLE_NOTE_BODY_ALLOW,
+  GOOGLE_NOTE_BODY_SCHEMA,
   GOOGLE_READ_APPROVAL_SCHEMA,
+  GOOGLE_TRAINING_PROCEED,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiRoot } from "../root.js";
 import {
@@ -19,6 +23,40 @@ export interface GoogleReadChoice {
 }
 
 /**
+ * Don't send on Brain's training warning (#5127), as this screen records it.
+ * Display only: the host receives a `tool_denial`, never this value.
+ */
+export const GOOGLE_TRAINING_DONT_SEND = "DONT_SEND";
+
+/**
+ * Don't write on Brain's note card (#5126), as this screen records it.
+ * Display only: the host receives a `tool_denial`, never this value.
+ */
+export const GOOGLE_NOTE_DONT_WRITE = "DONT_WRITE";
+
+/** Whether a Google card's recorded answer let the call go on: not Google's Don't allow, not the warning's Don't send, not the note card's Don't write. */
+export const googleChoiceAllows = (choice: string): boolean =>
+  choice !== "DENY_ONCE" &&
+  choice !== GOOGLE_TRAINING_DONT_SEND &&
+  choice !== GOOGLE_NOTE_DONT_WRITE;
+
+/**
+ * Brain's own `google` cards, rather than Google's read approval: the training
+ * warning (#5127) and the note card (#5126). Each takes one value that allows,
+ * never for a session, and a denial; this screen records which by `decline`.
+ */
+function brainGoogleCard(
+  tool: Pick<ToolCall, "approvalKind" | "input">,
+): { allow: string; decline: string } | null {
+  if (tool.approvalKind !== "google") return null;
+  if (GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(tool.input).success)
+    return { allow: GOOGLE_TRAINING_PROCEED, decline: GOOGLE_TRAINING_DONT_SEND };
+  if (GOOGLE_NOTE_BODY_SCHEMA.safeParse(tool.input).success)
+    return { allow: GOOGLE_NOTE_BODY_ALLOW, decline: GOOGLE_NOTE_DONT_WRITE };
+  return null;
+}
+
+/**
  * The one frame a Google read card sends (#5208, #4207): exactly the value
  * the owner chose, which must be one this card offered, as `updatedInput`.
  * Brain's session choice sends Allow once and asks for the grant, and only
@@ -30,6 +68,19 @@ export function googleReadApprovalFrame(
   answer: GoogleReadChoice,
 ): Extract<ClientMessage, { type: "tool_approval" }> | null {
   if (tool.approvalKind !== "google") return null;
+  // Brain's own cards (#5127, #5126) answer their one value only, never for the session; the other choice is a denial.
+  const brain = brainGoogleCard(tool);
+  if (brain) {
+    if (answer.choice !== brain.allow || answer.forSession) return null;
+    return {
+      type: "tool_approval",
+      toolUseId: tool.id,
+      updatedInput: { choice: brain.allow },
+      ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}),
+      ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}),
+      channel: "card",
+    };
+  }
   const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input);
   if (!card.success || !card.data.choices.includes(answer.choice)) return null;
   if (answer.forSession && (answer.choice !== "ALLOW_ONCE" || !card.data.sessionGrant)) return null;
@@ -132,6 +183,25 @@ export function replyToToolApproval(
   const pending = currentApproval(chat, sessionId, drawn);
   if (!pending) return false;
   const toolUseId = pending.id;
+  // Brain's own cards (#5127, #5126): allowing sends its one value, declining a denial; this screen keeps which.
+  const brain = brainGoogleCard(pending);
+  if (brain) {
+    const frame = approved
+      ? googleReadApprovalFrame(pending, { choice: brain.allow })
+      : {
+          type: "tool_denial" as const,
+          toolUseId,
+          message: "Denied by user",
+          ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}),
+          ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}),
+          channel: "card" as const,
+        };
+    if (!frame || !send(frame)) return false;
+    chat.resolveToolApproval(sessionId, toolUseId, approved, {
+      choice: approved ? brain.allow : brain.decline,
+    });
+    return true;
+  }
   const google = typeof choice === "object" ? choice : undefined;
   const forSession = typeof choice === "boolean" ? choice : undefined;
   const mail =

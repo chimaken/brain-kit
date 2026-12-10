@@ -51,6 +51,25 @@ export function sameRoute(value: unknown, selected: string): boolean {
 
 type Environment = Record<string, string | undefined>;
 
+/** What marks an Anthropic login token: a subscription credential wherever it travels (#5573). */
+const ANTHROPIC_LOGIN = "sk-ant-oat";
+/**
+ * The billing class of a profile's own credential as the relay sends it
+ * (#5573), header by header: one that carries an Anthropic login token is a
+ * subscription credential, any other is a key. Headers of both classes have
+ * no class (null).
+ */
+function profileCredentialBilling(
+  headers: Readonly<Record<string, string>>,
+): "subscription" | "api" | null {
+  const classes = new Set(
+    Object.values(headers).map((value) =>
+      value.includes(ANTHROPIC_LOGIN) ? ("subscription" as const) : ("api" as const),
+    ),
+  );
+  return classes.size === 1 ? [...classes][0]! : null;
+}
+
 /**
  * The host inference relay of one interactive turn whose host prepared its
  * egress: the relay holds the credential, the worker reaches it through a
@@ -82,6 +101,16 @@ export class TurnInferenceRelay {
   readonly #recipient:
     | NonNullable<StartTurnRequest["workerSandbox"]>["inferenceRecipient"]
     | undefined;
+  readonly #reportOrigin: StartTurnRequest["inferenceRelayOrigin"];
+  /**
+   * The class of what every request sends (#5573), null when the profile's
+   * credential has none, such as a login token and an API key together: the
+   * turn runs, and the host names no Google training recipient for it. The
+   * profile's credential is read once, when the relay is built, so each
+   * request carries the same headers; the host login is a login on every
+   * request.
+   */
+  readonly #billing: "subscription" | "api" | null;
 
   /** Selects the route and credential; starts nothing (see `start`). */
   constructor(inputs: {
@@ -99,6 +128,11 @@ export class TurnInferenceRelay {
       this.egress && profile.billing === "api"
         ? apiKeyRelayCredential(profile.id, profile.buildEnv())
         : undefined;
+    // What the relay sends, not what the profile declares (#5573): a login token through ANTHROPIC_AUTH_TOKEN is a
+    // login. A profile that sends a login token and a key together has no class, which is reported, not refused.
+    this.#billing = this.apiCredential
+      ? profileCredentialBilling(this.apiCredential.headers)
+      : "subscription";
     this.#configDirectory = resolve(
       turnEnvironment?.CLAUDE_CONFIG_DIR || join(turnEnvironment?.HOME || homedir(), ".claude"),
     );
@@ -115,6 +149,7 @@ export class TurnInferenceRelay {
       throw new BackendRequestError(
         "This turn's provider folders were admitted for a recipient, but it has no inference relay to hold it to.",
       );
+    this.#reportOrigin = !req.autonomous ? req.inferenceRelayOrigin : undefined;
     this.#authorizedOrigins = resolveEnv().claudeOAuthOrigins;
   }
 
@@ -156,6 +191,14 @@ export class TurnInferenceRelay {
     this.baseUrl = `http://localhost${new URL(this.selectedUpstream).pathname.replace(/\/+$/, "")}`;
     this.#link = join(egress.dir, "inference.sock");
     linkSync(this.#relay.socketPath, this.#link);
+    // The one origin this relay forwards to, whatever the provider folders, and the class of what it
+    // sends: the profile's own credential as its headers carry it, else the host login (#5573), or none.
+    // The host names the turn's Google training recipient from them (#5550). A report that fails names nothing.
+    try {
+      this.#reportOrigin?.(new URL(this.selectedUpstream).origin, this.#billing);
+    } catch {
+      /* The host names no recipient. */
+    }
   }
 
   /**

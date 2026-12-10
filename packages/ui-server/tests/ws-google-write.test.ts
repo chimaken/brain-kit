@@ -25,7 +25,12 @@ import { mkdir, mkdtemp, rm, writeFile, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Database } from "bun:sqlite";
 import { handleGoogleTool, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import type { GoogleToolCall, GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  googleTrainingRecipientKey,
+  type GoogleToolCall,
+  type GoogleToolResult,
+  type GoogleTrainingModelRecipient,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { createApp } from "../src/app.js";
@@ -50,6 +55,26 @@ import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SESSION = "sess-ithaca-google-write";
+/**
+ * The model provider each fake backend names for its turns, which the owner has confirmed does not train on
+ * Google data (#5127's training gate, #5550's relay recipient), so a read here reaches the turn as before.
+ */
+const RECIPIENTS = {
+  claude: {
+    kind: "model",
+    backend: "claude",
+    origin: "https://api.anthropic.com",
+    billing: "subscription",
+    vendor: "anthropic",
+  },
+  pi: {
+    kind: "model",
+    backend: "pi",
+    origin: "https://api.openai.com",
+    billing: "api",
+    vendor: "openai",
+  },
+} satisfies Record<"pi" | "claude", GoogleTrainingModelRecipient>;
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
@@ -144,8 +169,10 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     prepares = 0;
   const backend = makeFakeBackend({
     id: backendId,
-    startTurn: async ({ bridge }) => {
+    startTurn: async ({ bridge, inferenceRelayOrigin }) => {
       await bridge.inputSafety!.ready(backendId, 1);
+      // As a first-party backend's relay does once it has started: the training gate's recipient origin and billing (#5550).
+      inferenceRelayOrigin?.(RECIPIENTS[backendId].origin, RECIPIENTS[backendId].billing);
       bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
       try {
         if (options.script) result = await options.script(bridge);
@@ -175,6 +202,8 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
       }
     },
   });
+  // The origin the backend names for its turns: the training gate's recipient (#5127).
+  backend.inferenceOrigin = async () => RECIPIENTS[backendId].origin;
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   app = await createApp({
@@ -230,6 +259,23 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
       label: "Odysseus",
       ttlSeconds: 60,
     }),
+  );
+  // The owner's confirmation that this provider does not train on their data (#5127), as a first read's warning records it.
+  seedServingDb(app.db, (seeding) =>
+    seeding
+      .query(
+        `INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+    VALUES (?,?,?,?,?,?,?)`,
+      )
+      .run(
+        "training-ithaca",
+        googleBrainId(brain),
+        googleTrainingRecipientKey(RECIPIENTS[backendId]),
+        JSON.stringify(RECIPIENTS[backendId]),
+        "odysseus@example.com",
+        owner.id,
+        Date.now(),
+      ),
   );
   const principal =
     options.principal === "agent"

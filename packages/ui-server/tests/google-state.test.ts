@@ -311,7 +311,10 @@ test("google modify inverse records each changed message in call order, settles 
   );
   // Every prepared write settles, one with no recorded call included: its first call may have run. A draft save keeps
   // what it recorded and gains no id Google never answered with (#5577).
-  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(3);
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toEqual({
+    settled: 3,
+    unreadable: [],
+  });
   expect(rows(), "MODIFY_SETTLED_AT_HOST_START").toEqual([
     ["draft", "unknown", inverse.inverse],
     [
@@ -330,7 +333,10 @@ test("google modify inverse records each changed message in call order, settles 
     ],
   ]);
   // Settling again changes nothing, and a settled row records no further change.
-  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLE_IDEMPOTENT").toBe(0);
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLE_IDEMPOTENT").toEqual({
+    settled: 0,
+    unreadable: [],
+  });
   await expectRejection(
     state.recordInverseChange("ithaca", "interrupted", "swine"),
     "Only a prepared, live modify inverse records a change",

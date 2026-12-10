@@ -12,6 +12,7 @@ import {
   type ProviderRelayReceipt,
 } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
+import { FIRST_PARTY_RECIPIENT_ORIGINS } from "../../brain/provider-recipients.js";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { ReferenceRecordingError } from "../../brain/reference-acquisition.js";
 import { prepareTurnEgress } from "../../brain/turn-egress.js";
@@ -25,11 +26,24 @@ import {
 import { createSafetyCollector } from "../../governance/safety-collector.js";
 import { sessionTaint } from "../../governance/session-taint.js";
 import { withChatFiles } from "../../attachments/context.js";
-import { makeBridge, settleTurnIndex, hasPendingTurnIndex } from "../bridge.js";
+import {
+  googleTurnOf,
+  makeBridge,
+  settleTurnIndex,
+  hasPendingTurnIndex,
+  setGoogleInferenceGate,
+} from "../bridge.js";
+import type { GoogleInferenceGate } from "../bridge-capabilities/context.js";
 import { withLocalContext } from "../local-exchanges.js";
 import { acceptRequest } from "../recovery.js";
 import type { WsHost } from "../host.js";
-import type { LocalExchange } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  isBillingMode,
+  type BillingMode,
+  type LocalExchange,
+} from "@schlessera/brain-ui-sdk/protocol";
+import type { GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { GoogleToolsTurn } from "../../google/host.js";
 import { heldProfile, isRelayed, type GovernedAdmission } from "./admission.js";
 import type { TurnBudget } from "./budget.js";
 import type { TurnRun } from "./types.js";
@@ -207,6 +221,19 @@ export async function openTurnBridge(
           ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
         }
       : undefined,
+    // The model provider a Google result would reach (#5127, #5550), read at each Google call, with its generation and changes.
+    trainingRecipient: {
+      read: () => trainingRecipient(run),
+      unclassified: () => run.held.relay?.reported?.billing === null,
+      generation: () => relayReports(run).generation,
+      watch: (listener) => {
+        const { listeners } = relayReports(run);
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
   });
   const safetyWrites = host.activity?.governanceWrites,
     safetyDb = host.activity?.governanceDb;
@@ -327,6 +354,133 @@ export async function openTurnBridge(
 }
 
 /**
+ * The model provider a Google result would reach (#5127, #5550): the backend,
+ * and the one origin its host inference relay reported forwarding to with the
+ * billing class of what it sends there (#5573). Both come from that one
+ * report of what the turn actually sends to, never from a profile: a resumed
+ * pi session runs its saved model, whatever the pin. Null until the relay
+ * reports, for good once two reports disagree, and while the relay's
+ * credential has no class (#5573), so a turn that is not on the relay, or
+ * whose credential's class cannot be told, sends no Google result. The
+ * vendor name is display only.
+ */
+function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
+  const reported = run.held.relay?.reported;
+  if (!reported || reported.billing === null) return null;
+  const { origin, billing } = reported;
+  return {
+    kind: "model",
+    backend: run.backend.id,
+    origin,
+    billing,
+    vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, origin)
+      ? FIRST_PARTY_RECIPIENT_ORIGINS[origin]!
+      : null,
+  };
+}
+
+/** The turn's relay reports, created with the first reader. */
+function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
+  return (run.held.relay ??= { reported: undefined, generation: 0, listeners: new Set() });
+}
+
+/**
+ * Record the relay's report: the first one stands, and a different later one,
+ * or one that is not an origin and a billing class (or null for a credential
+ * with no class, #5573), leaves the turn with none for good. Each change
+ * moves the generation and tells every listener, so an open training warning
+ * is withdrawn and a pending admission lapses (#5550).
+ */
+function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
+  const relay = relayReports(run);
+  const valid =
+    typeof origin === "string" && (billing === null || isBillingMode(billing))
+      ? { origin, billing }
+      : null;
+  const current = relay.reported;
+  const next =
+    current === undefined
+      ? valid
+      : current && valid && current.origin === valid.origin && current.billing === valid.billing
+        ? current
+        : null;
+  if (next === current) return;
+  relay.reported = next;
+  relay.generation++;
+  for (const listener of [...relay.listeners]) {
+    try {
+      listener();
+    } catch {
+      /* One listener never stops another. */
+    }
+  }
+}
+
+/**
+ * The chats whose history this turn's model requests carry (#5547): its own,
+ * read at each request so a new chat counts once it is named, and on a
+ * handoff's first turn the source, whose summary its prompt holds.
+ */
+function historySessions(run: TurnRun): string[] {
+  const { turn, slot, resumeId } = run;
+  const source =
+    !resumeId && turn.turnId === slot.firstTurnId
+      ? slot.initial.handoffHooks?.sourceSessionId
+      : undefined;
+  return [
+    ...new Set(
+      [turn.sessionId ?? resumeId, source].filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      ),
+    ),
+  ];
+}
+
+/**
+ * The turn the training gate decides its inference under (#5547): the
+ * bridge's own Google turn, the one each Gmail call runs under, or for a
+ * backend without the host Google tools a turn that names no recipient.
+ */
+function historyTurn(run: TurnRun, bridge: BackendBridge): GoogleToolsTurn {
+  const own = googleTurnOf(bridge)?.();
+  if (own) return own;
+  const { turn, abortController, origin } = run;
+  return {
+    turnId: turn.turnId,
+    principalId: turn.principalId ?? "",
+    sessionId: () => turn.sessionId ?? run.resumeId ?? null,
+    signal: abortController.signal,
+    posture: origin,
+    policy: () => null,
+    routing: async () => "recipient_unproven" as const,
+    tainted: () => true,
+    trainingRecipient: () => null,
+  };
+}
+
+/** Why a turn did not start: its chat holds Google results that no recipient this host can name may receive (#5547). */
+export class GoogleHistoryRefused extends Error {
+  constructor(reason: string) {
+    super(
+      `This chat holds Google results, and this turn's model provider cannot be named or is not confirmed to receive them, so nothing was sent to it (${reason}).`,
+    );
+    this.name = "GoogleHistoryRefused";
+  }
+}
+
+/**
+ * A turn no relay carries sends its chat's history to a model provider the
+ * host cannot name (#5547), so a chat that holds Google results refuses it
+ * before it starts. One whose chat holds none starts as before.
+ */
+async function refuseUnrelayedGoogleHistory(run: TurnRun, bridge: BackendBridge): Promise<void> {
+  const history = run.host.googleHistory;
+  if (!history) return;
+  const refusal = await history.admit(historyTurn(run, bridge), historySessions(run));
+  if (refusal) throw new GoogleHistoryRefused(refusal.reason ?? refusal.code);
+}
+
+/**
  * A governed or strict Claude or pi turn gets its own proxy and the host
  * inference relay (#1665). Admission already refused a turn whose startup
  * view is not on managed native storage (#3314). The CLI's
@@ -346,9 +500,12 @@ export async function prepareRelayedEgress(
     throw new Error(
       "This turn's provider folders were admitted for a recipient its inference relay cannot enforce; retry the turn.",
     );
-  if (!governedHold || !relayed) return;
+  if (!governedHold || !relayed) return refuseUnrelayedGoogleHistory(run, bridge);
   const governance = host.activity?.governance,
     governanceWrites = host.activity?.governanceWrites;
+  const inferenceGate = host.googleHistory
+    ? googleHistoryGate(run, bridge, host.googleHistory)
+    : undefined;
   // The turn every relayed attempt and judge call is metered on, fixed now: a late report never lands on a later turn.
   const relayTurnId = turn.turnId;
   const observeAttempt = (attempt: ProviderRelayReceipt) => {
@@ -434,6 +591,9 @@ export async function prepareRelayedEgress(
         : {}),
     ...(host.activity?.governanceDb ? { governanceDb: host.activity.governanceDb } : {}),
     ...(extractionJudge ? { extractionJudge } : {}),
+    // Before each model request (#5547): the Google results the chat already holds reach the turn's recipient only
+    // under a confirmation for each account, asked for on screen first; the request is refused otherwise.
+    ...(inferenceGate ? { inferenceAdmission: inferenceGate } : {}),
   });
   // The worker reaches the network only through this proxy, which taints on
   // its first admitted connection: shell commands no longer pass through the
@@ -441,6 +601,8 @@ export async function prepareRelayedEgress(
   recorder?.setEgressProxied();
   const egress = held.turnEgress,
     hold = governedHold;
+  // The same check binds every relay this turn lends its model to (#5547 review F3): pi's web search included.
+  if (inferenceGate) setGoogleInferenceGate(bridge, inferenceGate);
   const safety = bridge.admissionSafety,
     signal = abortController.signal;
   const recorderCurrent = () =>
@@ -542,6 +704,24 @@ export async function prepareRelayedEgress(
     });
 }
 
+/**
+ * The relay's per-request check (#5547): the chats' markers read and decided again for each model request, and
+ * again, synchronously, at its dispatch (#5547 review F4).
+ */
+function googleHistoryGate(
+  run: TurnRun,
+  bridge: BackendBridge,
+  history: NonNullable<TurnRun["host"]["googleHistory"]>,
+): GoogleInferenceGate {
+  const turn = historyTurn(run, bridge);
+  const reason = (refusal: { code: string; reason: string | null } | null) =>
+    refusal ? (refusal.reason ?? refusal.code) : null;
+  return {
+    admit: async () => reason(await history.admit(turn, historySessions(run))),
+    holds: () => reason(history.holds(turn, historySessions(run))),
+  };
+}
+
 /** The request the backend's startTurn receives for this admitted turn. */
 export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge): StartTurnRequest {
   const {
@@ -587,6 +767,13 @@ export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge)
       ? {
           toolExecution: (toolUseId, path) =>
             host.journal!.toolExecuted(scopeTurnId, toolUseId, path),
+        }
+      : {}),
+    // Only a turn the host prepared a relay's egress for can have one to report (#5550).
+    ...(turnEgress
+      ? {
+          inferenceRelayOrigin: (origin: string, billing: BillingMode | null) =>
+            relayReported(run, origin, billing),
         }
       : {}),
     ...(governedHold

@@ -9,7 +9,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  GOOGLE_CONNECTING_MARKER,
   GOOGLE_GENERATION_FILE,
+  googleConnectIncomplete,
   readGoogleGeneration,
 } from "@schlessera/brain-common/internal/google-token";
 import { tempDirs } from "../../../tests/helpers/temp";
@@ -58,4 +60,33 @@ test.each([
   const home = temp("ithaca-generation-");
   writeFileSync(join(home, GOOGLE_GENERATION_FILE), text);
   expect(readGoogleGeneration(home)).toBeNull();
+});
+
+test("only the exact connecting marker is an incomplete connect, and it is no generation (#5594)", () => {
+  const home = temp("ithaca-generation-");
+  const path = join(home, GOOGLE_GENERATION_FILE);
+  expect(googleConnectIncomplete(home), "GOOGLE_NO_MARKER_IS_NO_CONNECT").toBe(false);
+  writeFileSync(path, `${GOOGLE_CONNECTING_MARKER}\n`);
+  expect(
+    [googleConnectIncomplete(home), readGoogleGeneration(home)],
+    "GOOGLE_CONNECTING_MARKER_IS_AN_INCOMPLETE_CONNECT",
+  ).toEqual([true, null]);
+  for (const text of [
+    `${FIRST}\n`,
+    GOOGLE_CONNECTING_MARKER,
+    `${GOOGLE_CONNECTING_MARKER}\n\n`,
+    ` ${GOOGLE_CONNECTING_MARKER}\n`,
+    "",
+  ]) {
+    writeFileSync(path, text);
+    expect(
+      googleConnectIncomplete(home),
+      `GOOGLE_NOT_THE_CONNECTING_MARKER ${JSON.stringify(text)}`,
+    ).toBe(false);
+  }
+  // A link to the connecting marker is not followed: unknown, as for the generation.
+  const linked = temp("ithaca-generation-");
+  writeFileSync(join(linked, "loom"), `${GOOGLE_CONNECTING_MARKER}\n`);
+  symlinkSync(join(linked, "loom"), join(linked, GOOGLE_GENERATION_FILE));
+  expect(googleConnectIncomplete(linked), "GOOGLE_LINKED_MARKER_IS_UNKNOWN").toBe(false);
 });

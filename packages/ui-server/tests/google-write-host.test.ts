@@ -44,6 +44,7 @@ import {
   safetyCatalogCreated,
   safetyProjection,
 } from "../src/governance/safety-store.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -141,6 +142,7 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     },
   );
   const host = createGoogleToolsHost({
+    training: TRAINING_CONFIRMED,
     credential: {
       status: async () => {
         throw new Error("No credential reads in write-engine tests");
@@ -845,7 +847,7 @@ test("google startup cleanup failure restricts writes until a retry restores rea
         if (failing) throw new Error("locked");
       },
       pruneExpiredInverses: async () => 0,
-      settleInterruptedInversesAtHostStart: async () => 0,
+      settleInterruptedInversesAtHostStart: async () => ({ settled: 0, unreadable: [] }),
     } as unknown as Parameters<typeof initializeGoogleWrites>[0],
     () => {},
   );

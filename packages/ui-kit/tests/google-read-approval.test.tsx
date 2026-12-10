@@ -33,6 +33,7 @@ import {
 } from "../fixtures/google-read-approvals.js";
 import {
   GoogleReadApprovalCard,
+  googleReadSettledName,
   type GoogleReadItem,
   type GoogleReadRequest,
 } from "../src/google/GoogleReadApprovalCard.js";
@@ -346,6 +347,43 @@ describe("the taint banner and the answered line", () => {
       both.querySelector("[data-google-answered-line]")?.textContent,
       "an answer given here wins",
     ).toMatch(/^Allowed once · /);
+  });
+});
+
+describe("a settled card's name (#5588)", () => {
+  test("says the outcome in the line's own words, then what was read: never the question it asked", () => {
+    const cases: [GoogleReadRequest, Parameters<typeof googleReadSettledName>[1], string][] = [
+      [threadRead, { choice: "ALLOW_ONCE" }, "Google read approval: allowed once, read thread"],
+      [
+        searchRead,
+        { choice: "ALLOW_ONCE", forSession: true },
+        "Google read approval: allowed for this session, mail search",
+      ],
+      [threadRead, { choice: "DENY_ONCE" }, "Google read approval: not allowed, read thread"],
+      [
+        threadRead,
+        { choice: "ALLOW_RESOURCE_ALWAYS" },
+        "Google read approval: always allowed this thread, read thread",
+      ],
+      [threadRead, "answered", "Google read approval: answered on another device, read thread"],
+      [searchRead, "expired", "Google read approval: ended without an answer, mail search"],
+      // A value Brain does not know is named by Google's label, as the line quotes it, its hidden character spoken.
+      [
+        unknownChoiceLabelled,
+        { choice: "ALLOW_DOMAIN_ALWAYS" },
+        "Google read approval: chose Always allow mail from hidden character: right-to-left override example.ithaca, read thread",
+      ],
+      [
+        unknownChoiceBare,
+        { choice: "ALLOW_TEAM_ALWAYS" },
+        "Google read approval: chose ALLOW_TEAM_ALWAYS, read thread",
+      ],
+    ];
+    for (const [request, settled, name] of cases)
+      expect(
+        googleReadSettledName(request, settled),
+        `SETTLED_NAME: ${JSON.stringify(settled)}`,
+      ).toBe(name);
   });
 });
 

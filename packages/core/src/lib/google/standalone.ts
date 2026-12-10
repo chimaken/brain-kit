@@ -1,4 +1,12 @@
-/** Standalone glue over the same token session, MCP reads and writes, decisions and projections as the host. */
+/**
+ * Standalone glue over the same token session, MCP reads and writes,
+ * decisions and projections as the host. A disconnect kept in the home
+ * (#5571), the host's or this command's own, closes Google for every later
+ * command until a connect completes: status reports it, and no read or write
+ * reaches Google. So does a connect that started replacing the token and has
+ * not published its connection (`connect_incomplete`, #5594), whichever grant
+ * the file holds.
+ */
 import {
   chmodSync,
   closeSync,
@@ -36,15 +44,28 @@ import {
   googleBrainId,
   googleLedgerPath,
   openGoogleLedger,
+  unknownGmailModifyInverse,
 } from "@schlessera/brain-common/internal/google-ledger";
 import { acquireLock } from "../compute/lock.js";
 import {
   createGoogleTokenReader,
   createGoogleTokenSession,
+  googleConnectIncomplete,
   GOOGLE_GMAIL_WRITE_SCOPE,
+  googleHomePurgeNames,
+  GOOGLE_MANUAL_REVOKE_URL,
   GOOGLE_TOKEN_FILE,
   googleTokenKeyProblem,
+  purgeGoogleHome,
+  readGoogleDisconnectIntent,
+  readGoogleGeneration,
+  readGoogleRevocation,
+  readGoogleTokenFile,
+  revokeGoogleGrant,
+  writeGoogleDisconnectIntent,
+  writeGoogleRevocation,
   type GoogleTokenFetch,
+  type GoogleTokenReader,
 } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
@@ -57,7 +78,14 @@ import {
   googleScopeDifference,
   type GoogleOAuthDeps,
 } from "./oauth.js";
-import { googleApproval, googleTerminal, type GoogleTerminal } from "./approval.js";
+import {
+  googleApproval,
+  googleDisconnectConfirm,
+  googleTerminal,
+  type GoogleDisconnectConfirm,
+  type GoogleDisconnectPlan,
+  type GoogleTerminal,
+} from "./approval.js";
 
 export type GoogleReadCommand =
   | "gmail.search"
@@ -69,6 +97,7 @@ type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.draft.sen
 type GoogleCliOperation =
   | "status"
   | "connect"
+  | "disconnect"
   | "approvals"
   | "revoke"
   | GoogleReadCommand
@@ -116,6 +145,27 @@ interface GoogleStatus {
     warning: string | null;
   };
   connectedAt: string | null;
+  /**
+   * Why the account is restricted after Google refused its refresh as revoked
+   * (#5124), or null. `record_unreadable`: a kept record is there but cannot
+   * be read, which restricts too. Connect clears it.
+   */
+  revocation: {
+    cause: "refresh_refused" | "record_unreadable";
+    at: string | null;
+    kept: boolean;
+  } | null;
+  /**
+   * The owner's disconnect kept in the home (#5571), or null. While it is
+   * there, readable or not, the reason is `disconnected` and no command
+   * reaches Google; connect clears it. `cause` names a step the disconnect
+   * did not finish, or `record_unreadable`.
+   */
+  disconnect: {
+    phase: "started" | "ended" | null;
+    cause: "revocation_failed" | "token_not_removed" | "record_unreadable" | null;
+    at: string | null;
+  } | null;
   policy: {
     status: GovernancePolicyCheck["status"];
     enabled: boolean;
@@ -136,7 +186,11 @@ export interface StandaloneGoogleOptions {
   fetch?: McpFetch;
   tokenFetch?: GoogleTokenFetch;
   terminal?: GoogleTerminal | null;
+  /** Disconnect's confirmation; null answers that nobody can be asked. Default the controlling terminal. */
+  confirm?: GoogleDisconnectConfirm | null;
   stderr?: (line: string) => void;
+  /** @internal Test-only: the token file reader, so a test can see disconnect drop its decrypted record (#5571). Production creates its own. */
+  tokenReader?: GoogleTokenReader;
 }
 export interface GoogleConnectInput {
   address?: string;
@@ -145,10 +199,46 @@ export interface GoogleConnectInput {
   authUrl?: string;
   credentials?: string;
 }
+/** What `brain google disconnect` cannot reach. */
+export const GOOGLE_STANDALONE_UNREACHABLE = [
+  "provider_copies",
+  "backups",
+  "exports",
+  "note_history",
+  "command_output",
+] as const;
+/** `brain google disconnect`'s data (#5124). */
+export interface GoogleDisconnectData {
+  /**
+   * `complete`, `revocation_failed` (the home is empty, but the grant may stand at Google), or `partial` (a file stayed, or the
+   * disconnect could not be kept in the home: `intent: "failed"`, #5571).
+   */
+  status: "complete" | "revocation_failed" | "partial";
+  account: string | null;
+  home: string;
+  revocation: {
+    state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed";
+    reason: string | null;
+    manualStep: string | null;
+  };
+  token: "removed" | "absent" | "failed";
+  /**
+   * Whether the disconnect is kept in the home (#5571), so every later
+   * command refuses until a connect completes: `kept`, `failed` when it could
+   * not be written (the disconnect is then `partial`), or null when there is
+   * no home to keep it in.
+   */
+  intent: "kept" | "failed" | null;
+  removed: string[];
+  failed: { name: string; code: string }[];
+  unreachable: string[];
+}
 export interface StandaloneGoogle {
   write(operation: GoogleWriteCommand, input: unknown): Promise<GoogleEnvelope>;
   status(): Promise<GoogleEnvelope>;
   connect(input: GoogleConnectInput): Promise<GoogleEnvelope>;
+  /** Revokes the grant, then empties the standalone home, after the owner confirms or with `yes`. Refuses a host home. */
+  disconnect(input: { yes: boolean }): Promise<GoogleEnvelope>;
   read(operation: GoogleReadCommand, input: unknown): Promise<GoogleEnvelope>;
 }
 /** The tool each standalone write command validates its input with. */
@@ -260,7 +350,7 @@ async function writeLock(path: string) {
 export function createStandaloneGoogle(options: StandaloneGoogleOptions): StandaloneGoogle {
   const env = options.env ? resolveEnv(options.env as NodeJS.ProcessEnv) : resolveEnv();
   const selection = selectGoogleHome(env.google),
-    reader = createGoogleTokenReader();
+    reader = options.tokenReader ?? createGoogleTokenReader();
   const key = selection.kind === "host" ? env.google.hostTokenKey : env.google.tokenKey;
   const keyName =
     selection.kind === "host" ? "BRAIN_UI_GOOGLE_TOKEN_KEY" : "BRAIN_GOOGLE_TOKEN_KEY";
@@ -290,6 +380,26 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       problem = googleTokenKeyProblem(key);
     const loaded = home.ok && !problem ? await reader.read(home.path, key!) : null;
     const record = loaded?.ok ? loaded.record : null;
+    // A refusal kept beside the token restricts after a restart too; one that cannot be read restricts as well (#5124).
+    const kept = record && home.ok ? readGoogleRevocation(home.path, record) : null;
+    const revocation: GoogleStatus["revocation"] =
+      kept?.state === "revoked"
+        ? { cause: "refresh_refused", at: kept.revocation.at, kept: true }
+        : kept?.state === "unknown"
+          ? { cause: "record_unreadable", at: null, kept: true }
+          : record && session.revoked(record)
+            ? { cause: "refresh_refused", at: null, kept: false }
+            : null;
+    // The owner's disconnect, kept in the home: it closes Google whatever the token file holds (#5571).
+    const intent = home.ok ? readGoogleDisconnectIntent(home.path) : null;
+    const disconnect: GoogleStatus["disconnect"] =
+      intent?.state === "kept"
+        ? { phase: intent.intent.phase, cause: intent.intent.cause, at: intent.intent.at }
+        : intent?.state === "unknown"
+          ? { phase: null, cause: "record_unreadable", at: null }
+          : null;
+    // A connect that has not published its connection (#5594): its token, or the one before it, is not used yet.
+    const connecting = home.ok && googleConnectIncomplete(home.path);
     const required = googleReadScopes(policy.services),
       granted = record?.scopes ?? [];
     const { missing } = googleScopeDifference(granted, required),
@@ -304,12 +414,16 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
             ? "service_not_enabled"
             : !home.ok
               ? home.reason
-              : (problem ??
-                (loaded && !loaded.ok ? loaded.reason : null) ??
-                (record && !googleAccountsMatch(policy.account, record.account.email)
-                  ? "account_mismatch"
-                  : null) ??
-                (missing.length ? "scopes_missing" : null));
+              : disconnect
+                ? "disconnected"
+                : (problem ??
+                  (loaded && !loaded.ok ? loaded.reason : null) ??
+                  (record && !googleAccountsMatch(policy.account, record.account.email)
+                    ? "account_mismatch"
+                    : null) ??
+                  (revocation ? "revoked" : null) ??
+                  (missing.length ? "scopes_missing" : null) ??
+                  (connecting ? "connect_incomplete" : null));
     const data: GoogleStatus = {
       state: reason ? "unavailable" : "available",
       reason,
@@ -344,6 +458,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           : null,
       },
       connectedAt: record?.connectedAt ?? null,
+      revocation,
+      disconnect,
       policy: {
         status: check.status,
         enabled: policy.enabled,
@@ -363,6 +479,22 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         : { ok: false, reason: data.reason ?? "token_missing" };
     },
     ...(options.tokenFetch ? { fetch: options.tokenFetch } : {}),
+    // Google refused the grant: kept beside the token, so the next command makes no Google call either.
+    persistRevocation: (record) => {
+      const check = homeCheck();
+      if (!check.ok) throw new Error(check.reason);
+      writeGoogleRevocation(check.path, record, new Date());
+    },
+    report: (event) => {
+      if (event.kind === "revoked")
+        try {
+          stderr(
+            "Google refused to refresh the connected account's access: it was revoked. Run brain google disconnect, or connect again.",
+          );
+        } catch {
+          /* Diagnostic only. */
+        }
+    },
   });
   return {
     /**
@@ -467,10 +599,20 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         ledger = openGoogleLedger(path);
         // Under the lock no other standalone write runs, and this one has no row yet: every prepared row died before it settled (#5520, #5577).
         const interrupted = ledger.settleInterruptedStandalone();
-        if (interrupted > 0) {
+        if (interrupted.settled > 0) {
           try {
             stderr(
-              `Google writes: settled ${interrupted} interrupted Gmail ${interrupted === 1 ? "write" : "writes"} as unknown.`,
+              `Google writes: settled ${interrupted.settled} interrupted Gmail ${interrupted.settled === 1 ? "write" : "writes"} as unknown.`,
+            );
+          } catch {
+            /* An owner diagnostic cannot change the write. */
+          }
+        }
+        // One unreadable record stops nothing: it is kept as stored and named once (#5592).
+        for (const unreadable of interrupted.unreadable) {
+          try {
+            stderr(
+              `Google writes: interrupted Gmail write ${unreadable} has an unreadable record; it was settled unknown with its record kept as stored.`,
             );
           } catch {
             /* An owner diagnostic cannot change the write. */
@@ -624,13 +766,20 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           // A modify whose messages already held the change sent nothing: there is no change to claim.
           if (!dispatched) return refusal(operation, "recording_unavailable", UNRECORDED_NOOP);
           // Google confirmed the change: its record stays unknown where it still can, never executable, with what Google
-          // confirmed, and the answer keeps the draft's id (#5577).
+          // confirmed, and the answer keeps the draft's id (#5577). A modify keeps every message Google confirmed changed,
+          // the last one's included when its own record failed too (#5592).
           const draftId = result.inverseResult?.id;
+          const earned =
+            "message_ids" in result.result
+              ? (unknownGmailModifyInverse(prepared.inverse.inverse, result.result.message_ids) ??
+                undefined)
+              : undefined;
           try {
             ledger.settleStandalone(
               id,
               "unknown",
               draftId ? { id: draftId, verified: false } : undefined,
+              earned,
             );
           } catch {
             /* No row is left to keep it: the answer still says the undo record is missing. */
@@ -725,6 +874,167 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
               "Google connect could not finish. Check the home and client file, then start again.",
             );
       }
+    },
+    async disconnect({ yes }) {
+      if (selection.kind === "host")
+        return refusal(
+          "disconnect",
+          "host_home",
+          "BRAIN_UI_GOOGLE_HOME is the server's home: its chats and stores are out of this command's reach. " +
+            "Disconnect through the server's disconnect action (POST /api/google/disconnect), which revokes the grant, removes the token and purges the server's Google data.",
+        );
+      const check = homeCheck();
+      if (!check.ok)
+        return refusal(
+          "disconnect",
+          check.reason,
+          `${check.detail} Fix the home's placement or permissions, then disconnect again.`,
+        );
+      const problem = googleTokenKeyProblem(key);
+      // No token file means nothing to revoke, whatever the key: only a file that does not open is a failure.
+      const stored = check.exists && existsSync(join(check.path, GOOGLE_TOKEN_FILE));
+      const read = stored && !problem ? await readGoogleTokenFile(check.path, key!) : null;
+      const record = read?.ok ? read.record : null;
+      // Only a definite revocation of this grant sends nothing. A record that cannot be read still restricts reads, but it proves
+      // nothing about the grant at Google, so the grant is revoked as any other is.
+      const kept = record ? readGoogleRevocation(check.path, record) : null;
+      const already = !!record && (kept?.state === "revoked" || session.revoked(record));
+      const files = check.exists ? googleHomePurgeNames(check.path) : [];
+      const revoke: GoogleDisconnectPlan["revoke"] =
+        record && !already
+          ? { will: true }
+          : {
+              will: false,
+              why: already
+                ? "Google already refused this grant"
+                : !stored || (read?.ok === false && read.reason === "token_missing")
+                  ? "no token is stored"
+                  : `the token cannot be opened: ${problem ?? (read && !read.ok ? read.reason : "unknown")}`,
+            };
+      const plan: GoogleDisconnectPlan = {
+        account: record?.account.email ?? null,
+        home: check.path,
+        files,
+        revoke,
+        unreachable: [...GOOGLE_STANDALONE_UNREACHABLE],
+      };
+      if (!yes) {
+        const confirm = options.confirm === undefined ? googleDisconnectConfirm : options.confirm;
+        let answer: boolean | null = null;
+        try {
+          answer = confirm ? await confirm(plan) : null;
+        } catch {
+          answer = null;
+        }
+        if (answer === null)
+          return {
+            ok: false,
+            operation: "disconnect",
+            error: {
+              code: "invalid_input",
+              reason: "confirmation_required",
+              message:
+                "Disconnect deletes the stored token and revokes its access. Confirm it on a terminal, or pass --yes. Nothing was changed.",
+            },
+          };
+        if (!answer)
+          return {
+            ok: false,
+            operation: "disconnect",
+            error: {
+              code: "approval_declined",
+              reason: "declined",
+              message: "Disconnect was not confirmed. Nothing was changed.",
+            },
+          };
+      }
+      // Kept before anything is revoked or removed (#5571): every later command refuses until a connect completes.
+      const generation = check.exists ? readGoogleGeneration(check.path) : null;
+      const connection =
+        generation !== null && /^[a-f0-9]{32}$/.test(generation) ? generation : null;
+      let intent: GoogleDisconnectData["intent"] = null;
+      if (check.exists) {
+        try {
+          writeGoogleDisconnectIntent(
+            check.path,
+            { connection, phase: "started", cause: null },
+            new Date(),
+          );
+          intent = "kept";
+        } catch {
+          intent = "failed";
+        }
+      }
+      let revocation: GoogleDisconnectData["revocation"];
+      if (already) revocation = { state: "already_revoked", reason: null, manualStep: null };
+      else if (!record) {
+        const missing = !stored || (read?.ok === false && read.reason === "token_missing");
+        revocation = missing
+          ? { state: "no_token", reason: null, manualStep: null }
+          : {
+              state: "failed",
+              reason: problem ?? (read && !read.ok ? read.reason : "token_unreadable"),
+              manualStep: `Remove brain-kit's access by hand at ${GOOGLE_MANUAL_REVOKE_URL}.`,
+            };
+      } else {
+        const revoked = await revokeGoogleGrant(
+          record,
+          options.oauth?.fetch ? { fetch: options.oauth.fetch } : {},
+        );
+        revocation = revoked.ok
+          ? { state: revoked.state, reason: null, manualStep: null }
+          : {
+              state: "failed",
+              reason: revoked.reason,
+              manualStep: `Remove brain-kit's access by hand at ${GOOGLE_MANUAL_REVOKE_URL}.`,
+            };
+      }
+      // Awaited work happened: the home is checked again before anything in it is removed.
+      const still = homeCheck();
+      const purged = still.ok
+        ? still.exists
+          ? purgeGoogleHome(still.path)
+          : { token: "absent" as const, removed: [], failed: [] }
+        : { token: "failed" as const, removed: [], failed: [{ name: ".", code: still.reason }] };
+      // The kept disconnect says how its home step ended; a failure to say so leaves `started`, which restricts all the same.
+      if (intent === "kept" && still.ok) {
+        const cause =
+          purged.token === "failed"
+            ? ("token_not_removed" as const)
+            : revocation.state === "failed"
+              ? ("revocation_failed" as const)
+              : null;
+        try {
+          writeGoogleDisconnectIntent(
+            still.path,
+            { connection, phase: "ended", cause },
+            new Date(),
+          );
+        } catch {
+          /* `started` stays, and restricts. */
+        }
+      }
+      // Nothing the account gave stays in this process: the session's tokens and the reader's decrypted record.
+      session.forget();
+      reader.forget();
+      // A disconnect that could not be kept in the home is not done: a later command would not know of it.
+      const local = purged.token !== "failed" && purged.failed.length === 0 && intent !== "failed";
+      const data: GoogleDisconnectData = {
+        status: !local
+          ? "partial"
+          : revocation.state === "failed"
+            ? "revocation_failed"
+            : "complete",
+        account: record?.account.email ?? null,
+        home: check.path,
+        revocation,
+        token: purged.token,
+        intent,
+        removed: purged.removed,
+        failed: purged.failed,
+        unreachable: [...GOOGLE_STANDALONE_UNREACHABLE],
+      };
+      return { ok: true, operation: "disconnect", data };
     },
     async read(operation, input) {
       const check = checkGovernancePolicy(options.root),

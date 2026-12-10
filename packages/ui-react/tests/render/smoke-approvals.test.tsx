@@ -1652,10 +1652,12 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
    * follows, where focus goes once the card is answered. With `chat`, the owner has that saved chat
    * open (#5392): its frames carry its id and its answers name it, as `ChatPage.handleToolApproval`
    * does; without, the draft. `reconnect` closes the socket under the page and connects again;
-   * `socket` is the current one, and `sent` reads every socket the card has had.
+   * `socket` is the current one, and `sent` reads every socket the card has had. `"page"` draws the
+   * real `ChatPage` instead (#5405), which answers through its own `handleToolApproval` and draws its
+   * own composer; `composer` then adds nothing. `next` is the composer focus moves on to.
    */
   function subagentCard(
-    location: "main" | "transcript" | "subagent",
+    location: "main" | "transcript" | "subagent" | "page",
     composer = false,
     chat: string | null = null,
   ) {
@@ -1759,9 +1761,13 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     }
     const view = render(
       <BrainUiProvider root={root}>
-        <Pending />
+        {location === "page" ? <ChatPage /> : <Pending />}
       </BrainUiProvider>,
     );
+    const next = () =>
+      location === "page"
+        ? view.container.querySelector<HTMLElement>("[data-composer] textarea")!
+        : view.getByLabelText("continue");
     const sent = () =>
       sockets()
         .flatMap((s) => s.sent)
@@ -1783,6 +1789,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       raise,
       sent,
       reconnect,
+      next,
       get socket() {
         return current();
       },
@@ -1793,6 +1800,223 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       },
     };
   }
+
+  // #5127: Brain's training warning arrives as a `google` card with `request: "training"`. It answers Proceed
+  // (`tool_approval` with exactly `{ choice: "PROCEED" }`) or Don't send (`tool_denial`), from the transcript
+  // and the step's drill-in alike, and the transcript's card settles to one line saying which.
+  test("Brain's training warning answers Proceed or Don't send, and settles to one line (#5127)", () => {
+    const WARNING = {
+      request: "training",
+      recipient: {
+        kind: "model",
+        backend: "claude",
+        origin: "https://api.anthropic.com",
+        billing: "subscription",
+        vendor: "anthropic",
+      },
+      account: "odysseus@example.com",
+    };
+    const TRAINING_ID = "google-training-loom";
+    for (const [name, frame, line] of [
+      [
+        "Proceed: Anthropic does not train on my data",
+        {
+          type: "tool_approval",
+          toolUseId: TRAINING_ID,
+          turnId: "turn-ithaca",
+          updatedInput: { choice: "PROCEED" },
+          channel: "card",
+        },
+        "Confirmed · Gmail to Anthropic · odysseus@example.com",
+      ],
+      [
+        "Don't send, nothing reaches Google",
+        {
+          type: "tool_denial",
+          toolUseId: TRAINING_ID,
+          turnId: "turn-ithaca",
+          message: "Denied by user",
+          channel: "card",
+        },
+        "Not sent · Gmail to Anthropic · odysseus@example.com",
+      ],
+    ] as const)
+      for (const location of ["main", "subagent"] as const) {
+        const card = subagentCard(location);
+        try {
+          card.raise(TRAINING_ID, "step-loom", WARNING);
+          expect(
+            card.view.container.querySelectorAll("[data-google-training-warning]"),
+            `TRAINING_CARD_DRAWN ${location}`,
+          ).toHaveLength(1);
+          expect(
+            card.view.container.querySelectorAll("[data-google-read-approval]"),
+            "it is not drawn as Google's read card",
+          ).toHaveLength(0);
+          fireEvent.click(card.view.getByRole("button", { name }));
+          expect(card.sent(), `TRAINING_FRAME ${location} ${name}`).toEqual([frame]);
+          if (location === "main")
+            expect(
+              card.view.container.querySelector("[data-google-training-line]")?.textContent,
+              `TRAINING_ANSWERED_LINE ${name}`,
+            ).toBe(line);
+        } finally {
+          card.done();
+        }
+      }
+    // The Actions pane builds the same Proceed frame, and nothing for a value the warning does not offer.
+    const tool = {
+      id: TRAINING_ID,
+      name: "brain_google_gmail_read",
+      input: WARNING,
+      inputJson: JSON.stringify(WARNING),
+      status: "pending_approval",
+      approvalKind: "google",
+      approvalTurnId: "turn-ithaca",
+    } as unknown as ToolCall;
+    expect(
+      approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "PROCEED" }).frame,
+      "TRAINING_ACTIONS_FRAME",
+    ).toEqual({
+      type: "tool_approval",
+      toolUseId: TRAINING_ID,
+      updatedInput: { choice: "PROCEED" },
+      turnId: "turn-ithaca",
+      channel: "card",
+    });
+    expect(
+      approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "ALLOW_ONCE" })
+        .frame,
+      "TRAINING_ACTIONS_REFUSES_READ_VALUES",
+    ).toBeNull();
+    expect(
+      approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, {
+        choice: "PROCEED",
+        forSession: true,
+      }).frame,
+    ).toBeNull();
+  });
+
+  // #5126: Brain's note card arrives as a `google` card with `request: "note_body"`. It answers Write it once
+  // (`tool_approval` with exactly `{ choice: "WRITE_ONCE" }`) or Don't write (`tool_denial`), from the transcript
+  // and the step's drill-in alike, and the transcript's card settles to one line saying which.
+  test("Brain's note card answers Write it once or Don't write, and settles to one line (#5126)", () => {
+    const LETTER =
+      "Telemachus, the ship is provisioned and the crew will be at the harbour at first light.";
+    const NOTE = {
+      request: "note_body",
+      check: "copy",
+      path: "notes/voyage-to-pylos.md",
+      words: 112,
+      preview: [{ field: "content", text: `# Voyage\n\n${LETTER}` }],
+      omitted: 0,
+    };
+    const NOTE_ID = "google-note-loom";
+    for (const [name, frame, line] of [
+      [
+        "Write it once: this whole mail goes into the note",
+        {
+          type: "tool_approval",
+          toolUseId: NOTE_ID,
+          turnId: "turn-ithaca",
+          updatedInput: { choice: "WRITE_ONCE" },
+          channel: "card",
+        },
+        "Written · Whole mail · notes/voyage-to-pylos.md",
+      ],
+      [
+        "Don't write, nothing enters your brain",
+        {
+          type: "tool_denial",
+          toolUseId: NOTE_ID,
+          turnId: "turn-ithaca",
+          message: "Denied by user",
+          channel: "card",
+        },
+        "Not written · Whole mail · notes/voyage-to-pylos.md",
+      ],
+    ] as const)
+      for (const location of ["main", "subagent"] as const) {
+        const card = subagentCard(location);
+        try {
+          card.raise(NOTE_ID, "step-loom", NOTE);
+          expect(
+            card.view.container.querySelectorAll("[data-google-note-card]"),
+            `NOTE_CARD_DRAWN ${location}`,
+          ).toHaveLength(1);
+          // The card shows the exact write it asks about (review F6), wherever it is drawn.
+          expect(
+            card.view.container.querySelector(
+              "[data-google-note-preview] [data-google-note-part-text]",
+            )?.textContent,
+            `NOTE_PREVIEW_DRAWN ${location}`,
+          ).toBe(`# Voyage\n\n${LETTER}`);
+          expect(
+            card.view.container.querySelectorAll(
+              "[data-google-read-approval], [data-google-training-warning]",
+            ),
+            "it is not drawn as another Google card",
+          ).toHaveLength(0);
+          fireEvent.click(card.view.getByRole("button", { name }));
+          expect(card.sent(), `NOTE_FRAME ${location} ${name}`).toEqual([frame]);
+          if (location === "main")
+            expect(
+              card.view.container.querySelector("[data-google-note-line]")?.textContent,
+              `NOTE_ANSWERED_LINE ${name}`,
+            ).toBe(line);
+        } finally {
+          card.done();
+        }
+      }
+    // The Actions pane builds the same frame, and nothing for a value the note card does not offer.
+    const tool = {
+      id: NOTE_ID,
+      name: "Write",
+      input: NOTE,
+      inputJson: JSON.stringify(NOTE),
+      status: "pending_approval",
+      approvalKind: "google",
+      approvalTurnId: "turn-ithaca",
+    } as unknown as ToolCall;
+    // The Actions pane draws the same card, the write included.
+    const pane = render(
+      <ApprovalCard tool={tool} origin="this conversation" keys onDecide={() => {}} />,
+    );
+    try {
+      expect(
+        pane.container.querySelector(
+          "[data-google-note-card] [data-google-note-preview] [data-google-note-part-text]",
+        )?.textContent,
+        "NOTE_PREVIEW_DRAWN actions",
+      ).toBe(`# Voyage\n\n${LETTER}`);
+      expect(
+        pane.container.querySelector("[data-google-note-preview]")?.getAttribute("tabindex"),
+        "NOTE_PREVIEW_KEYBOARD_REACHABLE actions",
+      ).toBe("0");
+    } finally {
+      pane.unmount();
+    }
+    expect(
+      approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "WRITE_ONCE" }).frame,
+      "NOTE_ACTIONS_FRAME",
+    ).toEqual({
+      type: "tool_approval",
+      toolUseId: NOTE_ID,
+      updatedInput: { choice: "WRITE_ONCE" },
+      turnId: "turn-ithaca",
+      channel: "card",
+    });
+    expect(
+      approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "PROCEED" }).frame,
+      "NOTE_ACTIONS_REFUSES_OTHER_VALUES",
+    ).toBeNull();
+    expect(
+      approvalOutcome(tool, NOTE_ID, true, undefined, undefined, {
+        choice: "WRITE_ONCE",
+        forSession: true,
+      }).frame,
+    ).toBeNull();
+  });
 
   test("a Google read raised during a subagent step is answerable in its drill-in (#5288)", () => {
     const card = subagentCard("subagent");
@@ -2427,7 +2651,9 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
    * plain denial carries the restored record's turn (`approvalOutcome`);
    * answer a card another open chat raised, which `decideApproval` resolves
    * on that chat's buffer and whose frame carries the turn the client echoes
-   * from the request it received; and answer a card in a turn shell.
+   * from the request it received; and answer a card in a turn shell. The
+   * #5405 row answers another chat's card that a reconnect's history replay
+   * kept, which keeps no turn, after the reconnect left the SDK none to echo.
    */
   const REFUSED_ACTIONS_ANSWERS: ReadonlyArray<{
     /** The row's tag in every assertion name. */
@@ -2447,6 +2673,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     shell?: { turnId: string };
     /** Raised by this other saved chat, open on this device but not in view, while its turn runs (#5392). */
     chat?: string;
+    /**
+     * With `chat`: restored with its turn, then kept by the history replay that follows a reconnect, which holds
+     * the drawn text and not the card (#5405, C2). `mergeLive` keeps the drawn copy, and the card keeps no turn.
+     */
+    reconciled?: true;
     frame: Extract<PermissionReply, { type: "tool_approval" | "tool_denial" }>;
     status: "approved" | "denied";
     answer: { choice: string; forSession?: boolean } | undefined;
@@ -2841,6 +3072,24 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       answer: { choice: "ALLOW_ONCE" },
       receipt: { text: "Allowed once", target: "brain_google_gmail_read", effect: "google_read" },
     },
+    {
+      row: "Actions another chat reconciled ALLOW_RESOURCE_ALWAYS",
+      control: "Always allow this thread, Google account",
+      input: READ,
+      chat: "sparta00",
+      reconciled: true,
+      title:
+        "the Actions pane keeps another chat's Google read card a reconnect's history replay kept, and its focus, when an answer cannot be sent, and the retry names no turn (#5405)",
+      frame: {
+        type: "tool_approval",
+        toolUseId: ID,
+        updatedInput: { choice: "ALLOW_RESOURCE_ALWAYS" },
+        channel: "card",
+      },
+      status: "approved",
+      answer: { choice: "ALLOW_RESOURCE_ALWAYS" },
+      receipt: { text: "Always allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
   ];
 
   for (const row of REFUSED_ACTIONS_ANSWERS)
@@ -2859,7 +3108,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       const release = root.connection.connect();
       let page: ReturnType<typeof render> | undefined;
       try {
-        const socket = PageSocket.instances.at(-1)!;
+        const first = PageSocket.instances.at(-1)!;
+        // The page's socket: a new one once a reconnect has replaced it (#5405).
+        let socket = first;
+        /** With `reconciled`: the drawn message's id, and the turn the card was restored with, before the reconnect. */
+        let drawn: string | undefined, restoredTurn: string | undefined;
         // 1. The row's Google read card, then a second approval card for focus to move on to.
         act(() => {
           socket.open();
@@ -2879,6 +3132,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
               ...scope,
             });
             root.connection.flushChatDeltas();
+            // #5405, C2: the turn's message is history by the time the host delivers the card (#1259), so it is restored with its request's turn.
+            if (row.reconciled) chat.finishAssistantMessage(row.chat);
             socket.deliver({
               type: "tool_approval_request",
               toolUseId: ID,
@@ -2888,6 +3143,31 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
               description: "Allow Google to complete this mail read?",
               ...scope,
             });
+            if (row.reconciled) {
+              const buffer = root.stores.chat.getState().buffers[row.chat]!;
+              drawn = buffer.messages.at(-1)!.id;
+              restoredTurn = buffer.messages
+                .flatMap((m) => m.toolCalls)
+                .find((t) => t.id === ID)?.approvalTurnId;
+              // The socket closes under the page and the page connects again: the SDK forgets every request's turn.
+              socket.close();
+              root.connection.reconnectNow();
+              socket = PageSocket.instances.at(-1)!;
+              socket.open();
+              // The host replays the chat's history, which holds the drawn text and not the card.
+              socket.deliver({
+                type: "session_history",
+                sessionId: row.chat,
+                messages: [
+                  {
+                    role: "assistant",
+                    content: "Reading the loom thread for Sparta.",
+                    toolCalls: [],
+                    turnId: "turn-sparta",
+                  },
+                ],
+              });
+            }
           } else if (row.fromStore)
             chat.requestToolApproval(
               chat.activeSessionId,
@@ -2993,10 +3273,33 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
             ),
             named("the card is not the draft's"),
           ).toBe(false);
-          expect(
-            tool().restored,
-            named("the other chat's card is live, not restored"),
-          ).toBeUndefined();
+          if (row.reconciled) {
+            expect(
+              socket !== first && PageSocket.instances.at(-1) === socket,
+              named("the page connected again on a new socket"),
+            ).toBe(true);
+            expect(
+              restoredTurn,
+              named("the card was restored with the turn its request named"),
+            ).toBe("turn-sparta");
+            const kept = holder().messages;
+            expect(
+              kept.length === 1 && kept[0]!.id === drawn,
+              named("GOOGLE_ACTIONS_REPLAY_KEEPS_THE_DRAWN_MESSAGE"),
+            ).toBe(true);
+            expect(tool().status, named("the replay keeps the card pending")).toBe(
+              "pending_approval",
+            );
+            expect(tool().restored, named("the kept card is marked restored")).toBe(true);
+            expect(
+              tool().approvalTurnId,
+              named("GOOGLE_ACTIONS_KEPT_CARD_HAS_NO_TURN"),
+            ).toBeUndefined();
+          } else
+            expect(
+              tool().restored,
+              named("the other chat's card is live, not restored"),
+            ).toBeUndefined();
           expect(cards[0]!.textContent, named("the card names the chat that raised it")).toContain(
             `session ${row.chat}`,
           );
@@ -3120,10 +3423,15 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
    * in the drill-in by key and on a restored card; answer in a saved chat;
    * answer a card in a turn shell; and answer a card that a reconnect's
    * history replay kept (`mergeLive`), which keeps no turn of its own, after
-   * the reconnect left the SDK no turn to echo.
+   * the reconnect left the SDK no turn to echo. The #5405 rows answer such a
+   * card once the host has announced it again, which the store's holder
+   * branch of `requestToolApproval` keeps restored and gives the new
+   * request's turn; and answer a card on the real `ChatPage`, whose own
+   * `handleToolApproval` tells the card whether its answer was refused.
    */
   const REFUSED_CARD_ANSWERS: ReadonlyArray<{
-    surface: "transcript" | "drill-in";
+    /** `"chat page"` draws the real `ChatPage` (#5405), whose transcript draws the card. */
+    surface: "transcript" | "drill-in" | "chat page";
     /** The row's tag in every assertion name, after its surface. */
     row: string;
     title: string;
@@ -3147,6 +3455,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
      * so `mergeLive` keeps the drawn copy, or more, so it keeps the history's.
      */
     reconciled?: keyof typeof RECONCILED_TEXT;
+    /**
+     * Once the replay kept it, the host announces the card again with this turn (#5405, C1). The store already
+     * holds it, so its holder branch of `requestToolApproval` answers: the card stays restored and takes the turn.
+     */
+    again?: string;
     frame: Extract<PermissionReply, { type: "tool_approval" | "tool_denial" }>;
     status: "approved" | "denied";
     answer: { choice: string; forSession?: boolean } | undefined;
@@ -3682,13 +3995,56 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       answer: { choice: "ALLOW_TOOL_ALWAYS" },
       line: `Always allowed reading any thread${LINE_AFTER}`,
     },
+    {
+      surface: "transcript",
+      row: "saved chat reconciled, announced again, ALLOW_RESOURCE_ALWAYS",
+      control: "Always allow this thread, Google account",
+      input: READ,
+      chat: "ithaca00",
+      reconciled: "drawn",
+      again: "turn-ithaca",
+      title:
+        "a saved chat's transcript keeps a Google read card the host announced again after a reconnect's history replay kept it, and its focus, when an answer cannot be sent, and the retry carries the turn the new request named (#5405)",
+      frame: {
+        type: "tool_approval",
+        toolUseId: ID,
+        turnId: "turn-ithaca",
+        updatedInput: { choice: "ALLOW_RESOURCE_ALWAYS" },
+        channel: "card",
+      },
+      status: "approved",
+      answer: { choice: "ALLOW_RESOURCE_ALWAYS" },
+      line: `Always allowed this thread${LINE_AFTER}`,
+    },
+    {
+      surface: "chat page",
+      row: "ALLOW_ONCE",
+      control: "Allow once",
+      input: READ,
+      title:
+        'the chat page keeps a Google read card and its focus when "Allow once" cannot be sent, and sends the retry once (#5405)',
+      frame: {
+        type: "tool_approval",
+        toolUseId: ID,
+        turnId: "turn-ithaca",
+        updatedInput: { choice: "ALLOW_ONCE" },
+        channel: "card",
+      },
+      status: "approved",
+      answer: { choice: "ALLOW_ONCE" },
+      line: `Allowed once${LINE_AFTER}`,
+    },
   ];
 
   for (const row of REFUSED_CARD_ANSWERS)
     test(row.title, async () => {
       const named = (name: string) => `${name}: ${row.surface} ${row.row}`;
       const card = subagentCard(
-        row.surface === "transcript" ? "transcript" : "subagent",
+        row.surface === "transcript"
+          ? "transcript"
+          : row.surface === "chat page"
+            ? "page"
+            : "subagent",
         true,
         row.chat ?? null,
       );
@@ -3753,6 +4109,41 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
             "pending_approval",
           );
           expect(tool().restored, named("the kept card is marked restored")).toBe(true);
+          if (row.again) {
+            expect(
+              tool().approvalTurnId,
+              named("the kept card has no turn before it is announced again"),
+            ).toBeUndefined();
+            // The host announces the card again (#5405, C1). As in `restoreGoogleCard`, the request enters where
+            // the SDK hands frames on, so the SDK holds no turn for it, as when its bounded request map has dropped
+            // the request (#5391): a turn in the frame can only be the one the store gave the card.
+            act(() =>
+              card.root.connection.handleServerMessage({
+                type: "tool_approval_request",
+                toolUseId: ID,
+                toolName: "brain_google_gmail_read",
+                kind: "google",
+                input: row.input,
+                turnId: row.again!,
+                sourceToolUseId: "step-loom",
+                sessionId: row.chat!,
+              }),
+            );
+            const held = activeChat(card.root.stores.chat.getState()).messages;
+            expect(
+              held.length === 1 &&
+                held[0]!.id === drawn.id &&
+                held[0]!.toolCalls.filter((t) => t.id === ID).length === 1,
+              named("GOOGLE_CARD_AGAIN_HELD_IN_PLACE"),
+            ).toBe(true);
+            expect(tool().status, named("the card announced again is still pending")).toBe(
+              "pending_approval",
+            );
+            expect(tool().restored, named("GOOGLE_CARD_AGAIN_STAYS_RESTORED")).toBe(true);
+            expect(tool().approvalTurnId, named("GOOGLE_CARD_AGAIN_TAKES_THE_NEW_TURN")).toBe(
+              row.again,
+            );
+          }
         } else if (row.fromStore) {
           // What the socket handler stores for a Google card the client keeps but cannot read (#5478).
           act(() => {
@@ -3831,7 +4222,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
           true,
         );
         pressed.id = "google-choice";
-        card.view.getByLabelText("continue").id = "google-next";
+        card.next().id = "google-next";
         // A click, or the key on the control itself, so the kit Button's own handler runs (#5289).
         const press = () =>
           row.key ? fireEvent.keyDown(pressed, { key: row.key }) : fireEvent.click(pressed);

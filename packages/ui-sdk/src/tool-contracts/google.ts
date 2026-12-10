@@ -277,10 +277,13 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
  * availability reason from the token credential (`token_missing`,
  * `token_unreadable`, …), `cursor` (a cursor this conversation was not given,
  * or one that expired), `connection_changed` (the cursor's account identity or
- * connection generation no longer holds) and
+ * connection generation no longer holds),
  * `recording_unavailable` (the session's taint could not be recorded, so the
- * text was withheld). A hidden thread answers exactly as a missing one does:
- * `not_found` with a null reason.
+ * text was withheld), `chat_not_marked` (the chat could not be marked as
+ * holding Google data, so the result was withheld) and `disconnected` (the
+ * owner disconnected Google on the host: nothing was sent and nothing kept,
+ * until a connect completes). A hidden thread answers exactly as a missing
+ * one does: `not_found` with a null reason.
  */
 export const GOOGLE_ERROR_SCHEMA = z.strictObject({
   code: z.enum(GOOGLE_ERROR_CODES),
@@ -870,6 +873,208 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
     z.strictObject({ kind: z.literal("write") }),
   ]),
   approval: GOOGLE_READ_APPROVAL_SCHEMA,
+  /**
+   * The tool call whose read Google asked about (additive, #5343), as a read card's `sourceToolUseId` names it
+   * (#5288): display correlation only, never authority. Absent when the read had no causing call the runtime
+   * named, and dropped when it is not a 1 to 256 character string, so the record still parses.
+   */
+  sourceToolUseId: z.string().min(1).max(256).optional().catch(undefined),
+  /**
+   * The answer never left (#5576): the request that carried it was refused at
+   * its last check, or failed before it reached that check. `reason` is the
+   * host's own reason token, never Google's text. Only ever added to a record.
+   */
+  withheld: z.strictObject({ reason: z.string().regex(/^[a-z0-9_]{1,64}$/) }).optional(),
 });
 /** A session-only chat item, replayed by id, never a provider message. */
 export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
+
+// ------------------------------------------------- training confirmations
+
+/**
+ * The owner's "does not train on my data" confirmations (#5127; ruling 7,
+ * Nov 30 Q7: warn and confirm per combination). A Google result of either
+ * view reaches a model backend or a voice provider only once the owner has
+ * confirmed, for that recipient and that Google account, that the recipient
+ * does not train on their data. An interactive turn raises a warning card
+ * the first time; a voice or unattended path never raises one and withholds
+ * the result until a confirmation exists.
+ */
+export const GOOGLE_TRAINING_LIMITS = Object.freeze({ backendChars: 64, originChars: 2048, vendorChars: 64, accountChars: 320, idChars: 200 });
+
+/** The voice providers a confirmation can name. */
+export const GOOGLE_TRAINING_VOICE_PROVIDERS = ["gpt-live", "gemini-live"] as const;
+/**
+ * How a model recipient's credential is billed. The host names `subscription`
+ * or `api` from what the turn's relay reported (#5550); `unknown` is kept only
+ * so a confirmation stored before that still parses.
+ */
+export const GOOGLE_TRAINING_BILLING = ["subscription", "api", "unknown"] as const;
+
+/** An exact `http(s)` origin with nothing else, as `URL#origin` writes it. */
+function exactOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A model provider a turn's backend sends to, by the identity of what the
+ * turn actually sends to (#5550), from one report of its host inference relay:
+ * the backend, the one exact origin the relay forwards to, and the billing
+ * class of what the relay sends there (the credential its requests carry
+ * after configured header precedence, #5573), which separates a
+ * subscription from an API key on the same origin. No profile stands in for
+ * it, so neither the owner's billing override nor a resumed session's pin
+ * changes it. `vendor` is the provider-policy name of a built-in first-party
+ * origin, for display only; it is never part of the identity.
+ */
+export const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA = z.strictObject({
+  kind: z.literal("model"),
+  backend: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.backendChars).regex(/^[a-z0-9][a-z0-9._-]*$/),
+  origin: z.string().max(GOOGLE_TRAINING_LIMITS.originChars).refine(exactOrigin, "must be an exact http(s) origin"),
+  billing: z.enum(GOOGLE_TRAINING_BILLING),
+  vendor: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.vendorChars).regex(/^[a-z0-9][a-z0-9._-]*$/).nullable(),
+});
+export type GoogleTrainingModelRecipient = z.infer<typeof GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA>;
+
+/** A voice provider; voice never shows the warning, so it is confirmed only elsewhere. */
+export const GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA = z.strictObject({
+  kind: z.literal("voice"),
+  provider: z.enum(GOOGLE_TRAINING_VOICE_PROVIDERS),
+});
+export const GOOGLE_TRAINING_RECIPIENT_SCHEMA = z.discriminatedUnion("kind", [GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA]);
+export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
+
+/**
+ * The one string a confirmation is stored and looked up under. Every identity
+ * field takes part and `vendor` does not, so a confirmation never covers a
+ * recipient that differs in backend, origin, billing or voice provider.
+ */
+export function googleTrainingRecipientKey(recipient: GoogleTrainingRecipient): string {
+  return recipient.kind === "voice"
+    ? JSON.stringify(["voice", recipient.provider])
+    : JSON.stringify(["model", recipient.backend, recipient.billing, recipient.origin]);
+}
+
+/** A Google account address as a confirmation stores it. */
+const trainingAccount = z.string().min(1).max(GOOGLE_TRAINING_LIMITS.accountChars);
+
+/**
+ * The warning card's payload: a `google` permission request with
+ * `request: "training"`. Only a model recipient: voice never shows it.
+ */
+export const GOOGLE_TRAINING_WARNING_SCHEMA = z.strictObject({
+  request: z.literal("training"),
+  recipient: GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA,
+  account: trainingAccount,
+});
+export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEMA>;
+
+/** The one value that accepts the warning, sent as `tool_approval.updatedInput`; Don't send is a `tool_denial`. */
+export const GOOGLE_TRAINING_PROCEED = "PROCEED";
+export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_TRAINING_PROCEED) });
+
+// ----------------------------------------------------------- note rule
+
+/**
+ * The longest verbatim run of normalised words a brain write may share with
+ * one Google content result's body before the note rule asks the owner
+ * (#5126; ruling 7, Nov 30 Q12). Forty words is two or three sentences: a
+ * short quote stays under it and a copied paragraph does not.
+ */
+export const GOOGLE_NOTE_RUN_WORDS = 40;
+
+/**
+ * The source line (#5126; ruling 7, Nov 30 Q15): the one line a note may end
+ * with to name its mail, and the only place a note may carry Gmail ids. The
+ * thread is required; the display name, the date, the subject and the
+ * message are optional, in this order, and Gmail's web link may follow
+ * unless it holds an address. The fixed system brief states it.
+ */
+export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
+
+/**
+ * Bounds of the note card's own fields. The preview holds at most one mail
+ * body's worth of text, as the model sees one (32,768 characters), in at most
+ * 64 named fields; a longer write shows its start and says how much it leaves
+ * out.
+ */
+export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024, previewChars: 32_768, previewParts: 64, fieldChars: 256 });
+
+/**
+ * What the note card asks about. `copy`: the write repeats a mail from this
+ * chat word for word, {@link GOOGLE_NOTE_RUN_WORDS} or more words in a row.
+ * `unverified`: the chat holds Google data but its record of the mail it read
+ * is missing or damaged, so a write of that many words cannot be checked.
+ */
+export const GOOGLE_NOTE_CHECKS = ["copy", "unverified"] as const;
+
+/**
+ * Brain's note card (#5126): a `google` permission request with
+ * `request: "note_body"`. A write would put text into the brain that repeats
+ * a mail from this chat word for word, at least {@link GOOGLE_NOTE_RUN_WORDS}
+ * words in a row (`check: "copy"`), or that Brain cannot check (`check:
+ * "unverified"`). `path` is where it would go, when the write names one;
+ * `words` is how many of its words repeat that mail, or, unverified, how many
+ * words it adds. `preview` is the write itself, field by field as the tool
+ * names them and in the order they are written, as plain text: what the
+ * owner allows is what the card shows. `omitted` counts the characters the
+ * preview leaves out once it reaches its bound; zero when it is whole.
+ */
+export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
+  request: z.literal("note_body"),
+  check: z.enum(GOOGLE_NOTE_CHECKS),
+  path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
+  words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
+  preview: z.array(z.strictObject({
+    field: z.string().min(1).max(GOOGLE_NOTE_LIMITS.fieldChars),
+    text: z.string().max(GOOGLE_NOTE_LIMITS.previewChars),
+  })).min(1).max(GOOGLE_NOTE_LIMITS.previewParts)
+    .refine(parts => parts.reduce((total, part) => total + part.text.length, 0) <= GOOGLE_NOTE_LIMITS.previewChars, "The preview holds more than its bound."),
+  omitted: z.number().int().nonnegative(),
+});
+export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
+
+/** The one value that allows the write, sent as `tool_approval.updatedInput`; Don't write is a `tool_denial`. */
+export const GOOGLE_NOTE_BODY_ALLOW = "WRITE_ONCE";
+export const GOOGLE_NOTE_BODY_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_NOTE_BODY_ALLOW) });
+
+/** Every payload a `google` permission request carries: Google's read approval, the training warning or the note card. */
+export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA, GOOGLE_NOTE_BODY_SCHEMA]);
+export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
+
+/** One recorded confirmation, as the owner's listing route returns it; `confirmedAt` is epoch milliseconds. */
+export const GOOGLE_TRAINING_CONFIRMATION_SCHEMA = z.strictObject({
+  id: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.idChars),
+  recipient: GOOGLE_TRAINING_RECIPIENT_SCHEMA,
+  account: trainingAccount,
+  confirmedAt: z.number().int().nonnegative(),
+});
+export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMATION_SCHEMA>;
+
+/**
+ * The host's refusal reasons for a Google call the training gate stops
+ * (`GoogleError.reason`). `training_unconfirmed` (`policy_denied`): no
+ * confirmation exists and no owner can be asked (voice, a turn with no
+ * owner's client connected when the card would first be delivered, a card
+ * that closed unanswered or expired with the turn); `training_declined`
+ * (`approval_declined`): the owner chose Don't send;
+ * `training_recipient_unknown` (`policy_denied`): the host could not name the
+ * turn's model provider, as when its inference relay reported nothing or a
+ * credential with no billing class (a login and a key together, named in the
+ * message, #5573), or the provider changed after the call was admitted (a
+ * relay's second, different report), and then a request not yet sent sends
+ * nothing, a result Google already answered is withheld, and a confirmation
+ * being written is removed or named as recorded, or possibly recorded, for
+ * the provider the warning named (#5573);
+ * `training_record_unavailable` (`unavailable`): the confirmations could not
+ * be read, or an accepted warning could not be recorded, whose row is then
+ * removed or named as possibly recorded (#5573). Each sends Google
+ * nothing, except where a read's request already left, whose result never
+ * reaches the model.
+ */
+export const GOOGLE_TRAINING_REFUSAL_REASONS = ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"] as const;

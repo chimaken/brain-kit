@@ -172,7 +172,18 @@ const checks: Record<string, Check> = {
     status: 409,
     body: { error: "preview_refused" },
   },
-  "GET /api/status": { body: { healthy: true, version: "dev", software: { sourceCommit: "dev" } } },
+  "GET /api/status": {
+    body: { healthy: true, version: "dev", software: { sourceCommit: "dev" } },
+    // The Google owner's availability (#5124) and a kept disconnect (#5571): no home is configured here.
+    verify: async (r) => {
+      expect((await r.json()).google).toEqual({
+        state: "unavailable",
+        reason: "home_unset",
+        revocation: null,
+        disconnect: null,
+      });
+    },
+  },
   "POST /api/status/safety-recording/recover": {
     init: json("POST", {}),
     verify: async (r) => {
@@ -583,6 +594,24 @@ const checks: Record<string, Check> = {
     body: { error: "CHAT_DELETION_NOT_ADMITTED", reason: "not_admitted" },
     verify: async (r, t) => {
       expect(r.headers.get("cache-control")).toBe("no-store");
+      expect(t.app.db.query("SELECT COUNT(*) AS n FROM chat_lifecycles").get()).toEqual({ n: 0 });
+    },
+  },
+  "GET /api/google/disconnect": {
+    body: {
+      credential: { state: "unavailable", reason: "home_unset", account: null, revocation: null },
+      chats: [],
+    },
+    verify: async (r) => {
+      expect(r.headers.get("cache-control")).toBe("private, no-store");
+    },
+  },
+  "POST /api/google/disconnect": {
+    init: json("POST", { reviewed: "fixture-session" }),
+    status: 400,
+    body: { error: "INVALID_GOOGLE_DISCONNECT", reason: "invalid" },
+    verify: async (r, t) => {
+      expect(r.headers.get("cache-control")).toBe("private, no-store");
       expect(t.app.db.query("SELECT COUNT(*) AS n FROM chat_lifecycles").get()).toEqual({ n: 0 });
     },
   },

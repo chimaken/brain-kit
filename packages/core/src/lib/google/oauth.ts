@@ -19,10 +19,14 @@ import {
   isGoogleAccountAddress,
 } from "@schlessera/brain-common/internal/google-operations";
 import {
+  GOOGLE_CONNECTING_MARKER,
   GOOGLE_GENERATION_FILE,
   GOOGLE_GMAIL_WRITE_SCOPE,
+  GOOGLE_PENDING_FILE,
   GOOGLE_TOKEN_ENDPOINT,
   openGoogleEnvelope,
+  removeGoogleDisconnectIntent,
+  removeGoogleRevocation,
   sealGoogleEnvelope,
   writeGoogleTokenFile,
   type GoogleTokenFetch,
@@ -31,7 +35,7 @@ import {
 import type { GoogleConnectInput } from "./standalone.js";
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
-export const GOOGLE_PENDING_FILE = "connect.enc";
+export { GOOGLE_PENDING_FILE };
 const ATTEMPT_MS = 10 * 60_000;
 const clientSchema = z.object({
   client_id: z.string().min(1),
@@ -62,6 +66,7 @@ const refuse = (reason: string, message: string): never => {
 };
 
 export interface GoogleOAuthDeps {
+  /** The OAuth endpoints' transport: the code exchange and, on disconnect, the revocation (#5124). */
   fetch?: GoogleTokenFetch;
   authorizationEndpoint?: string;
   tokenEndpoint?: string;
@@ -131,7 +136,10 @@ async function savePending(home: string, pending: Pending, key: string): Promise
   }
 }
 
-/** Replace the marker atomically; "connecting" withdraws cache authority before token publication. */
+/**
+ * Replace the marker atomically. `connecting` withdraws cache authority before token publication, and keeps
+ * Google closed for the host and `brain google` until a connect publishes its connection (#5594).
+ */
 function publishGeneration(home: string, value: string): void {
   const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
   try {
@@ -285,8 +293,12 @@ async function loopback(timeoutMs: number) {
 
 function returnedCode(raw: string, pending: Pending): string {
   let url: URL;
+  // A shell's paste helpers (zsh's url-quote-magic) put a backslash before `?`,
+  // `=` and `&`; URL parsing reads the one after `/` as a path separator and
+  // keeps the others in parameter names. A real redirect holds no backslash, so
+  // removing them all leaves every check below binding.
   try {
-    url = new URL(raw, pending.redirect);
+    url = new URL(raw.replaceAll("\\", ""), pending.redirect);
   } catch {
     return refuse("redirect_invalid", "The redirected URL is invalid.");
   }
@@ -528,8 +540,14 @@ export async function connectGoogleOAuth(
     const connectedAt = new Date(now()).toISOString();
     context.checkHome();
     // Unknown during publication: even a failed token/marker write must never
-    // leave the previous generation authorizing cached labels or cursors.
-    publishGeneration(home, "connecting");
+    // leave the previous generation authorizing cached labels or cursors. Closed too
+    // (#5594): whichever grant the token file holds, the host and brain google use
+    // none until the new connection is published, kept records or not.
+    publishGeneration(home, GOOGLE_CONNECTING_MARKER);
+    // The kept revocation and the owner's kept disconnect (#5124, #5571) stay in force until the new
+    // connection is fully published: the token stored, the home's placement rechecked, the new marker
+    // written. A failure or a crash at any of those steps leaves the home refusing, and the next connect
+    // completes it. Only then are they removed, the disconnect last.
     await writeGoogleTokenFile(
       home,
       {
@@ -543,8 +561,36 @@ export async function connectGoogleOAuth(
       },
       key,
     );
-    context.checkHome();
+    // The token is stored: a home that fails its check now says so, as the records' refusals below do.
+    try {
+      context.checkHome();
+    } catch (error) {
+      if (!(error instanceof GoogleConnectError)) throw error;
+      return refuse(
+        error.reason,
+        `The new token was stored, but the Google home failed its check before the connection was published, so Google stays closed. ${error.message} Then connect again.`,
+      );
+    }
     publishGeneration(home, randomBytes(16).toString("hex"));
+    // A new grant is never restricted by the old one's revocation (#5124); one that cannot be read
+    // restricts whatever grant the file holds, so a record that stays keeps Google closed.
+    try {
+      removeGoogleRevocation(home);
+    } catch {
+      return refuse(
+        "revocation_record",
+        "The new token was stored, but the recorded revocation in the Google home cannot be removed, and while it is there Google can stay closed. Remove revocation.json from the home and connect again.",
+      );
+    }
+    // The owner's kept disconnect ends only here, with a completed connect.
+    try {
+      removeGoogleDisconnectIntent(home);
+    } catch {
+      return refuse(
+        "disconnect_record",
+        "The new token was stored, but the recorded disconnect in the Google home cannot be removed, so Google stays closed. Remove disconnect.json from the home and connect again.",
+      );
+    }
     return { account: account.email, scopes: granted, home, connectedAt };
   } finally {
     listener?.close();

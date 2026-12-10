@@ -2,8 +2,10 @@ import { googleMailApprovalProps } from "../chat/google-mail-approval.js";
 import {
   ActionCard,
   Button,
+  GoogleNoteBodyCard,
   GoogleReadApprovalCard,
   GoogleMailApprovalCard,
+  GoogleTrainingWarningCard,
   GoogleUnreadableApprovalCard,
   googleApprovalKeys,
 } from "@schlessera/brain-ui-kit";
@@ -12,9 +14,18 @@ import { useRef, type KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import {
   GOOGLE_MAIL_APPROVAL_SCHEMA,
+  GOOGLE_NOTE_BODY_ALLOW,
+  GOOGLE_NOTE_BODY_SCHEMA,
   GOOGLE_READ_APPROVAL_SCHEMA,
+  GOOGLE_TRAINING_PROCEED,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
+import {
+  GOOGLE_NOTE_DONT_WRITE,
+  GOOGLE_TRAINING_DONT_SEND,
+  googleReadApprovalFrame,
+  type GoogleReadChoice,
+} from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
@@ -64,6 +75,8 @@ function googleReceipt(google: GoogleReadChoice): string {
   if (google.forSession) return "Allowed for this session";
   if (google.choice === "ALLOW_ONCE") return "Allowed once";
   if (google.choice === "DENY_ONCE") return "Not allowed";
+  if (google.choice === GOOGLE_TRAINING_PROCEED) return "Confirmed";
+  if (google.choice === GOOGLE_NOTE_BODY_ALLOW) return "Written once";
   return google.choice.endsWith("_ALWAYS") ? "Always allowed" : "Answered";
 }
 
@@ -94,11 +107,17 @@ export function approvalOutcome(
   receipt: { text: string; target: string; effect: string };
   frame: Extract<ClientMessage, { type: "tool_approval" | "tool_denial" }> | null;
 } {
+  // Brain's own cards, the training warning (#5127) and the note card (#5126), are no unreadable cards: their one allowing
+  // value answers as a read card's choice does, and Don't send or Don't write is the plain denial below.
+  const training =
+    tool?.approvalKind === "google" &&
+    (GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(tool.input).success ||
+      GOOGLE_NOTE_BODY_SCHEMA.safeParse(tool.input).success);
   // A Google read card answers with exactly one of its own choices (#5208); a bare allow sends nothing.
   if (
     approved &&
     tool?.approvalKind === "google" &&
-    GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success
+    (training || GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success)
   ) {
     const answer = typeof google === "object" ? google : undefined;
     return {
@@ -111,7 +130,9 @@ export function approvalOutcome(
     };
   }
   const mail =
-    tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success
+    tool?.approvalKind === "google" &&
+    !training &&
+    !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success
       ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input)
       : null;
   // A card this client reads as neither shape can still be refused (#5366): its plain
@@ -283,6 +304,58 @@ export function ApprovalCard(p: ApprovalCardProps) {
     }
   }
   if (p.tool.approvalKind === "google") {
+    // Brain's training warning (#5127): the transcript's card, Proceed or Don't send; no single-key answers.
+    const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(p.tool.input);
+    if (training.success)
+      return (
+        <div
+          data-approval-card=""
+          tabIndex={-1}
+          className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <GoogleTrainingWarningCard
+            recipient={training.data.recipient}
+            account={training.data.account}
+            onAnswer={
+              sending
+                ? undefined
+                : (answer) =>
+                    decide(cardOf(), answer === "proceed", undefined, undefined, {
+                      choice:
+                        answer === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND,
+                    })
+            }
+          />
+          <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
+        </div>
+      );
+    // Brain's note card (#5126): the transcript's card, the write it shows included; Write it once or Don't write; no single-key answers.
+    const note = GOOGLE_NOTE_BODY_SCHEMA.safeParse(p.tool.input);
+    if (note.success)
+      return (
+        <div
+          data-approval-card=""
+          tabIndex={-1}
+          className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <GoogleNoteBodyCard
+            check={note.data.check}
+            path={note.data.path}
+            words={note.data.words}
+            preview={note.data.preview}
+            omitted={note.data.omitted}
+            onAnswer={
+              sending
+                ? undefined
+                : (answer) =>
+                    decide(cardOf(), answer === "write", undefined, undefined, {
+                      choice: answer === "write" ? GOOGLE_NOTE_BODY_ALLOW : GOOGLE_NOTE_DONT_WRITE,
+                    })
+            }
+          />
+          <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
+        </div>
+      );
     const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(p.tool.input);
     const mail = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(p.tool.input);
     if (!request.success && !mail.success) {

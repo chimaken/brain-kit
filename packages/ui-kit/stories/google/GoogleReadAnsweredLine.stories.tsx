@@ -5,13 +5,16 @@ import {
   answeredHostile,
   answeredLong,
   answeredThread,
+  answeredWithheld,
   changeReads,
+  changeReadsPartlyWithheld,
   searchHits,
 } from "../../fixtures/google-read-answered.js";
 import {
   GoogleReadAnsweredLine,
   type GoogleReadAnsweredBy,
 } from "../../src/google/GoogleReadAnsweredLine.js";
+import { accent } from "../../src/tokens.js";
 import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
 import { containment, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
@@ -288,3 +291,105 @@ export const HostileDialog = meta.story({
   },
 });
 export const HostileDialogNarrow = HostileDialog.extend({ ...narrow });
+
+const outcome = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>("[data-google-answered-outcome]")!;
+
+/**
+ * The session grant chose Allow once, and the request carrying it was stopped
+ * before it reached Google (#5576): the line says "withheld" in red where it
+ * would say what answered, and its grant can still be ended.
+ */
+export const Withheld = meta.story({
+  args: { entries: [answeredWithheld] },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
+    await expect(summary(canvasElement).textContent, "WITHHELD_LINE_SAYS_SO").toBe(
+      "Google asked to read a thread: withheld · Read the thread The loom, again · Penelope · 12 Jul",
+    );
+    await expect(
+      canvasElement.querySelector("[data-google-read-answered]")!.getAttribute("data-withheld"),
+      "WITHHELD_LINE_MARKED",
+    ).toBe("1");
+    // Drawn apart from an answered line, not by its words alone: the outcome takes the red ink an answered one never does.
+    await expect(outcome(canvasElement).style.color, "WITHHELD_OUTCOME_INK").toBe(accent.red.ink);
+    await expect(
+      getComputedStyle(outcome(canvasElement)).color,
+      "WITHHELD_OUTCOME_DRAWN_APART",
+    ).not.toBe(getComputedStyle(summary(canvasElement)).color);
+    await expect(
+      summary(canvasElement).getBoundingClientRect().height,
+      "WITHHELD_LINE_ONE_LINE",
+    ).toBeLessThan(1.5 * parseFloat(getComputedStyle(summary(canvasElement)).lineHeight));
+    await expect(
+      canvas.getByRole("button", { name: "End this chat's grant for reading threads" }),
+      "a withheld answer leaves its grant to end",
+    ).toBeVisible();
+  },
+});
+export const WithheldNarrow = Withheld.extend({ ...narrow });
+
+/** Opened: Brain chose Allow once, Google never received it, and the host's cause. */
+export const WithheldOpen = meta.story({
+  args: { entries: [answeredWithheld] },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Google asked to read a thread: withheld/ }),
+    );
+    await expect(
+      canvasElement.querySelector("[data-google-answered-why]")!.textContent,
+      "WITHHELD_WHY_CHOSE",
+    ).toBe("Brain chose Allow once for you: this chat holds a session grant for reading threads.");
+    await expect(
+      canvasElement.querySelector("[data-google-answered-withheld-note]")!.textContent,
+      "WITHHELD_NOTE",
+    ).toBe("Google never received this answer: it was stopped before it left.");
+    const dialog = canvasElement.querySelector<HTMLElement>("[data-google-answered-dialog]")!;
+    await expect(
+      [...dialog.querySelectorAll("[data-google-answered-choices] li")].map((li) => li.textContent),
+      "WITHHELD_CHOICE_MARKED",
+    ).toEqual([
+      "ALLOW_ONCE · Allow · withheld",
+      "ALLOW_RESOURCE_ALWAYS · Always allow this thread",
+      "ALLOW_TOOL_ALWAYS · Always allow",
+      "DENY_ONCE · Don't allow",
+    ]);
+    await expect(
+      dialog.querySelector("[data-google-answered-sent]")!.previousElementSibling!.textContent,
+      "WITHHELD_NOT_SENT",
+    ).toBe("Withheld");
+    await expect(
+      dialog.querySelector("[data-google-answered-withheld]")!.textContent,
+      "WITHHELD_CAUSE",
+    ).toBe("recipient_restricted");
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
+  },
+});
+export const WithheldOpenNarrow = WithheldOpen.extend({ ...narrow });
+
+/** A change's two reads, one withheld: the line counts it, and only that entry says so. */
+export const ChangeReadsPartlyWithheld = meta.story({
+  args: { entries: changeReadsPartlyWithheld, answeredBy: { kind: "write" } },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
+    await expect(summary(canvasElement).textContent, "PARTLY_WITHHELD_LINE").toBe(
+      "Google asked to read 2 emails: allowed with the change, 1 withheld",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read 2 emails/ }));
+    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe(
+      "Brain answered Allow once for you: these reads belong to a change you allowed.",
+    );
+    await expect(
+      canvasElement.querySelector("[data-google-answered-withheld-note]")!.textContent,
+      "PARTLY_WITHHELD_NOTE",
+    ).toBe("Google never received one of these answers: it was stopped before it left.");
+    const causes = [
+      ...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]"),
+    ].map((li) => li.querySelector("[data-google-answered-withheld]")?.textContent ?? null);
+    await expect(causes, "PARTLY_WITHHELD_ONLY_ITS_ENTRY").toEqual([null, "policy_changed"]);
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+  },
+});
+export const ChangeReadsPartlyWithheldNarrow = ChangeReadsPartlyWithheld.extend({ ...narrow });

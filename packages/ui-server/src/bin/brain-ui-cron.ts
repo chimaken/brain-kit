@@ -25,7 +25,7 @@ import {
 import { runJob } from "../cron/run-job.js";
 import { openSharedUiDb } from "../db/client.js";
 import { createHostExecution } from "../brain/host-execution.js";
-import { cronWorkerMaskPaths } from "../google/home.js";
+import { cronGoogleHomes, cronWorkerMaskPaths } from "../google/home.js";
 import type { Reconciliation } from "../brain/governed-manifest.js";
 
 /**
@@ -162,6 +162,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
       privateStatePaths,
       providerRelay,
       serverMaskPaths: cronWorkerMaskPaths(config, [], true),
+      googleHomes: cronGoogleHomes(config),
       brainPath: config.brainPath,
       dbPath: config.dbPath,
       exec: config.exec,

@@ -41,6 +41,10 @@ import { CAPS, Field, META } from "./shared.js";
  *   the one Brain sent.
  * - **A grant's line ends that grant**: one press, one call. A search's or a
  *   change's own reads have no grant to end, so their line has no control.
+ * - **An answer that never left is withheld** (#5576): Brain chose Allow
+ *   once, then the request that carried it was stopped before it reached
+ *   Google. The line says "withheld" where it would say what answered, in red,
+ *   and its details say Google never received it, with the host's cause.
  */
 
 /** One request the host answered without a card. Every string in `request` but `operation`, `tool` and `choices` is untrusted. */
@@ -48,8 +52,13 @@ export interface GoogleReadAnsweredEntry {
   /** The answered record's id. */
   id: string;
   request: GoogleReadRequest;
-  /** Google's value Brain sent: Allow once. */
+  /** Google's value Brain chose: Allow once. */
   choice: string;
+  /**
+   * The answer never left (#5576): the request that carried it was stopped
+   * before it reached Google. `reason` is the host's own reason token, drawn as written.
+   */
+  withheld?: { reason: string };
 }
 
 /**
@@ -118,13 +127,29 @@ const ANSWERED_BY = {
   write: "allowed with the change",
 } as const;
 
-/** Why Brain answered, when no grant did. */
-const WHY = {
-  search: "Brain answered Allow once for you: these reads belong to a search you allowed.",
-  write: "Brain answered Allow once for you: these reads belong to a change you allowed.",
-} as const;
+/** Why Brain answered, or only chose an answer that never left (#5576), by what answered. */
+function why(answeredBy: GoogleReadAnsweredBy, verb: "answered" | "chose", words: string): string {
+  switch (answeredBy.kind) {
+    case "grant":
+      return `Brain ${verb} Allow once for you: this chat holds a session grant for ${words}.`;
+    case "search":
+      return `Brain ${verb} Allow once for you: these reads belong to a search you allowed.`;
+    case "write":
+      return `Brain ${verb} Allow once for you: these reads belong to a change you allowed.`;
+  }
+}
 
 const ICON = { grant: "repeat", search: "search", write: "edit" } as const;
+
+/** What the details say when answers never left (#5576): one, all of several, or some of them. */
+function withheldNote(held: number, count: number): string {
+  if (count === 1) return "Google never received this answer: it was stopped before it left.";
+  if (held === count)
+    return "Google never received these answers: each was stopped before it left.";
+  return held === 1
+    ? "Google never received one of these answers: it was stopped before it left."
+    : `Google never received ${held} of these answers: each was stopped before it left.`;
+}
 
 const row: CSSProperties = { display: "flex", alignItems: "center", gap: 8, minWidth: 0 };
 const dd: CSSProperties = {
@@ -139,6 +164,7 @@ function Dialog({ entry }: { entry: GoogleReadAnsweredEntry }) {
   const { request } = entry;
   const sent = request.choices.indexOf(entry.choice);
   const sentLabel = sent === -1 ? { text: entry.choice, known: false } : choiceLabel(request, sent);
+  const withheld = entry.withheld;
   const ids: [string, string | undefined][] = [
     ["Thread id", request.arguments.threadId],
     ["Message id", request.arguments.messageId],
@@ -218,20 +244,38 @@ function Dialog({ entry }: { entry: GoogleReadAnsweredEntry }) {
                     <span style={{ fontStyle: "italic" }}>no label</span>
                   )}
                   {i === sent ? (
-                    <span style={{ color: accent.teal.ink, fontWeight: 600 }}>{" · sent"}</span>
+                    <span
+                      style={{
+                        color: withheld ? accent.red.ink : accent.teal.ink,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {withheld ? " · withheld" : " · sent"}
+                    </span>
                   ) : null}
                 </li>
               );
             })}
           </ul>
         </dd>
-        <dt style={CAPS}>Sent</dt>
+        <dt style={CAPS}>{withheld ? "Withheld" : "Sent"}</dt>
         <dd
           style={{ ...dd, font: `500 12px/1.5 ${font.body}`, color: color.ink }}
           data-google-answered-sent=""
         >
           {sentLabel.known ? sentLabel.text : <Field text={sentLabel.text} />}
         </dd>
+        {withheld ? (
+          <>
+            <dt style={CAPS}>Cause</dt>
+            <dd
+              style={{ ...dd, color: color.ink, overflowWrap: "anywhere" }}
+              data-google-answered-withheld=""
+            >
+              {withheld.reason}
+            </dd>
+          </>
+        ) : null}
         {ids.map(([name, value]) =>
           value !== undefined ? (
             <div key={name} style={{ display: "contents" }}>
@@ -258,12 +302,23 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
   const grant = p.answeredBy.kind === "grant" ? p.answeredBy.grant : null;
   const words = GRANT_WORDS[operation];
   const endable = grant === "live" || grant === "ending";
+  const held = p.entries.filter((entry) => entry.withheld).length;
+  const allHeld = held === count;
+  const outcome =
+    held === 0
+      ? ANSWERED_BY[p.answeredBy.kind]
+      : allHeld
+        ? "withheld"
+        : `${ANSWERED_BY[p.answeredBy.kind]}, ${held} withheld`;
+  // Brain chose Allow once for each request, and answered Google only where that answer left: a line none of whose answers left says "chose".
+  const verb = held > 0 && allHeld ? "chose" : "answered";
   return (
     <div
       style={{ ...box, gap: 8, padding: open ? "0 12px 12px" : "0 12px", borderWidth: 1 }}
       data-google-read-answered=""
       data-answered-by={p.answeredBy.kind}
       data-entries={count}
+      data-withheld={held > 0 ? held : undefined}
     >
       <div style={row}>
         <button
@@ -287,7 +342,11 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
           }}
           data-google-answered-toggle=""
         >
-          <Icon icon={ICON[p.answeredBy.kind]} size={13} color={accent.teal.ink} />
+          <Icon
+            icon={held > 0 ? "withdrawn" : ICON[p.answeredBy.kind]}
+            size={13}
+            color={held > 0 ? accent.red.ink : accent.teal.ink}
+          />
           <span
             style={{
               flex: 1,
@@ -299,7 +358,12 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
             data-google-answered-summary=""
           >
             {`Google asked to ${askWords(operation, count)}: `}
-            <span style={{ fontWeight: 600 }}>{ANSWERED_BY[p.answeredBy.kind]}</span>
+            <span
+              style={{ fontWeight: 600, color: held > 0 ? accent.red.ink : undefined }}
+              data-google-answered-outcome=""
+            >
+              {outcome}
+            </span>
             {summary ? (
               <>
                 {" · "}
@@ -349,10 +413,13 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
         {open ? (
           <>
             <p style={{ ...note, color: color.inkDim }} data-google-answered-why="">
-              {p.answeredBy.kind === "grant"
-                ? `Brain answered Allow once for you: this chat holds a session grant for ${words}.`
-                : WHY[p.answeredBy.kind]}
+              {why(p.answeredBy, verb, words)}
             </p>
+            {held > 0 ? (
+              <p style={{ ...note, color: accent.red.ink }} data-google-answered-withheld-note="">
+                {withheldNote(held, count)}
+              </p>
+            ) : null}
             {count === 1 ? (
               <Dialog entry={first} />
             ) : (

@@ -123,9 +123,11 @@ import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stor
 import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
 import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
 import * as gUnreadable from "../../stories/google/GoogleUnreadableApprovalCard.stories.js";
+import * as gTraining from "../../stories/google/GoogleTrainingWarningCard.stories.js";
+import * as gNote from "../../stories/google/GoogleNoteBodyCard.stories.js";
 import * as gSettings from "../../stories/google/GoogleSettingsSection.stories.js";
 import * as gPolicy from "../../stories/google/GooglePolicyControls.stories.js";
-import * as gTraining from "../../stories/google/GoogleTrainingConfirmations.stories.js";
+import * as gTrainingList from "../../stories/google/GoogleTrainingConfirmations.stories.js";
 import * as gDisconnect from "../../stories/google/GoogleDisconnectFlow.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
@@ -736,7 +738,8 @@ const GITHUB: [story: unknown, name: string, width: 320 | 760 | 1280, height: nu
 // widths, both themes. A structured list in each layout, the content list
 // and an open row, the hidden-character markers, the folded thread (at rest:
 // its story presses nothing) and its quoted history, every on-demand body
-// state and the label overflow. Focus, targets and the structured view's
+// state (and the one that waits on the chat's session grant at both widths)
+// and the label overflow. Focus, targets and the structured view's
 // no-sender guarantee are the stories' own play functions; these catch a
 // lost provenance rule, a column that stopped moving at 560px or a marker
 // chip that lost its frame.
@@ -749,8 +752,11 @@ const GMAIL: [story: unknown, name: string, width: 320 | 760 | 1280, height: num
   [gmThread.FiveMessagesFoldedAtRest, "gmail-thread-folded", 760, 760],
   [gmThread.QuotedHistoryOpenNarrow, "gmail-thread-quoted-open-phone", 320, 1300],
   [gmMessage.RtlOverrideInBody, "gmail-message-hidden-chars", 760, 520],
-  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 2600],
+  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 3000],
   [gmLabels.OverflowExpandedNarrow, "gmail-labels-phone", 320, 160],
+  // #5542: the rest waits on this chat's session grant for reading emails, at both widths.
+  [gmMessage.TruncatedNeedsGrant, "gmail-detail-needs-grant", 760, 640],
+  [gmMessage.TruncatedNeedsGrantNarrow, "gmail-detail-needs-grant-phone", 320, 900],
 ];
 
 // Google's read approval (#5208, card design D1–D7), on the same matrix:
@@ -806,7 +812,8 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
 // Google's reads answered without a card and the chat's read grants (#5215),
 // the card's quieter siblings, on the same matrix: every state at both widths.
 // The answered line at rest and opened to Google's dialog, a long dialog
-// unfolded, hostile text in the dialog, a line whose grant ended; the grouped
+// unfolded, hostile text in the dialog, a line whose grant ended, an answer
+// withheld before it left (#5576), alone and in a change's run; the grouped
 // line for a search's reads (the design for records that carry an explicit
 // call identity: ui-react draws one line per record until they do); and the
 // grant list live, near its limit, with an ended row, unconfirmed after a
@@ -833,6 +840,18 @@ const GOOGLE_READ_ANSWERED: [
   [gReadAnswered.HostileDialogNarrow, "google-read-answered-hostile-phone", 320, 500],
   [gReadAnswered.EndedGrant, "google-read-answered-ended", 760, 120],
   [gReadAnswered.EndedGrantNarrow, "google-read-answered-ended-phone", 320, 120],
+  // An answer that never left (#5576): the line at rest and opened, and a change's run with one of its two withheld.
+  [gReadAnswered.Withheld, "google-read-answered-withheld", 760, 120],
+  [gReadAnswered.WithheldNarrow, "google-read-answered-withheld-phone", 320, 120],
+  [gReadAnswered.WithheldOpen, "google-read-answered-withheld-open", 760, 440],
+  [gReadAnswered.WithheldOpenNarrow, "google-read-answered-withheld-open-phone", 320, 520],
+  [gReadAnswered.ChangeReadsPartlyWithheld, "google-read-answered-change-reads-withheld", 760, 700],
+  [
+    gReadAnswered.ChangeReadsPartlyWithheldNarrow,
+    "google-read-answered-change-reads-withheld-phone",
+    320,
+    840,
+  ],
   [gReadGrants.Live, "google-read-grants", 760, 320],
   [gReadGrants.LiveNarrow, "google-read-grants-phone", 320, 360],
   [gReadGrants.NearLimit, "google-read-grants-near-limit", 760, 240],
@@ -863,13 +882,42 @@ const GOOGLE_SETTINGS: [story: unknown, name: string, width: 320 | 760 | 1280, h
   [gPolicy.OperationsNarrow, "google-policy-operations-phone", 320, 2600],
   [gPolicy.RefusedInPlaceNarrow, "google-policy-refused-phone", 320, 1500],
   [gPolicy.Pending, "google-policy-pending", 760, 1200],
-  [gTraining.ConfirmedNarrow, "google-training-phone", 320, 760],
-  [gTraining.VoiceQuestionNarrow, "google-training-voice-question-phone", 320, 1100],
+  [gTrainingList.ConfirmedNarrow, "google-training-phone", 320, 760],
+  [gTrainingList.VoiceQuestionNarrow, "google-training-voice-question-phone", 320, 1100],
   [gDisconnect.Review, "google-disconnect-review", 760, 900],
   [gDisconnect.ReviewNarrow, "google-disconnect-review-phone", 320, 1200],
   [gDisconnect.ConfirmKeepingOneNarrow, "google-disconnect-confirm-phone", 320, 640],
   [gDisconnect.RevocationFailed, "google-disconnect-revocation-failed", 760, 560],
   [gDisconnect.PartialNarrow, "google-disconnect-partial-phone", 320, 900],
+];
+// Brain's training warning (#5127), on the same matrix: the pending card for a
+// known provider on a subscription and an unknown gateway with a long address,
+// and the answered line for each answer. These catch a fact row that lost its
+// caption, an address that escaped at 320px or a line that grew a second row.
+const GOOGLE_TRAINING: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gTraining.Subscription, "google-training-subscription", 760, 520],
+  [gTraining.SubscriptionNarrow, "google-training-subscription-phone", 320, 700],
+  [gTraining.UnknownGatewayNarrow, "google-training-gateway-phone", 320, 760],
+  [gTraining.Confirmed, "google-training-confirmed", 760, 120],
+  [gTraining.NotSentNarrow, "google-training-not-sent-phone", 320, 120],
+  [gTraining.ConfirmedOpenNarrow, "google-training-confirmed-open-phone", 320, 760],
+];
+// Brain's note card (#5126), on the same matrix: the pending card for a named
+// note, for an update spread over several fields and for a deep path that
+// must wrap at 320px, the unchecked write, and the answered line for each
+// answer. These catch a fact that lost its caption, a path that escaped the
+// card, a preview that grew the card instead of scrolling, or a line that
+// grew a second row.
+const GOOGLE_NOTE: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gNote.Pending, "google-note-pending", 760, 820],
+  [gNote.PendingNarrow, "google-note-pending-phone", 320, 1040],
+  [gNote.FieldsNarrow, "google-note-fields-phone", 320, 1040],
+  [gNote.DeepPathNarrow, "google-note-deep-path-phone", 320, 1100],
+  [gNote.Unverified, "google-note-unverified", 760, 760],
+  [gNote.UnverifiedNarrow, "google-note-unverified-phone", 320, 980],
+  [gNote.Written, "google-note-written", 760, 120],
+  [gNote.NotWrittenNarrow, "google-note-not-written-phone", 320, 120],
+  [gNote.WrittenOpenNarrow, "google-note-written-open-phone", 320, 1100],
 ];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
@@ -890,6 +938,8 @@ for (const light of [false, true]) {
     ...GMAIL,
     ...GOOGLE_READ,
     ...GOOGLE_READ_ANSWERED,
+    ...GOOGLE_TRAINING,
+    ...GOOGLE_NOTE,
     ...GOOGLE_SETTINGS,
   ]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {

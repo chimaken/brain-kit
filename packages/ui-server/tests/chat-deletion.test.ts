@@ -41,7 +41,7 @@ import { createChatDeletion, type ChatDeletionDeps } from "../src/ws/chat-deleti
 import { PROJECTION_TABLES } from "../src/ws/chat-store-cleanup.js";
 import { createChatDeletionRoutes } from "../src/routes/chat-deletions.js";
 import { createSessionRoutes } from "../src/routes/sessions.js";
-import { readLiveHistory } from "../src/ws/live-history.js";
+import { readLiveHistory } from "./helpers/live-history.js";
 import type { BackendRegistry } from "../src/agent/backend.js";
 import type { WsHost } from "../src/ws/host.js";
 
@@ -1227,19 +1227,29 @@ test("google chat deletion inventory covers every session-keyed Google table", (
       )
       .map(({ name }) => name)
       .sort();
+    // A disconnect's content-free record of the chat deletions it started (#5571) must outlive those deletions.
+    const kept = ["google_disconnect_deletions"];
     expect(tables).toEqual(
       [
         ...GOOGLE_TABLES,
+        "google_chat_markers",
+        "google_note_prints",
         "google_read_answers",
         "google_read_grants",
         "google_read_item_gaps",
         "google_read_items",
+        ...kept,
       ].sort(),
     );
-    for (const table of tables)
+    for (const table of tables.filter((name) => !kept.includes(name)))
       expect(PROJECTION_TABLES as readonly string[], `GOOGLE_TABLE_SCRUBBED: ${table}`).toContain(
         table,
       );
+    for (const table of kept)
+      expect(
+        PROJECTION_TABLES as readonly string[],
+        `GOOGLE_DISCONNECT_RECORD_KEPT: ${table}`,
+      ).not.toContain(table);
   } finally {
     db.close();
   }

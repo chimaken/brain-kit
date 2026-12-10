@@ -433,6 +433,56 @@ test("a select whose reply is lost after it commits keeps its answer withheld (#
   expect(store.answers("voyage"), "GOOGLE_LOST_SELECT_REPLY_WITHHELD").toEqual([]);
 });
 
+test("a served answer whose request never left is marked withheld on its row and replays withheld; the first mark stands (#5576)", async () => {
+  const h = fixture();
+  await answered(h.store, h.answer);
+  await h.store.withholdAnswer("voyage", h.answer.id, { reason: "recipient_restricted" });
+  const marked = { ...h.answer, withheld: { reason: "recipient_restricted" } };
+  const row = () => JSON.parse((h.db.query("SELECT answer_json FROM google_read_answers WHERE id=?").get(h.answer.id) as { answer_json: string }).answer_json);
+  expect(row(), "GOOGLE_WITHHELD_ROW_MARKED").toEqual(marked);
+  expect(h.store.answers("voyage"), "GOOGLE_WITHHELD_REPLAYED").toEqual([marked]);
+  await h.store.withholdAnswer("voyage", h.answer.id, { reason: "cancelled" });
+  expect([row(), h.store.answers("voyage")], "GOOGLE_WITHHELD_FIRST_MARK_STANDS").toEqual([marked, [marked]]);
+  // Another chat's id, and a row still pending, are not marked.
+  await h.store.recordAnswer({ ...h.answer, id: "answered-pending" });
+  await h.store.withholdAnswer("aeaea", h.answer.id, { reason: "cancelled" });
+  await h.store.withholdAnswer("voyage", "answered-pending", { reason: "cancelled" });
+  expect(h.db.query("SELECT id, json_extract(answer_json,'$.withheld.reason') AS reason FROM google_read_answers ORDER BY id").all(), "GOOGLE_WITHHELD_ONLY_ITS_ROW")
+    .toEqual([{ id: "answered-loom", reason: "recipient_restricted" }, { id: "answered-pending", reason: null }]);
+});
+
+test("a withheld mark whose row write fails is reported and still replays withheld, from memory (#5576)", async () => {
+  const { db, answer } = fixture();
+  const reports: string[] = [];
+  // A write transport that refuses the mark as a full disk does, and runs everything else.
+  const failing: SqliteWriter = { offloop: true, idle: async () => {}, close: async () => {},
+    channel: ((module: WriteModule<unknown>, options: unknown) => {
+      const procedures = module.setup(db, options) as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return { ready: Promise.resolve(), close: async () => {}, call: async (name: string, ...args: unknown[]) => {
+        if (name === "withholdAnswer") throw Object.assign(new Error("Disk full while marking Penelope's answer"), { name: "SQLiteError", code: "SQLITE_FULL" });
+        return procedures[name]!(...args);
+      } };
+    }) as unknown as SqliteWriter["channel"] };
+  const store = createGoogleReadGrants(db, failing, message => reports.push(message));
+  await answered(store, answer);
+  expect(await store.withholdAnswer("voyage", answer.id, { reason: "credential" }).then(() => null, (error: unknown) => error), "GOOGLE_WITHHELD_WRITE_REJECTS").toBeInstanceOf(Error);
+  expect(db.query("SELECT json_extract(answer_json,'$.withheld') AS withheld FROM google_read_answers").all(), "GOOGLE_WITHHELD_ROW_UNMARKED").toEqual([{ withheld: null }]);
+  expect(store.answers("voyage"), "GOOGLE_WITHHELD_REPLAYED_FROM_MEMORY").toEqual([{ ...answer, withheld: { reason: "credential" } }]);
+  expect(reports, "GOOGLE_WITHHELD_FAILURE_REPORTED").toEqual(["A Google read answer that never left could not be marked withheld (SQLiteError:SQLITE_FULL); it shows as withheld until the host restarts."]);
+});
+
+test("through the write worker, a withheld mark lands on its row (#5576)", async () => {
+  const { answer } = fixture();
+  const dir = mkdtempSync(join(tmpdir(), "odysseus-read-withheld-worker-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  const db = createUiDb(join(dir, "ui.db")); dispose.push(() => db.close());
+  const writer = openSqliteWriter(db); dispose.push(() => writer.close());
+  const store = createGoogleReadGrants(db, writer);
+  await answered(store, answer);
+  await store.withholdAnswer("voyage", answer.id, { reason: "policy_changed" });
+  expect(db.query("SELECT json_extract(answer_json,'$.withheld.reason') AS reason FROM google_read_answers").all(), "GOOGLE_WORKER_WITHHELD_ROW").toEqual([{ reason: "policy_changed" }]);
+  expect(store.answers("voyage"), "GOOGLE_WORKER_WITHHELD_REPLAY").toEqual([{ ...answer, withheld: { reason: "policy_changed" } }]);
+});
+
 test("google grant store checks current durable principal authority at reservation", async () => {
   const h = fixture();
   await h.store.grant(h.context, "gmail.search", "grant-loom");

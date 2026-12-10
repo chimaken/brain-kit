@@ -490,6 +490,23 @@ describe("message body", () => {
     );
   });
 
+  test("the rest that waits on this chat's session grant says how to give it, never that Gmail failed, and keeps Try again (#5542)", () => {
+    const NOTE = 'The rest of this message shows once this chat holds a session grant for reading emails. Choose "Allow for this session" on a Google read card for an email in this chat, then try again.';
+    // An errorStatus the host might still pass is not drawn: the state is not a failure.
+    const doc = draw(<GmailMessage view="content" message={{ ...herdsMessage, detail: { state: "needs-grant", errorStatus: 403 } }} />);
+    const section = doc.querySelector("[data-gmail-detail='needs-grant']");
+    expect(section, "GMAIL_NEEDS_GRANT_STATE_DRAWN").not.toBeNull();
+    expect(section!.querySelector("[role='status']")!.textContent, "GMAIL_NEEDS_GRANT_ANNOUNCED").toBe(NOTE);
+    const drawn = [...section!.children].filter((child) => child.getAttribute("role") !== "status");
+    expect(drawn.map((child) => child.textContent).join(""), "GMAIL_NEEDS_GRANT_NOTE_AND_TRY_AGAIN").toBe(`${NOTE}Try again`);
+    expect(section!.querySelector("[data-bk-button]")!.textContent, "GMAIL_NEEDS_GRANT_TRY_AGAIN").toBe("Try again");
+    expect(text(doc), "GMAIL_NEEDS_GRANT_NEVER_SAYS_FAILED").not.toMatch(/didn't answer|Couldn't load|answered 403/);
+    // Drawn as a question waiting, as the read card is, never as a failure.
+    expect(section!.innerHTML, "GMAIL_NEEDS_GRANT_AMBER_NOT_RED").toContain("chip-border-amber");
+    expect(section!.innerHTML, "GMAIL_NEEDS_GRANT_AMBER_NOT_RED").not.toContain("chip-border-red");
+    expect(doc.querySelector("[data-brain-read]")!.textContent).toBe("Brain read the first 32,768 of 49,152 characters.");
+  });
+
   test("the loaded rest is untrusted text after the line, which does not change, under its own rule", () => {
     const doc = draw(
       <GmailMessage

@@ -8,6 +8,7 @@ import {
 } from "@schlessera/brain-common/internal/google-operations";
 import {
   recordGmailModifyChange,
+  settledGmailInverse,
   unknownGmailModifyInverse,
 } from "@schlessera/brain-common/internal/google-ledger";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
@@ -276,6 +277,25 @@ export function setup(db: Database) {
         })
         .immediate(),
     /**
+     * The state an inverse has now, read back after its confirmation failed
+     * (#5592): a confirmation can commit before its reply is lost. Null when
+     * there is no such row.
+     */
+    inverseState: (
+      sessionId: string,
+      inverseId: string,
+    ): "prepared" | "confirmed" | "unknown" | null => {
+      id.parse(sessionId);
+      id.parse(inverseId);
+      return (
+        (
+          db
+            .query("SELECT state FROM google_inverses WHERE session_id=? AND inverse_id=?")
+            .get(sessionId, inverseId) as { state: "prepared" | "confirmed" | "unknown" } | null
+        )?.state ?? null
+      );
+    },
+    /**
      * A modify that stopped at a failed call (#4213): its inverse becomes the
      * opposite delta on exactly the messages that changed. It is confirmed
      * only when no message is unknown; a failed call that may have run leaves
@@ -352,10 +372,12 @@ export function setup(db: Database) {
      * draft save keeps the identity, provenance and snapshot it recorded, and
      * gains no draft id Google may have answered with (#5577). Nothing is run
      * again. Expired rows are settled too, before the prune, which keeps them
-     * (#5577). Like send-lock cleanup, it covers retired chats too. Returns
-     * how many settled.
+     * (#5577). Like send-lock cleanup, it covers retired chats too. A row
+     * whose record is unreadable becomes unknown with its record kept as
+     * stored, and stops no other row (#5592). Returns how many settled, and
+     * the inverse ids of the unreadable ones.
      */
-    settleInterruptedInversesAtHostStart: (): number =>
+    settleInterruptedInversesAtHostStart: (): { settled: number; unreadable: string[] } =>
       db
         .transaction(() => {
           const rows = db
@@ -368,15 +390,23 @@ export function setup(db: Database) {
             operation: string;
             inverse_json: string;
           }[];
+          const unreadable: string[] = [];
           for (const row of rows) {
-            const unknown =
-              row.operation === "gmail.modify"
-                ? unknownGmailModifyInverse(JSON.parse(row.inverse_json))
-                : null;
-            // An unreadable one still becomes unknown: it never executes as prepared.
-            db.query(
-              "UPDATE google_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE session_id=? AND inverse_id=? AND state='prepared'",
-            ).run(unknown ? JSON.stringify(unknown) : null, row.session_id, row.inverse_id);
+            // Each row on its own: an unreadable one still becomes unknown, as stored, and never executes as prepared (#5592).
+            // Only its state is set, so a record the schema's checks would refuse never fails the others' settlement.
+            const { inverse, unreadable: unread } = settledGmailInverse(
+              row.operation,
+              row.inverse_json,
+            );
+            if (unread) unreadable.push(row.inverse_id);
+            if (inverse)
+              db.query(
+                "UPDATE google_inverses SET state='unknown', inverse_json=? WHERE session_id=? AND inverse_id=? AND state='prepared'",
+              ).run(JSON.stringify(inverse), row.session_id, row.inverse_id);
+            else
+              db.query(
+                "UPDATE google_inverses SET state='unknown' WHERE session_id=? AND inverse_id=? AND state='prepared'",
+              ).run(row.session_id, row.inverse_id);
           }
           // An undo a stopped process left (#4217): one that may have sent a request is unknown, never done, and keeps
           // no snapshot; one that never reached its first request is confirmed again, exactly as it was.
@@ -415,7 +445,7 @@ export function setup(db: Database) {
             ).run(JSON.stringify(undo), row.session_id, row.inverse_id);
             unknownUndos++;
           }
-          return rows.length + unknownUndos;
+          return { settled: rows.length + unknownUndos, unreadable };
         })
         .immediate(),
     /** A recorded admission whose write never reached dispatch leaves nothing to undo. */
@@ -432,19 +462,25 @@ export function setup(db: Database) {
         })
         .immediate(),
     // Downgrade only: it cannot resurrect a retired chat's rows, so its retry never loops on one.
-    // A prepared modify keeps only the inverse of the calls it recorded (#5520).
-    markInverseUnknown: (sessionId: string, inverseId: string): void =>
+    // A prepared modify keeps only the inverse of the calls it recorded (#5520), and of every message
+    // `confirmed` names: Google confirmed it changed, though its own record may be missing (#5592).
+    markInverseUnknown: (
+      sessionId: string,
+      inverseId: string,
+      confirmed: readonly string[] = [],
+    ): void =>
       db
         .transaction(() => {
           id.parse(sessionId);
           id.parse(inverseId);
+          const known = z.array(id).max(25).parse(confirmed);
           const prepared = db
             .query(
               "SELECT inverse_json FROM google_inverses WHERE session_id=? AND inverse_id=? AND state='prepared' AND operation='gmail.modify'",
             )
             .get(sessionId, inverseId) as { inverse_json: string } | null;
           const unknown = prepared
-            ? unknownGmailModifyInverse(JSON.parse(prepared.inverse_json))
+            ? unknownGmailModifyInverse(JSON.parse(prepared.inverse_json), known)
             : null;
           db.query(
             "UPDATE google_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE session_id=? AND inverse_id=?",
@@ -596,6 +632,8 @@ export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
       call("commitGoogleDecision", event, inverse),
     confirmInverse: (sessionId: string, inverseId: string, result?: GoogleInverseResult) =>
       call("confirmInverse", sessionId, inverseId, result),
+    inverseState: (sessionId: string, inverseId: string) =>
+      call("inverseState", sessionId, inverseId),
     narrowInverse: (sessionId: string, inverseId: string, inverse: Record<string, unknown>) =>
       call("narrowInverse", sessionId, inverseId, inverse),
     recordInverseChange: (sessionId: string, inverseId: string, messageId: string) =>
@@ -603,8 +641,8 @@ export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
     settleInterruptedInversesAtHostStart: () => call("settleInterruptedInversesAtHostStart"),
     withdrawInverse: (sessionId: string, inverseId: string) =>
       call("withdrawInverse", sessionId, inverseId),
-    markInverseUnknown: (sessionId: string, inverseId: string) =>
-      call("markInverseUnknown", sessionId, inverseId),
+    markInverseUnknown: (sessionId: string, inverseId: string, confirmed?: readonly string[]) =>
+      call("markInverseUnknown", sessionId, inverseId, confirmed),
     markInverseUnverified: (sessionId: string, inverseId: string, draftId: string) =>
       call("markInverseUnverified", sessionId, inverseId, draftId),
     pruneExpiredInverses: (now: number) => call("pruneExpiredInverses", now),

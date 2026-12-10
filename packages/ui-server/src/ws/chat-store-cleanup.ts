@@ -66,6 +66,9 @@ export const PROJECTION_TABLES = [
   "google_read_answers",
   "google_read_items",
   "google_read_item_gaps",
+  // The chat's mark that it holds Google data (#5124) and the note rule's record of its results (#5126) go with the chat.
+  "google_chat_markers",
+  "google_note_prints",
 ] as const;
 
 function scrub(db: Database, lifecycleId: string, store: HostChatStore, at: number): number {

@@ -336,6 +336,34 @@ test("google read wire validates the bounded dialog and session answer", () => {
       }).success,
       `GOOGLE_WIRE_ANSWERED_BY_CLOSED ${JSON.stringify(answeredBy)}`,
     ).toBe(false);
+  // An answer that never left (#5576): marked with the host's reason token, never free text.
+  const withheld = { ...answer, withheld: { reason: "recipient_restricted" } };
+  const marked = serverGoogleReadAnsweredSchema.safeParse({
+    type: "google_read_answered",
+    sessionId: "ithaca",
+    turnId: "voyage",
+    answer: withheld,
+  });
+  expect(marked.success && marked.data, "GOOGLE_WIRE_ANSWER_WITHHELD").toMatchObject({
+    answer: withheld,
+  });
+  for (const mark of [
+    {},
+    { reason: "" },
+    { reason: "The loom was closed" },
+    { reason: "x".repeat(65) },
+    { reason: "cancelled", detail: "loom" },
+    true,
+  ])
+    expect(
+      serverGoogleReadAnsweredSchema.safeParse({
+        type: "google_read_answered",
+        sessionId: "ithaca",
+        turnId: "voyage",
+        answer: { ...answer, withheld: mark },
+      }).success,
+      `GOOGLE_WIRE_WITHHELD_TOKEN_ONLY ${JSON.stringify(mark)}`,
+    ).toBe(false);
 });
 
 test("google read wire carries the mail a thread or message read is for, bounded, and only for those reads (#5268)", () => {

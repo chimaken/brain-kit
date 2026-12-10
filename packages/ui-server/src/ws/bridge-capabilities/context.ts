@@ -24,6 +24,15 @@ import type { WsHost } from "../host.js";
 import { createEffectiveSafety } from "../../governance/effective-safety.js";
 
 /** What one turn's bridge is built from, besides its host and turn (#2516). */
+/**
+ * The turn's check for each model request that would carry its chat's history (#5547): `admit` may wait for the
+ * owner's card, `holds` answers synchronously at dispatch. A reason refuses the request.
+ */
+export interface GoogleInferenceGate {
+  admit(): Promise<string | null>;
+  holds(): string | null;
+}
+
 export interface MakeBridgeOptions {
   promptText: string;
   backendId: string;
@@ -71,6 +80,24 @@ export interface MakeBridgeOptions {
    */
   governance?:
     | { policy: TurnGovernancePolicy; typeFolders?: Readonly<Record<string, readonly string[]>> }
+    | undefined;
+  /**
+   * The model provider this turn sends to, which a Google result would reach
+   * (#5127), read at each Google call: null until the host can name it from
+   * what the turn's inference relay reported (#5550). `generation` changes
+   * whenever the recipient does, and `watch` hears each change.
+   * `unclassified` says the recipient is null because the relay's credential
+   * has no billing class (#5573).
+   */
+  trainingRecipient?:
+    | {
+        read():
+          | import("@schlessera/brain-ui-sdk/tool-contracts").GoogleTrainingModelRecipient
+          | null;
+        unclassified(): boolean;
+        generation(): number;
+        watch(listener: () => void): () => void;
+      }
     | undefined;
 }
 

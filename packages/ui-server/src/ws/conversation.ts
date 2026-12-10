@@ -1,5 +1,5 @@
 import { withinStorageBudget } from "../db/settlement.js";
-import { readLiveHistory } from "./live-history.js";
+import { isGoogleToolCall, projectLiveHistoryFor, readLiveHistorySource } from "./live-history.js";
 import { readConversationOrientation } from "../voice/conversation-orientation.js";
 import { ChatRetiredError } from "./chat-lifecycle.js";
 import { requireKnownSession } from "./session-recovery.js";
@@ -158,6 +158,14 @@ interface Conversation {
   announced: Set<string>;
   /** Host clock when this host first opened the conversation; display evidence only. */
   startedAt?: number;
+  /**
+   * The chat holds Google results (#5127): its history had a Google call at an
+   * open, or one of this conversation's tasks made one. Until the voice
+   * provider is confirmed, their text is withheld from it. The chat's marker
+   * (#5547) is read besides this before every send, so a typed turn's or a
+   * subagent's read counts too.
+   */
+  googleHeld?: boolean;
   /** The last epoch that actually opened, the only one an end can be retained against. */
   openedEpoch?: number;
   /**
@@ -174,6 +182,13 @@ const announcementKey = (sessionId: string, turnId: string, toolUseId: string): 
   `${sessionId}\u0000${turnId}\u0000${toolUseId}`;
 
 /** A receipt whose request and delivery are both final. */
+/**
+ * What an unconfirmed voice provider receives in place of a task's result in a
+ * chat that holds Google results (#5127). The result stays in the chat.
+ */
+export const GOOGLE_RESULT_WITHHELD =
+  "Result withheld from this voice service: this chat holds Google results, and the owner has not confirmed that this voice service does not train on their data. The result is in the chat.";
+
 const evictable = (work: Work): boolean => work.settled && work.receipt.delivery !== "pending";
 
 function bounded(text: string, max: number): string {
@@ -317,6 +332,44 @@ export class ConversationHost {
     if (resolved.effective === null || resolved.source === "none") return undefined;
     const provider = this.live.get(resolved.effective);
     return provider ? { provider, source: resolved.source } : undefined;
+  }
+
+  /**
+   * The Google accounts whose data this conversation's chat holds, from its marker (#5547), read afresh at each use;
+   * null when the marker cannot be read. Empty without a chat or a marker.
+   */
+  private googleAccounts(conversation: Conversation): readonly string[] | null {
+    if (!conversation.sessionId || !this.host.googleHistory) return [];
+    try {
+      return this.host.googleHistory.accounts(conversation.sessionId);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Whether this voice provider may receive the chat's Google results (#5127): confirmed for every account its marker
+   * names (#5547), or with none named for the policy's. Absent or throwing: no.
+   */
+  private googleConfirmed(
+    provider: LiveConversationProvider,
+    accounts: readonly string[],
+  ): boolean {
+    return (accounts.length ? accounts : [undefined]).every((account) => {
+      try {
+        return this.host.googleVoiceConfirmed?.(provider.id, account) === true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** Whether what goes to this provider now withholds the chat's Google text (#5127, #5547): read before every send. */
+  private googleWithheld(conversation: Conversation, provider: LiveConversationProvider): boolean {
+    const accounts = this.googleAccounts(conversation);
+    if (accounts === null) return true;
+    if (accounts.length === 0 && conversation.googleHeld !== true) return false;
+    return !this.googleConfirmed(provider, accounts);
   }
 
   private disclosed(msg: ClientConversationStart, provider: LiveConversationProvider): boolean {
@@ -668,8 +721,22 @@ export class ConversationHost {
         "Conversation epoch persistence",
       );
       if (epoch.closed || connection.closed || !connection.authorization.valid) return;
-      const history = await withinStorageBudget(
-        readLiveHistory(
+      // The marker and the confirmations are read where the history is projected (#5547), not once at the start.
+      const google = {
+        held: (found: boolean) => {
+          if (found) conversation.googleHeld = true;
+        },
+        marked: () => {
+          const accounts = this.googleAccounts(conversation);
+          return accounts === null || accounts.length > 0;
+        },
+        confirmed: () => {
+          const accounts = this.googleAccounts(conversation);
+          return accounts !== null && this.googleConfirmed(provider, accounts);
+        },
+      };
+      const historySource = await withinStorageBudget(
+        readLiveHistorySource(
           this.host,
           principalId,
           conversation.sessionId
@@ -708,6 +775,11 @@ export class ConversationHost {
         return;
       }
       const frozen = conversation.persona;
+      // The final send boundary (#5547 review F5): the history is projected for Google now, after every await, so a
+      // mark or a withdrawal that landed while orientation was read withholds it; nothing is awaited before the open.
+      const history = historySource && projectLiveHistoryFor(historySource, google);
+      // A task's result in a chat that holds Google results may quote them (#5127): withheld from an unconfirmed provider.
+      const withholdResults = this.googleWithheld(conversation, provider);
       session = await provider.open(scope, {
         orientation,
         // Standard opens exactly as before personas: no option at all.
@@ -724,19 +796,21 @@ export class ConversationHost {
         contextualTasks: epoch.contextualTasks,
         resync: {
           work: conversation.receipts.map((work) => ({ ...work.receipt })),
-          results: conversation.receipts.flatMap(({ receipt, facts }) =>
-            receipt.state === "completed" && receipt.turnId && facts
-              ? [
-                  {
-                    conversationId: conversation.id,
-                    epoch: receipt.epoch,
-                    requestId: receipt.requestId,
-                    turnId: receipt.turnId,
-                    facts,
-                  },
-                ]
-              : [],
-          ),
+          results: withholdResults
+            ? []
+            : conversation.receipts.flatMap(({ receipt, facts }) =>
+                receipt.state === "completed" && receipt.turnId && facts
+                  ? [
+                      {
+                        conversationId: conversation.id,
+                        epoch: receipt.epoch,
+                        requestId: receipt.requestId,
+                        turnId: receipt.turnId,
+                        facts,
+                      },
+                    ]
+                  : [],
+              ),
         },
       });
       assertLiveConversationSession(session);
@@ -1340,12 +1414,15 @@ export class ConversationHost {
             !epoch.closed &&
             conversation.ws
           ) {
+            // Read again before this send (#5547): the chat may have received Google results since the result was handed over.
+            const result =
+              handed.result.outcome === "completed" &&
+              this.googleWithheld(conversation, conversation.provider)
+                ? { ...handed.result, facts: GOOGLE_RESULT_WITHHELD }
+                : handed.result;
             try {
               void Promise.resolve(
-                epoch.session.returnWork(
-                  { ...handed.ref, nativeHandle: event.handle },
-                  handed.result,
-                ),
+                epoch.session.returnWork({ ...handed.ref, nativeHandle: event.handle }, result),
               ).catch(() => {});
             } catch {
               // The provider refused synchronously; the host outcome stands.
@@ -1690,6 +1767,12 @@ export class ConversationHost {
           queueMicrotask(() => {
             if (!work.settled) this.sendReceipt(conversation, work);
           });
+        } else if (
+          (frame.type === "tool_use_start" || frame.type === "tool_use_complete") &&
+          isGoogleToolCall(frame.toolName)
+        ) {
+          // From now on this chat holds Google results (#5127).
+          conversation.googleHeld = true;
         } else if (frame.type === "text_delta") {
           work.facts = bounded(work.facts + frame.text, CONVERSATION_LIMITS.maxFactChars);
         } else if (frame.type === "result") {
@@ -1786,9 +1869,14 @@ export class ConversationHost {
       requestId: work.receipt.requestId,
       ...(work.nativeHandle !== undefined ? { nativeHandle: work.nativeHandle } : {}),
     };
+    // A result in a chat that holds Google results may quote them: an unconfirmed provider gets a notice (#5127). The
+    // marker is read now, so a typed turn's or a subagent's read since the epoch opened counts (#5547).
+    const facts = this.googleWithheld(conversation, conversation.provider)
+      ? GOOGLE_RESULT_WITHHELD
+      : work.facts;
     const result =
       outcome === "completed"
-        ? { outcome: "completed" as const, facts: work.facts, delivery: "when-idle" as const }
+        ? { outcome: "completed" as const, facts, delivery: "when-idle" as const }
         : {
             outcome: "error" as const,
             facts: bounded(

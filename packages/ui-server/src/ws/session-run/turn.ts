@@ -55,10 +55,12 @@ export async function runSlotTurn(
   const workerHost = await admitWorkerHost(host, backend, work, turn.outputSpeed);
   if (workerHost.kind === "denied") return { kind: "denied", error: workerHost.error };
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
-  const billing = outputSpeedBilling(
-    await resolveRunBilling(host.registry, backend.id, slot.profileId),
-    turn.outputSpeed,
-  );
+  const resolvedBilling = await resolveRunBilling(host.registry, backend.id, slot.profileId);
+  const billing = outputSpeedBilling(resolvedBilling, turn.outputSpeed);
+  // The one profile this turn runs (#5550): a dropped pin resolves to the backend's own first profile,
+  // which the backend is then told by name, so the run and its billing agree. Its Google training
+  // recipient is named from what the turn's relay reports instead (`trainingRecipient`, backend-entry.ts).
+  const profileId = resolvedBilling?.profileId ?? slot.profileId;
   const failureRecording = await host.failureReplay.begin(
     backend,
     slot.resumeId,
@@ -135,7 +137,7 @@ export async function runSlotTurn(
     recorder,
     workerIdentity: workerHost.identity,
     origin: work?.posture === "voice" ? "voice" : "interactive",
-    profileId: slot.profileId,
+    profileId,
     resumeId: slot.resumeId,
     startedAt: Date.now(),
     mainModel,

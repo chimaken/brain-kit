@@ -178,7 +178,7 @@ export const CORE_COMMANDS: Record<string, CoreCommandEntry> = {
   },
   google: {
     summary:
-      "Google Workspace: status, connect, Gmail reads and reversible writes under the governance policy",
+      "Google Workspace: status, connect, disconnect, Gmail reads and reversible writes under the governance policy",
     load: async () => (await import("./google.js")).googleCommand,
   },
 };
