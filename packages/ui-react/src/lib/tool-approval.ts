@@ -1,5 +1,7 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_NOTE_BODY_ALLOW, GOOGLE_NOTE_BODY_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiRoot } from "../root.js";
 import { offersAlwaysAllow, pendingApprovals, type ChatState, type PendingNetworkApproval, type ToolCall } from "../stores/chat-store.js";
 
@@ -12,12 +14,26 @@ export interface GoogleReadChoice { choice: string; forSession?: boolean }
  */
 export const GOOGLE_TRAINING_DONT_SEND = "DONT_SEND";
 
-/** Whether a Google card's recorded answer let the call go on: not Google's Don't allow, not the warning's Don't send. */
-export const googleChoiceAllows = (choice: string): boolean => choice !== "DENY_ONCE" && choice !== GOOGLE_TRAINING_DONT_SEND;
+/**
+ * Don't write on Brain's note card (#5126), as this screen records it.
+ * Display only: the host receives a `tool_denial`, never this value.
+ */
+export const GOOGLE_NOTE_DONT_WRITE = "DONT_WRITE";
 
-/** Whether a `google` card is Brain's training warning (#5127) rather than Google's read approval. */
-const isGoogleTrainingWarning = (tool: Pick<ToolCall, "approvalKind" | "input">): boolean =>
-  tool.approvalKind === "google" && GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(tool.input).success;
+/** Whether a Google card's recorded answer let the call go on: not Google's Don't allow, not the warning's Don't send, not the note card's Don't write. */
+export const googleChoiceAllows = (choice: string): boolean => choice !== "DENY_ONCE" && choice !== GOOGLE_TRAINING_DONT_SEND && choice !== GOOGLE_NOTE_DONT_WRITE;
+
+/**
+ * Brain's own `google` cards, rather than Google's read approval: the training
+ * warning (#5127) and the note card (#5126). Each takes one value that allows,
+ * never for a session, and a denial; this screen records which by `decline`.
+ */
+function brainGoogleCard(tool: Pick<ToolCall, "approvalKind" | "input">): { allow: string; decline: string } | null {
+  if (tool.approvalKind !== "google") return null;
+  if (GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(tool.input).success) return { allow: GOOGLE_TRAINING_PROCEED, decline: GOOGLE_TRAINING_DONT_SEND };
+  if (GOOGLE_NOTE_BODY_SCHEMA.safeParse(tool.input).success) return { allow: GOOGLE_NOTE_BODY_ALLOW, decline: GOOGLE_NOTE_DONT_WRITE };
+  return null;
+}
 
 /**
  * The one frame a Google read card sends (#5208, #4207): exactly the value
@@ -28,10 +44,11 @@ const isGoogleTrainingWarning = (tool: Pick<ToolCall, "approvalKind" | "input">)
  */
 export function googleReadApprovalFrame(tool: ToolCall, answer: GoogleReadChoice): Extract<ClientMessage, { type: "tool_approval" }> | null {
   if (tool.approvalKind !== "google") return null;
-  // The training warning (#5127) answers Proceed only, never for the session; Don't send is a denial.
-  if (isGoogleTrainingWarning(tool)) {
-    if (answer.choice !== GOOGLE_TRAINING_PROCEED || answer.forSession) return null;
-    return { type: "tool_approval", toolUseId: tool.id, updatedInput: { choice: GOOGLE_TRAINING_PROCEED },
+  // Brain's own cards (#5127, #5126) answer their one value only, never for the session; the other choice is a denial.
+  const brain = brainGoogleCard(tool);
+  if (brain) {
+    if (answer.choice !== brain.allow || answer.forSession) return null;
+    return { type: "tool_approval", toolUseId: tool.id, updatedInput: { choice: brain.allow },
       ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}), ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}), channel: "card" };
   }
   const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input);
@@ -119,13 +136,14 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
   const pending = currentApproval(chat, sessionId, drawn);
   if (!pending) return false;
   const toolUseId = pending.id;
-  // Brain's training warning (#5127): Proceed sends its one value, Don't send a denial; this screen keeps which.
-  if (isGoogleTrainingWarning(pending)) {
-    const frame = approved ? googleReadApprovalFrame(pending, { choice: GOOGLE_TRAINING_PROCEED }) : {
+  // Brain's own cards (#5127, #5126): allowing sends its one value, declining a denial; this screen keeps which.
+  const brain = brainGoogleCard(pending);
+  if (brain) {
+    const frame = approved ? googleReadApprovalFrame(pending, { choice: brain.allow }) : {
       type: "tool_denial" as const, toolUseId, message: "Denied by user",
       ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}), ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}), channel: "card" as const };
     if (!frame || !send(frame)) return false;
-    chat.resolveToolApproval(sessionId, toolUseId, approved, { choice: approved ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND });
+    chat.resolveToolApproval(sessionId, toolUseId, approved, { choice: approved ? brain.allow : brain.decline });
     return true;
   }
   const google = typeof choice === "object" ? choice : undefined;

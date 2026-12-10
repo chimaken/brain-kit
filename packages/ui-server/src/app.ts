@@ -69,6 +69,8 @@ import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDisconnectRoutes } from "./routes/google-disconnect.js";
 import { createGoogleDisconnect } from "./google/disconnect.js";
 import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
+import { createGoogleNotePrints } from "./google/note-prints.js";
+import { createGoogleNoteGuard } from "./google/note-guard.js";
 import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
@@ -1001,6 +1003,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), report: body => brainLog.emit({ severityText: "WARN", body }) });
   // Each chat a Google result reaches is marked first (#5124), so disconnect finds it; a chat that cannot be marked gets no result.
   const googleDisconnectStore = createGoogleDisconnectStore(db, writer);
+  // The note rule (#5126): each Google result's content-free record for its chat, and the gate every brain write passes in a chat that read mail.
+  const googleNotePrints = createGoogleNotePrints(db, writer);
+  const googleNoteGuard = createGoogleNoteGuard({ store: googleNotePrints, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+    report: body => brainLog.emit({ severityText: "WARN", body }) });
   const googleTools = createGoogleToolsHost({ writes: {
     brainId: googleBrain, hostEpoch: googleEpoch, ledger: openCurrentGoogleLedger, allowances: googleAllowances,
     resolveAccount: account => google.resolveAccount(account), currentPolicyHash: googlePolicyHash, state: googleState, ready: googleStartup.ready,
@@ -1014,6 +1020,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       const sessionId = turn.sessionId();
       if (!sessionId) throw new Error("The chat has no session to mark yet.");
       await googleDisconnectStore.mark(sessionId, Date.now());
+    },
+    covered: async turn => {
+      const sessionId = turn.sessionId();
+      if (!sessionId) throw new Error("The chat has no session to cover for its note check yet.");
+      await googleNotePrints.cover(sessionId, Date.now());
+    },
+    noted: async (turn, prints) => {
+      const sessionId = turn.sessionId();
+      if (!sessionId) throw new Error("The chat has no session to record for its note check yet.");
+      return googleNotePrints.record(sessionId, prints, Date.now());
     },
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
@@ -1078,7 +1094,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     apify: apifyHost,
     githubTools,
     google,
-    googleTools, googleState, googleOwner, googleReadGrants,
+    googleTools, googleState, googleOwner, googleReadGrants, googleNoteGuard,
     googleVoiceConfirmed: providerId => {
       let account: string | null | undefined;
       try { account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account; } catch { account = null; }
@@ -1485,7 +1501,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   }
   // The owner's Google disconnect (#5124): revoke, remove the token, purge the host stores, delete the marked chats not kept.
   app.route("/api", createGoogleDisconnectRoutes({ authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
-    disconnect: createGoogleDisconnect({ db, store: googleDisconnectStore, credential: google, tools: googleTools,
+    disconnect: createGoogleDisconnect({ db, store: googleDisconnectStore, credential: google, tools: googleTools, authMode,
       ...(host.chatDeletion ? { deletion: host.chatDeletion } : {}), report: body => brainLog.emit({ severityText: "WARN", body }) }) }));
   app.route("/api", createJournalRoutes({ journal, codeHistory }));
   const storageHistory = createStorageHistory(db, config.brainPath, { writer });

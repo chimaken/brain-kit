@@ -13,7 +13,7 @@ import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import { assertLive, unfinishedChatRetirements, type ChatRetirementStatus } from "../ws/chat-lifecycle.js";
 
 /** The host stores the purge empties at G1b, in order. A chat the owner keeps keeps its own rows in the chat-scoped ones. */
-export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_call_events"] as const;
+export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_note_prints", "google_call_events"] as const;
 export type GoogleHostStore = typeof GOOGLE_HOST_STORES[number];
 
 /** How each store is emptied: `keep` holds the chats whose own rows stay. Authority and audit go whatever is kept. */
@@ -24,6 +24,8 @@ const STORE_SQL: Readonly<Record<GoogleHostStore, { table: string; where: string
   google_read_answers: { table: "google_read_answers", where: "1=1", chatScoped: true },
   google_read_items: { table: "google_read_items", where: "1=1", chatScoped: true },
   google_read_item_gaps: { table: "google_read_item_gaps", where: "1=1", chatScoped: true },
+  // The note rule's record (#5126): a kept chat keeps its own, so a whole mail it holds still asks before it enters a note.
+  google_note_prints: { table: "google_note_prints", where: "1=1", chatScoped: true },
   // Audit lines of host Google calls. The `google_result` taint stays: it holds no Google value, and a kept chat's writes still ask.
   google_call_events: { table: "governance_events", where: "kind='google_call'", chatScoped: false },
 };

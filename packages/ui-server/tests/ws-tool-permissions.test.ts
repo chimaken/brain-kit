@@ -454,6 +454,36 @@ describe("always-allow grants over the ws bridge", () => {
     }
   });
 
+  // #5126: the note card is a `google` card that takes exactly its one value, for this write alone, never by voice;
+  // Don't write is the owner's denial.
+  test("google note card accepts only its one value from the owner's card, and a denial is marked", async () => {
+    for (const final of ["write", "deny"] as const) {
+      const { backend, controls } = permissionBackend(); setBackendForTests(backend);
+      const { host, client } = await startTurn(controls);
+      const request = { toolName: "Write", kind: "google" as const, input: { request: "note_body", check: "copy", path: "notes/voyage.md", words: 64,
+        preview: [{ field: "content", text: "Telemachus, the ship is provisioned and the crew will be at the harbour at first light." }], omitted: 0 } };
+      let decision: PermissionDecision | null = null;
+      const pending = controls[0]!.request(request, "google-note").then(value => { decision = value; });
+      try {
+        await waitFor(() => host.coordinator.pendingApprovals.size === 1 || decision !== null);
+        expect(decision, "NOTE_CARD_NOT_AUTO_ALLOWED").toBeNull();
+        const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string; rememberable?: boolean };
+        expect(frame.rememberable, "NOTE_CARD_NOT_REMEMBERABLE").toBe(false);
+        for (const extra of [{ updatedInput: { choice: "PROCEED" } }, { updatedInput: { choice: "ALLOW_ONCE" } }, { updatedInput: { choice: "WRITE_ONCE" }, forSession: true },
+          { updatedInput: { choice: "WRITE_ONCE" }, always: true }, { updatedInput: { choice: "WRITE_ONCE" }, channel: "voice" as const }, {}]) {
+          await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-note", turnId: frame.turnId, ...extra });
+          expect(host.coordinator.pendingApprovals.size, `NOTE_CARD_INVALID_ANSWER_STAYS_PENDING ${JSON.stringify(extra)}`).toBe(1);
+          expect(decision).toBeNull();
+        }
+        if (final === "write") await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-note", turnId: frame.turnId, updatedInput: { choice: "WRITE_ONCE" } });
+        else await handleClientMessage(client.ws, { type: "tool_denial", toolUseId: "google-note", turnId: frame.turnId, message: "Keep it short" });
+        await pending;
+        expect(decision as PermissionDecision | null, `NOTE_CARD_ANSWER_REACHES_HOST ${final}`).toEqual(final === "write"
+          ? { behavior: "allow", updatedInput: { choice: "WRITE_ONCE" } } : { behavior: "deny", message: "Keep it short", userDenied: true });
+      } finally { controls[0]!.finish(); }
+    }
+  });
+
   test("Actor always approval reaches its consent service without remembering the generic execution tool", async () => {
     const { backend, controls } = permissionBackend();
     setBackendForTests(backend);

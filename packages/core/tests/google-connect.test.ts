@@ -533,3 +533,62 @@ test("connect whose token cannot be stored keeps the old grant's revocation, so 
   spy.mockRestore();
   expect(await reasons(h), "GOOGLE_TOKEN_FAILURE_OLD_GRANT_STAYS_REVOKED").toEqual(["revoked", "revoked"]);
 });
+
+/** A `brain google` read in the home, against transports that count what they are sent and answer nothing. */
+async function refusedRead(h: ReturnType<typeof harness>) {
+  const sent: string[] = [];
+  const service = createStandaloneGoogle({ root: h.root, env: h.env, terminal: null,
+    fetch: async url => { sent.push(String(url)); throw new Error("the loom sends nothing"); },
+    tokenFetch: async url => { sent.push(url); throw new Error("the loom refreshes nothing"); } });
+  const read = await service.read("gmail.labels.list", { target: "labels" });
+  return { reason: read.ok ? null : read.error.reason, sent };
+}
+
+for (const kept of ["revocation", "nothing"] as const) test(`connect whose marker cannot be published with ${kept === "revocation" ? "only the old grant's revocation" : "nothing"} kept leaves every later command refusing, and the next connect opens Google (#5594)`, async () => {
+  const label = kept === "revocation" ? "GOOGLE_REVOCATION_ONLY" : "GOOGLE_NOTHING_KEPT";
+  const h = harness();
+  await h.token({ refreshToken: OLD_GRANT });
+  writeFileSync(join(h.home, GOOGLE_GENERATION_FILE), "22222222222222222222222222222222\n", { mode: 0o600 });
+  // A revocation that failed earlier: Google refused the old grant, and no disconnect is kept.
+  if (kept === "revocation") writeGoogleRevocation(h.home, { ...GOOGLE_TEST_RECORD, refreshToken: OLD_GRANT }, new Date("2026-07-12T09:20:00Z"));
+  expect(await reasons(h), `${label}_CONTROL`).toEqual(kept === "revocation" ? ["revoked", "revoked"] : [null, null]);
+  const spy = failAt(h.home, "marker");
+  dispose.push(() => spy.mockRestore());
+  expect(structuredClone(await h.run()), `${label}_MARKER_FAILURE_REFUSED`).toMatchObject({ ok: false, error: { reason: "connect_failed" } });
+  spy.mockRestore();
+  // The new grant is stored and the old one's revocation no longer applies to it: the unpublished connection alone keeps Google closed.
+  const stored = await readGoogleTokenFile(h.home, GOOGLE_TEST_KEY);
+  expect(stored.ok && stored.record.refreshToken, `${label}_MARKER_FAILURE_NEW_TOKEN_STORED`).toBe("loom-refresh-token");
+  expect(await reasons(h), `${label}_MARKER_FAILURE_STAYS_CLOSED`).toEqual(["connect_incomplete", "connect_incomplete"]);
+  expect(await refusedRead(h), `${label}_MARKER_FAILURE_READ_SENDS_NOTHING`).toEqual({ reason: "connect_incomplete", sent: [] });
+  // Another connect completes it.
+  expect(await h.run(), `${label}_NEXT_CONNECT`).toMatchObject({ ok: true });
+  expect(await reasons(h), `${label}_NEXT_CONNECT_OPENS`).toEqual([null, null]);
+});
+
+test("connect whose home fails its check once the token is stored says the new token was stored, and Google stays closed until a connect completes (#5594)", async () => {
+  const h = harness();
+  await h.token({ refreshToken: OLD_GRANT });
+  writeFileSync(join(h.home, GOOGLE_GENERATION_FILE), "22222222222222222222222222222222\n", { mode: 0o600 });
+  // The home becomes searchable by other users right after the new token lands in it.
+  const rename = fs.renameSync;
+  const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    rename(from, to);
+    if (to === join(h.home, "token.enc")) chmodSync(h.home, 0o750);
+  });
+  dispose.push(() => spy.mockRestore());
+  dispose.push(() => chmodSync(h.home, 0o700));
+  const refused = structuredClone(await h.run());
+  spy.mockRestore();
+  expect(refused, "GOOGLE_PLACEMENT_AFTER_WRITE_REFUSED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "home_permissions" } });
+  const told = refused.ok ? "" : refused.error.message;
+  expect(told, "GOOGLE_PLACEMENT_AFTER_WRITE_SAYS_THE_TOKEN_WAS_STORED").toContain("The new token was stored");
+  expect(told, "GOOGLE_PLACEMENT_AFTER_WRITE_NAMES_THE_CHECK").toContain("make it mode 0700");
+  const stored = await readGoogleTokenFile(h.home, GOOGLE_TEST_KEY);
+  expect(stored.ok && stored.record.refreshToken, "GOOGLE_PLACEMENT_AFTER_WRITE_TOKEN").toBe("loom-refresh-token");
+  // Repaired, the home still holds an unpublished connection: closed until a connect completes it.
+  chmodSync(h.home, 0o700);
+  expect(await reasons(h), "GOOGLE_PLACEMENT_AFTER_WRITE_STAYS_CLOSED").toEqual(["connect_incomplete", "connect_incomplete"]);
+  expect(await h.run(), "GOOGLE_PLACEMENT_AFTER_WRITE_NEXT_CONNECT").toMatchObject({ ok: true });
+  expect(await reasons(h), "GOOGLE_PLACEMENT_AFTER_WRITE_NEXT_CONNECT_OPENS").toEqual([null, null]);
+});

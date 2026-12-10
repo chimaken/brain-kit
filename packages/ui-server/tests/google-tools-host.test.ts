@@ -398,11 +398,16 @@ test("an unreadable generation offers no cursor, warns once and recovers without
   const fresh = recovered.ok && "kind" in recovered.result && recovered.result.kind === "search" ? recovered.result.next_cursor : null;
   expect(fresh).toMatch(/^gc_/);
   expect(await h.search(fresh!), "GOOGLE_GENERATION_REPAIR_RECOVERS").toMatchObject({ ok: true });
-  writeFileSync(path, "connecting\n");
+  writeFileSync(path, "unravelled by night\n");
   expect(await h.search(), "GOOGLE_UNKNOWN_AGAIN_OFFERS_NO_CURSOR").toMatchObject({ ok: true, result: { next_cursor: null } });
   expect(h.reports, "GOOGLE_UNKNOWN_WARNING_AFTER_RECOVERY").toEqual([
     expect.stringContaining("brain google connect"), expect.stringContaining("brain google connect"),
   ]);
+  // The marker connect writes before it replaces the token is no unknown one: Google stays closed until a connect completes (#5594).
+  const before = h.fake.calls.length;
+  writeFileSync(path, "connecting\n");
+  expect(await h.search(), "GOOGLE_CONNECTING_MARKER_REFUSES").toMatchObject({ ok: false, error: { code: "unavailable", reason: "connect_incomplete" } });
+  expect(h.fake.calls, "GOOGLE_CONNECTING_MARKER_SENDS_NOTHING").toHaveLength(before);
 });
 
 test("a home that never had a generation keeps legacy caching and pagination until connect", async () => {

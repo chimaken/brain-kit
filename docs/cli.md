@@ -472,14 +472,16 @@ are reloaded and earlier search cursors refuse `unavailable` /
 `connection_changed`, telling the model to search again without the cursor.
 Starting a pending remote attempt does not change the generation. Before token
 publication, connect replaces the old generation with an invalid `connecting`
-marker; a failed token or generation publication leaves it unknown, so the host
-cannot reuse earlier cache state. A missing marker uses a stable legacy
-generation: homes connected before this change retain caching and pagination,
-bound to the token's stored identity, until their next completed connect.
-An unreadable, malformed, symlinked or oversized marker keeps fresh reads
-available but reloads the MCP catalog and labels on every call and offers no
-cursor. The host warns once on entering that state, naming `brain google connect`
-as the repair. Completing connect restores caching and pagination without a
+marker; a failed token or generation publication leaves it there, so the host
+cannot reuse earlier cache state, and Google stays closed: until a connect
+completes, `brain google status` and the host report `connect_incomplete` and
+no read reaches Google, whichever token the home holds. A missing marker uses
+a stable legacy generation: homes connected before this change retain caching
+and pagination, bound to the token's stored identity, until their next
+completed connect. Any other unreadable, malformed, symlinked or oversized
+marker keeps fresh reads available but reloads the MCP catalog and labels on
+every call and offers no cursor. The host warns once on entering that state,
+naming `brain google connect` as the repair. Completing connect restores caching and pagination without a
 server restart. When the host observes changed keys or a missing token, it drops
 the previous account's page tokens immediately.
 The host never writes the generation file; only the owner's disconnect removes it. Replacing a token file by hand is

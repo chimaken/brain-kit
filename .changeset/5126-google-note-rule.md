@@ -1,0 +1,10 @@
+---
+"@schlessera/brain-ui-sdk": minor
+"@schlessera/brain-ui-server": minor
+"@schlessera/brain-backend-claude": minor
+"@schlessera/brain-backend-pi": minor
+"@schlessera/brain-ui-kit": minor
+"@schlessera/brain-ui-react": minor
+---
+
+A whole Gmail body enters a note only on the owner's explicit request, and a note may name its mail in one source line (#5126; ruling 7, Nov 30 Q12 and Q15). Each Gmail result keeps, for its chat, a content-free record in a new `ui.db` table (`google_note_prints`): the hashes of the Gmail ids it returned and, for a `content` result, of every run of 40 normalised words of each message body. A result whose record cannot be kept is withheld (`recording_unavailable` / `note_record_unavailable`). In a chat that received a content result, every write that would put text into the brain is checked, on both backends: a native write or edit, a brain write tool, a server application and a shell command. A write that repeats 40 or more words of a mail in a row raises Brain's note card, a new `google` card (`GoogleNoteBody`, `request: "note_body"`), on an interactive turn while the owner is on screen; Write it once (`{ choice: "WRITE_ONCE" }`) lets that one call run, and Don't write, voice, a turn no owner can see and a shell command refuse with guidance to save facts, a summary, short quotes and the source line instead. Raw message headers, Gmail's metadata fields, user label ids and a Gmail id from the chat's results outside the source line refuse with no card; an application refused this way answers `code: "google_note_rule"`. A chat with no content result writes as before. The record is deleted with its chat and purged on disconnect, but a kept chat's (`google_note_prints` joins the disconnect's `purges`). The fixed system brief's Gmail line names the source line (`GOOGLE_NOTE_SOURCE_LINE`). `@schlessera/brain-ui-sdk` exports the card, answer and limit schemas, `GOOGLE_NOTE_RUN_WORDS` and `GOOGLE_NOTE_SOURCE_LINE`, and `BackendBridge` gains the optional `googleNoteRule`; `@schlessera/brain-ui-kit` adds `GoogleNoteBodyCard`, which ui-react draws in the transcript, the step drill-in and the Actions pane.

@@ -50,6 +50,7 @@ import type { ChatDeletion } from "../ws/chat-deletion.js";
 import { GOOGLE_DISCONNECT_OPERATION_PREFIX, GOOGLE_HOST_STORES, type GoogleDisconnectStore, type GoogleMarkedChat, type GoogleUnfinishedChat } from "./disconnect-store.js";
 import type { GoogleCredential, GoogleHomeDisconnect, GoogleRevocationStatus, GoogleUnavailableReason } from "./credential.js";
 import type { GoogleToolsHost } from "./host.js";
+import type { AuthMode } from "../middleware/auth.js";
 
 /** What disconnect cannot reach, in every preview and answer. */
 export const GOOGLE_DISCONNECT_UNREACHABLE = ["provider_copies", "backups", "exports", "note_history"] as const;
@@ -126,6 +127,8 @@ interface GoogleDisconnectDeps {
   tools: Pick<GoogleToolsHost, "fence" | "purge">;
   /** The chat-deletion lifecycle; without one, no chat can be deleted and each is reported. */
   deletion?: Pick<ChatDeletion, "delete" | "resume">;
+  /** The host's auth mode: the deletions confirm starts accept its Google owner, ambient included (#5553). Absent, the ordinary owner rule. */
+  authMode?: AuthMode;
   /** Steps after the G1b stores' own (#5128). */
   steps?: readonly GooglePurgeStep[];
   report?: (message: string) => void;
@@ -190,7 +193,7 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
             // Recorded as this disconnect's own before it starts (#5571), or not started: a later disconnect continues only what it recorded.
             await deps.store.started(operationId, chat.sessionId);
             const answer = await deps.deletion.delete({ operationId, principalId, target: { sessionId: chat.sessionId },
-              expected: { backendId: resolved.backendId, generation: resolved.generation } });
+              expected: { backendId: resolved.backendId, generation: resolved.generation }, ...(deps.authMode ? { googleDisconnect: { authMode: deps.authMode } } : {}) });
             if (answer.status === "refused") failed.push({ sessionId: chat.sessionId, reason: answer.reason });
             else if (answer.receipt.status === "removed") deleted.push(chat.sessionId);
             else failed.push({ sessionId: chat.sessionId, reason: answer.receipt.status });

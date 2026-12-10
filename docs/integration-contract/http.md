@@ -582,8 +582,12 @@ the home still holds: `phase` is `started` (it did not reach its end) or
 `ended`, `cause` the step that did not finish (`revocation_failed`,
 `token_not_removed`) or `null`, and a record that cannot be read is `{ phase:
 null, cause: "record_unreadable", at: null }`, which restricts too. Only a
-completed connect clears it. Other principals never receive the field; it
-carries no token, secret or mail.
+completed connect clears it. A connect that started replacing the token and
+has not published its connection marker closes Google too, whatever records
+the home keeps (since #5594): `reason` is `connect_incomplete` unless another
+reason already makes Google unavailable, and no Google call runs until a
+connect completes. Other principals never receive the field; it carries no
+token, secret or mail.
 
 <a id="account-bound-safety-history-additive-3952"></a>
 
@@ -1968,7 +1972,8 @@ each under its own operation, which needs no new review. `purges` lists what
 confirm empties, in order:
 `google_home` (the token file and the rest of the home's Google files), then
 `google_read_grants`, `google_read_answers`, `google_read_items`,
-`google_read_item_gaps` and `google_call_events`. `unreachable` is
+`google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126)
+and `google_call_events`. `unreachable` is
 `provider_copies`, `backups`, `exports` and `note_history`.
 
 Confirm names the chats the preview listed (`reviewed`) and those of them the
@@ -2014,11 +2019,12 @@ Otherwise confirm, in order:
    writes, or the owner keeps, whose record it still describes;
 4. empties each store in `purges`. Read grants and the `google_call` audit
    events go whatever is kept; a kept chat's own answered reads, named items
-   and gap marker stay with it. The `google_result` taint stays: it holds no
+   and gap marker stay with it, and so does its note rule record, so a whole
+   mail it holds still asks before it enters a note. The `google_result` taint stays: it holds no
    value from the account, and a kept chat's later writes still ask;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
-   calling owner, each recorded as the disconnect's own before it starts
+   calling Google owner, each recorded as the disconnect's own before it starts
    (#5571), and continues each `unfinished` deletion under its own. Its
    operation key starts `google-disconnect:`, but that is a name only: any
    caller chooses its own key on `POST /api/chat-deletions`, and a deletion
@@ -2027,10 +2033,28 @@ Otherwise confirm, in order:
    `google_call` audit lines go, as every chat's do. A chat marked by a call
    step 1 cancelled, after the owner's review, is not deleted: its result was
    withheld, and the next preview lists it.
+   Since #5553 such a deletion takes its authority from the disconnect's own
+   owner check, not from the caller's ordinary chat-deletion rights: at the
+   moment of each delete, the caller must still be the host's Google owner (an
+   owner login, or the ambient principal of a no-auth or Tailscale host), and
+   it reaches a chat marked as holding Google data, whichever device or login
+   of that owner made it. Ordinary chat deletion keeps its rule, so an ambient
+   caller still cannot delete a chat outside a disconnect. Both checks run
+   again when the deletion commits, so a caller whose Google ownership ended
+   after the catalog's own check (a revoked owner login, a pruned ambient
+   principal) deletes nothing and the chat is listed as `unauthorized`. A mark
+   the commit cannot read refuses that chat as `unavailable`, as an unmarked
+   one is, and records the cause as the governance event
+   `google_mark_unreadable` (`read` `chat_deletion`,
+   [governance events](../http-api.md#governance-event-kinds)); the next
+   preview and confirm try it again.
 
-Activity keeps no Google tool input or output (#5125), so the purge has nothing
-to remove there; Activity, like chat deletion, keeps the text a model wrote,
-which can quote mail (#5537).
+Activity keeps no Google tool input or output (#5125), and in a chat that holds
+Google data no subagent transcript, description or summary, no subagent
+call's input, output or failure reason and no runtime failure text (#5537,
+[Host Gmail tools](mcp.md#host-gmail-tools-additive-0460-4207)), so the purge
+has nothing to remove there. Activity, like chat deletion, still keeps other
+tools' input and output, which a model can write from mail.
 
 The answer's `status` is `complete`, `revocation_failed` (every local step
 finished, but the grant may still stand at Google) or `partial` (a local step

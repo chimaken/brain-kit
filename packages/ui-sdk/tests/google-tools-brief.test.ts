@@ -1,6 +1,7 @@
 /** The fixed system brief sends Gmail through the host tools (#4207, plan §9). */
 import { expect, test } from "bun:test";
 import { buildSystemPromptAppend } from "../src/server/index.js";
+import { GOOGLE_NOTE_SOURCE_LINE } from "../src/tool-contracts/index.js";
 
 const PI = { search: "brain_google_gmail_search", read: "brain_google_gmail_read", modify: "brain_google_gmail_modify",
   trash: "brain_google_gmail_trash", draft: "brain_google_gmail_draft", send: "brain_google_gmail_send" };
@@ -19,6 +20,9 @@ test("the brief names the host Gmail tools under the backend's visible names, th
     expect(text, "GOOGLE_BRIEF_REFUSALS").toContain("If these tools answer unavailable, policy_denied or approval_denied, report\n  what they said and stop.");
     expect(text, "GOOGLE_BRIEF_READ_APPROVAL").toContain("A read may wait for the owner's approval.");
     expect(text, "GOOGLE_BRIEF_NOTE_RULE").toContain("and short quotes from mail into notes; copy a whole mail only when the owner\n  asks for it and approves its card.");
+    expect(text.replace(/\s+/g, " "), "GOOGLE_BRIEF_SOURCE_LINE").toContain(
+      "To name the mail, end the note with `Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>`; Gmail ids go only in that line.");
+    expect(text.replace(/\s+/g, " "), "GOOGLE_BRIEF_STATES_THE_RULE_FORMAT").toContain(`\`${GOOGLE_NOTE_SOURCE_LINE}\``);
     expect(text, "GOOGLE_BRIEF_NO_GOG").not.toContain("`gog`");
     // Fixed text: the same inputs give the same bytes, whatever the policy says.
     expect(brief(tools), `GOOGLE_BRIEF_FIXED ${label}`).toBe(text);

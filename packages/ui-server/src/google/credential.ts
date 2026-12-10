@@ -38,6 +38,10 @@
  * (`writeGoogleDisconnectIntent`, #5571): while that record is there, readable
  * or not, every call answers `unavailable` / `disconnected` and the token file
  * is not used, after a restart too, until a completed connect removes it.
+ * A connect that started replacing the token and has not published its
+ * connection marker (`googleConnectIncomplete`, #5594) closes Google the same
+ * way, `unavailable` / `connect_incomplete`, whichever grant the file holds
+ * and whatever records the home keeps, until a connect completes.
  *
  * The mask is fixed at boot: the configured home with its symbolic links
  * resolved, laid over every worker view as an exact mask (like the native
@@ -60,8 +64,9 @@
  */
 import { googleAccountsMatch } from "@schlessera/brain-common/internal/google-operations";
 import {
-  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, googleHomePurgeNames, googleTokenKeyProblem, purgeGoogleHome,
-  readGoogleDisconnectIntent, readGoogleGeneration, readGoogleRevocation, readGoogleTokenFile, revokeGoogleGrant, writeGoogleDisconnectIntent, writeGoogleRevocation,
+  createGoogleTokenReader, createGoogleTokenSession, googleConnectIncomplete, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, googleHomePurgeNames, googleTokenKeyProblem,
+  purgeGoogleHome, readGoogleDisconnectIntent, readGoogleGeneration, readGoogleRevocation, readGoogleTokenFile, revokeGoogleGrant, writeGoogleDisconnectIntent,
+  writeGoogleRevocation,
   type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReader, type GoogleTokenReadFailure, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleHostEnv } from "../config/env.js";
@@ -71,7 +76,7 @@ import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeL
 export const GOOGLE_UNAVAILABLE_REASONS = [
   ...GOOGLE_HOME_REASONS,
   "token_key_unset", "token_key_short", "token_missing", "token_unreadable", "token_malformed", "token_unsupported", "token_key_mismatch",
-  "token_changed", "account_mismatch", "revoked", "disconnected", "probe_failed",
+  "token_changed", "account_mismatch", "revoked", "disconnected", "connect_incomplete", "probe_failed",
 ] as const;
 export type GoogleUnavailableReason = typeof GOOGLE_UNAVAILABLE_REASONS[number];
 
@@ -260,6 +265,8 @@ const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason
   revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant, and its data stays until the owner disconnects. "
     + "Disconnect to purge it, or connect the account again from the host's shell, and calls resume with the new grant.",
   disconnected: "The owner disconnected Google on this host. No Google call runs, whatever the home still holds, until the account is connected again from the host's shell.",
+  connect_incomplete: "A connect into BRAIN_UI_GOOGLE_HOME started replacing the token and has not completed. No Google call runs until a connect completes: "
+    + "connect the account again from the host's shell.",
 };
 const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
 const WRITE_SCOPE_MISSING = "This Google account was connected without Gmail write access; nothing was changed. "
@@ -310,7 +317,13 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     const placed = place();
     if (!placed.ok) return found;
     const intent = readGoogleDisconnectIntent(placed.home);
-    if (intent.state === "none") return found;
+    if (intent.state === "none") {
+      // A connect that has not published its connection (#5594), read last too: the token it would hand out is not used yet.
+      if (found.status.state === "available" && googleConnectIncomplete(placed.home)) {
+        return { status: { ...found.status, state: "unavailable", reason: "connect_incomplete", detail: DETAILS.connect_incomplete } };
+      }
+      return found;
+    }
     const disconnect: NonNullable<GoogleAvailabilityStatus["disconnect"]> = intent.state === "kept" ? { phase: intent.intent.phase, cause: intent.intent.cause, at: intent.intent.at }
       : { phase: null, cause: "record_unreadable", at: null };
     return { status: { ...found.status, state: "unavailable", reason: "disconnected", detail: DETAILS.disconnected, disconnect } };

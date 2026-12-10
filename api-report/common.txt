@@ -277,6 +277,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   structuredGmailThread
 
 export "./internal/google-token" (./src/google/token/index.ts)
+  GOOGLE_CONNECTING_MARKER
   GOOGLE_DISCONNECT_FILE
   GOOGLE_GENERATION_FILE
   GOOGLE_GMAIL_WRITE_SCOPE
@@ -320,6 +321,7 @@ export "./internal/google-token" (./src/google/token/index.ts)
   type GoogleTokenSessionOptions
   createGoogleTokenReader
   createGoogleTokenSession
+  googleConnectIncomplete
   googleGrantDigest
   googleHomePurgeNames
   googleTokenKeyProblem

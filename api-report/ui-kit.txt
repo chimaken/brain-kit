@@ -218,6 +218,9 @@ export "." (./src/index.ts)
   type GoogleMailThread
   type GoogleMailTrashProps
   type GoogleMailbox
+  type GoogleNoteBodyAnswer
+  GoogleNoteBodyCard
+  type GoogleNoteBodyCardProps
   type GoogleQuotedOriginal
   type GoogleReadAnswer
   type GoogleReadAnsweredBy
@@ -2109,6 +2112,28 @@ signatures (every public export and the types it is made of)
     export interface GoogleMailbox {
         address: string;
         displayName: string | null;
+    }
+  GoogleNoteBodyAnswer (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteBodyAnswer = "write" | "decline";
+  GoogleNoteBodyCard (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps): import("react").JSX.Element;
+  GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNoteBodyCardProps {
+        check: GoogleNoteCheck;
+        path: string | null;
+        words: number;
+        preview: readonly GoogleNotePreviewPart[];
+        omitted: number;
+        answer?: GoogleNoteBodyAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleNoteBodyAnswer) => void;
+    }
+  GoogleNoteCheck (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteCheck = "copy" | "unverified";
+  GoogleNotePreviewPart (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNotePreviewPart {
+        field: string;
+        text: string;
     }
   GoogleQuotedOriginal (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export interface GoogleQuotedOriginal {

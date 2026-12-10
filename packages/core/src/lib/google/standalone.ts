@@ -3,7 +3,9 @@
  * decisions and projections as the host. A disconnect kept in the home
  * (#5571), the host's or this command's own, closes Google for every later
  * command until a connect completes: status reports it, and no read or write
- * reaches Google.
+ * reaches Google. So does a connect that started replacing the token and has
+ * not published its connection (`connect_incomplete`, #5594), whichever grant
+ * the file holds.
  */
 import { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -19,9 +21,9 @@ import {
 import { googleBrainId, googleLedgerPath, openGoogleLedger, unknownGmailModifyInverse } from "@schlessera/brain-common/internal/google-ledger";
 import { acquireLock } from "../compute/lock.js";
 import {
-  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, googleHomePurgeNames, GOOGLE_MANUAL_REVOKE_URL, GOOGLE_TOKEN_FILE, googleTokenKeyProblem,
-  purgeGoogleHome, readGoogleDisconnectIntent, readGoogleGeneration, readGoogleRevocation, readGoogleTokenFile, revokeGoogleGrant, writeGoogleDisconnectIntent,
-  writeGoogleRevocation, type GoogleTokenFetch, type GoogleTokenReader,
+  createGoogleTokenReader, createGoogleTokenSession, googleConnectIncomplete, GOOGLE_GMAIL_WRITE_SCOPE, googleHomePurgeNames, GOOGLE_MANUAL_REVOKE_URL, GOOGLE_TOKEN_FILE,
+  googleTokenKeyProblem, purgeGoogleHome, readGoogleDisconnectIntent, readGoogleGeneration, readGoogleRevocation, readGoogleTokenFile, revokeGoogleGrant,
+  writeGoogleDisconnectIntent, writeGoogleRevocation, type GoogleTokenFetch, type GoogleTokenReader,
 } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
@@ -205,6 +207,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     const intent = home.ok ? readGoogleDisconnectIntent(home.path) : null;
     const disconnect: GoogleStatus["disconnect"] = intent?.state === "kept" ? { phase: intent.intent.phase, cause: intent.intent.cause, at: intent.intent.at }
       : intent?.state === "unknown" ? { phase: null, cause: "record_unreadable", at: null } : null;
+    // A connect that has not published its connection (#5594): its token, or the one before it, is not used yet.
+    const connecting = home.ok && googleConnectIncomplete(home.path);
     const required = googleReadScopes(policy.services), granted = record?.scopes ?? [];
     const { missing } = googleScopeDifference(granted, required), { broader } = googleScopeDifference(granted, googleConnectScopes(policy.services, true));
     const reason = !check.ok ? "policy_invalid" : !policy.enabled ? "not_enabled" : policy.account === null ? "no_account"
@@ -212,7 +216,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         ?? (loaded && !loaded.ok ? loaded.reason : null)
         ?? (record && !googleAccountsMatch(policy.account, record.account.email) ? "account_mismatch" : null)
         ?? (revocation ? "revoked" : null)
-        ?? (missing.length ? "scopes_missing" : null);
+        ?? (missing.length ? "scopes_missing" : null)
+        ?? (connecting ? "connect_incomplete" : null);
     const data: GoogleStatus = {
       state: reason ? "unavailable" : "available", reason, boundary: selection.kind,
       statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : "This CLI checks home placement and permissions only. It does not check the host's worker masks, mounts or boot-time home identity: the server fixes those at boot and checks the home's placement on every use.",

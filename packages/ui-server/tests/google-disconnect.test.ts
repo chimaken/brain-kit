@@ -10,7 +10,9 @@
  * and the restriction a refused refresh leaves, kept across a restart. Since
  * #5571: the disconnect kept in the home across a restart, a fence that lifts
  * only on a completed connect, no write or answer after the fence, and only a
- * disconnect's own recorded deletions continued.
+ * disconnect's own recorded deletions continued. Since #5594: a connect that
+ * has not published its connection keeps Google closed whatever records the
+ * home keeps.
  *
  * On a file-backed SQLite write worker with the real credential, Gmail tools,
  * read approvals, governance writes and Activity recorder, the loopback MCP
@@ -47,11 +49,12 @@ import { createOffloopActivityStore } from "../src/activity/store-writes.js";
 import { createGoogleCredential } from "../src/google/credential.js";
 import { createGoogleDisconnect, GOOGLE_DISCONNECT_UNREACHABLE } from "../src/google/disconnect.js";
 import { createGoogleDisconnectStore, GOOGLE_HOST_STORES } from "../src/google/disconnect-store.js";
+import { createGoogleNotePrints } from "../src/google/note-prints.js";
 import { googleWorkerMasks, type GoogleHomeLayout } from "../src/google/home.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGoogleReadGrants } from "../src/google/read-grants.js";
 import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
-import { createGoogleTrainingGate } from "../src/google/training.js";
+import { createGoogleTrainingGate, type GoogleTrainingGate } from "../src/google/training.js";
 import { createGovernanceWrites } from "../src/governance/event-writes.js";
 import { createGoogleDisconnectRoutes } from "../src/routes/google-disconnect.js";
 import { createStatusRoutes } from "../src/routes/health.js";
@@ -119,8 +122,8 @@ interface FixtureOptions {
   fenceDrainMs?: number;
   /** Runs as each content result's taint is recorded. */
   untrusted?: (turn: GoogleToolsTurn) => Promise<void>;
-  /** The real training gate (#5127), with no confirmation yet, in place of one that admits every call. */
-  training?: "unconfirmed";
+  /** The real training gate (#5127), with no confirmation yet, or another gate, in place of one that admits every call. */
+  training?: "unconfirmed" | GoogleTrainingGate;
   /** The turn's training recipient generation (#5550); default one that never changes. */
   generation?: () => number;
   /** Runs once each `google_call` audit line is recorded, before the call goes on (#5573). */
@@ -160,6 +163,8 @@ async function fixture(options: FixtureOptions = {}) {
   const logged: string[] = [];
   const credential = createGoogleCredential({ env, layout, masks, fetch: google.fetch, tokenReader, report: message => { logged.push(message); } });
   const store = createGoogleDisconnectStore(db, writer);
+  // The note rule's record of each result (#5126), as app.ts keeps it.
+  const notes = createGoogleNotePrints(db, writer);
   const grants = createGoogleReadGrants(db, writer);
   const governance = createGovernanceWrites(db, writer);
   const mcp = createIthacaMcp(options.mail);
@@ -170,7 +175,7 @@ async function fixture(options: FixtureOptions = {}) {
   const marked = options.marked;
   const training = options.training === "unconfirmed"
     ? createGoogleTrainingGate({ store: createGoogleTrainingConfirmations(db, writer), brainId: "/ithaca/brain", principal: () => "owner", now: () => Date.parse("2026-07-12T09:00:00Z") })
-    : TRAINING_CONFIRMED;
+    : options.training ?? TRAINING_CONFIRMED;
   const tools = createGoogleToolsHost({ training, credential, fetch: options.transport ? options.transport(mcp.fetch) : mcp.fetch,
     principal: () => "owner", untrusted: async turn => { await options.untrusted?.(turn); taints.push(turn.sessionId()!); }, report: message => { reports.push(message); },
     ...(options.fenceDrainMs !== undefined ? { fenceDrainMs: options.fenceDrainMs } : {}),
@@ -182,6 +187,8 @@ async function fixture(options: FixtureOptions = {}) {
       await options.audited?.(event);
     },
     withdrawCard: toolUseId => { withdrawn.push(toolUseId); return true; },
+    covered: turn => notes.cover(turn.sessionId()!, Date.parse("2026-07-12T09:05:00Z")),
+    noted: (turn, prints) => notes.record(turn.sessionId()!, prints, Date.parse("2026-07-12T09:05:00Z")),
     ...(marked === false ? {} : { marked: (turn: GoogleToolsTurn) => marked ? marked(turn, () => mark(turn)) : mark(turn) }) });
   const removals: SessionHistoryRemovalRequest[] = [];
   const history = backend(removals, [...(options.removals ?? [])]);
@@ -283,6 +290,9 @@ function seedStores(db: Database, sessionId: string, owner: string) {
   db.prepare("INSERT INTO governance_events (session_id,turn_id,at,kind,schema_version,actor,payload) VALUES(?,?,?,?,1,'interactive',?)")
     .run(sessionId, `turn-${sessionId}`, at, "google_call", JSON.stringify({ tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "content", outcome: "returned",
       code: null, reason: HALL }));
+  // The note rule's record (#5126): a content mark and a body's window hashes.
+  db.prepare("INSERT INTO google_note_prints (session_id,kind,key,windows,recorded_at) VALUES(?,?,?,?,?),(?,?,?,?,?) ON CONFLICT DO NOTHING")
+    .run(sessionId, "content", "", null, at, sessionId, "body", "a".repeat(64), new Uint8Array(8).fill(7), at);
 }
 
 const reviewed = (fixture: { store: { marked(): { sessionId: string }[] } }) => fixture.store.marked().map(chat => chat.sessionId);
@@ -319,8 +329,9 @@ describe("the chat marker", () => {
     const retired = await f.deletion.delete({ operationId: "delete-voyage", principalId: f.owner, target: { sessionId: "voyage" }, expected: { backendId: "claude", generation: 1 } });
     expect(retired.status, "GOOGLE_CHAT_RETIRED").toBe("retired");
     expect(await f.store.mark("voyage", Date.now()).then(() => "marked", (error: Error) => error.name), "GOOGLE_RETIRED_CHAT_REFUSES_A_MARK").toBe("ChatRetiredError");
+    // The note rule's cover of the chat (#5126) is kept just before its mark, so the retired chat refuses that first.
     expect(await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RETIRED_CHAT_GETS_NO_RESULT")
-      .toMatchObject({ ok: false, error: { reason: "chat_not_marked" } });
+      .toMatchObject({ ok: false, error: { code: "recording_unavailable", reason: "note_record_unavailable" } });
   });
 
   test("google marker: chat deletion removes the mark with the chat", async () => {
@@ -328,9 +339,12 @@ describe("the chat marker", () => {
     await f.chat("voyage", "Odysseus sets sail");
     await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", view: "structured" });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_chat_markers WHERE session_id='voyage'").get(), "GOOGLE_MARKED_BEFORE").toEqual({ n: 1 });
+    const prints = () => (f.db.query("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='voyage'").get() as { n: number }).n;
+    expect(prints(), "NOTE_PRINTS_KEPT_BEFORE").toBeGreaterThan(0);
     const retired = await f.deletion.delete({ operationId: "delete-voyage", principalId: f.owner, target: { sessionId: "voyage" }, expected: { backendId: "claude", generation: 1 } });
     expect(retired, "GOOGLE_DELETED").toMatchObject({ status: "retired", receipt: { status: "removed" } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_chat_markers WHERE session_id='voyage'").get(), "GOOGLE_MARK_DELETED_WITH_THE_CHAT").toEqual({ n: 0 });
+    expect(prints(), "NOTE_PRINTS_DELETED_WITH_THE_CHAT").toBe(0);
   });
 
   test("google marker: migration 109 marks the live chats that received a Google result before it, and no other", async () => {
@@ -355,12 +369,16 @@ describe("the chat marker", () => {
     before.prepare("INSERT INTO chat_lifecycles (id,kind,principal_id,backend_id,generation,operation_id,retired_at) VALUES('hades','session',?,'claude',2,'delete-hades',4000)").run(owner);
     before.prepare("INSERT INTO chat_retired_identities (kind,id,lifecycle_id) VALUES('session','hades','hades')").run();
     // The database as it stood before migration 108.
-    before.exec("DROP TABLE google_chat_markers; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
+    before.exec("DROP TABLE google_chat_markers; DROP TABLE google_note_prints; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
     before.close();
     const after = createUiDb(path);
     cleanups.push(() => after.close());
     expect(after.query("SELECT session_id, marked_at FROM google_chat_markers ORDER BY session_id").all(), "GOOGLE_MARKERS_BACKFILLED").toEqual([
       { session_id: "ithaca", marked_at: 3000 }, { session_id: "ogygia", marked_at: 1000 }, { session_id: "scheria", marked_at: 2000 }, { session_id: "voyage", marked_at: 1000 }]);
+    // Each backfilled chat received Google results before the note rule's record began (#5126 review F4): its coverage is a gap, never "no mail".
+    expect(after.query("SELECT session_id, kind, key, recorded_at FROM google_note_prints ORDER BY session_id").all(), "NOTE_HISTORICAL_GAPS_MARKED").toEqual([
+      { session_id: "ithaca", kind: "gap", key: "predates_record", recorded_at: 3000 }, { session_id: "ogygia", kind: "gap", key: "predates_record", recorded_at: 1000 },
+      { session_id: "scheria", kind: "gap", key: "predates_record", recorded_at: 2000 }, { session_id: "voyage", kind: "gap", key: "predates_record", recorded_at: 1000 }]);
   });
 });
 
@@ -402,9 +420,15 @@ describe("disconnect", () => {
       answers: count("SELECT COUNT(*) AS n FROM google_read_answers WHERE session_id='ogygia'"),
       items: count("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id IN ('voyage','ogygia')"),
       gaps: count("SELECT COUNT(*) AS n FROM google_read_item_gaps WHERE session_id='ogygia'"),
+      // The note rule's record (#5126): ids from both chats' results, and the hall thread's content mark.
+      notes: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id IN ('voyage','ogygia') AND kind='id'"),
+      // The unmarked chat stays, so only the purge empties its record.
+      unmarkedNotes: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='pylos'"),
+      content: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='ogygia' AND kind='content'"),
       calls: count("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call' AND session_id IN ('voyage','ogygia')"),
       activity: count("SELECT COUNT(*) AS n FROM activity_events WHERE span_id='toolu_hall'") }, "GOOGLE_REAL_PATHS_SEEDED").toEqual({
-      grants: 1, answers: 1, items: expect.any(Number), gaps: 1, calls: 3, activity: 2 });
+      grants: 1, answers: 1, items: expect.any(Number), gaps: 1, notes: expect.any(Number), unmarkedNotes: 2, content: 1, calls: 3, activity: 2 });
+    expect(count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id IN ('voyage','ogygia') AND kind='id'"), "NOTE_PRINTS_RECORDED").toBeGreaterThan(0);
     expect(count("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id IN ('voyage','ogygia')"), "GOOGLE_ITEMS_RECORDED").toBeGreaterThan(0);
     expect(tables(f.db).filter(table => table.startsWith("activity_")), "ACTIVITY_TABLES_SCANNED").toEqual(expect.arrayContaining(
       ["activity_changes", "activity_events", "activity_run_rollups", "activity_spans", "activity_turn_lifecycles"]));
@@ -428,7 +452,7 @@ describe("disconnect", () => {
     expect(holding(f.db, HALL), "GOOGLE_NOTHING_HOLDS_THE_THREAD_ID").toEqual([]);
     expect(holding(f.db, SUBJECT), "GOOGLE_NOTHING_HOLDS_THE_SUBJECT").toEqual([]);
     expect(holding(f.db, DIALOG), "GOOGLE_NOTHING_HOLDS_THE_DIALOG").toEqual([]);
-    for (const table of ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_chat_markers"]) {
+    for (const table of ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_chat_markers", "google_note_prints"]) {
       expect(f.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get(), `GOOGLE_STORE_EMPTY: ${table}`).toEqual({ n: 0 });
     }
     expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_CALL_EVENTS_PURGED").toEqual({ n: 0 });
@@ -459,6 +483,7 @@ describe("disconnect", () => {
     const chatOnly = (table: string, row: Record<string, unknown>) => table === "google_read_grants" || (table === "governance_events" && row.kind === "google_call");
     const keptBefore = rowsOf(f.db, "ogygia", chatOnly), untouchedBefore = rowsOf(f.db, "aeaea");
     expect(keptBefore.some(row => row.startsWith("google_read_items")), "GOOGLE_KEPT_CHAT_HOLDS_GOOGLE_DATA").toBe(true);
+    expect(keptBefore.some(row => row.startsWith("google_note_prints")), "NOTE_PRINTS_IN_THE_KEPT_CHAT").toBe(true);
     const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ogygia", "voyage"], keep: ["ogygia"] });
     expect(outcome, "GOOGLE_DISCONNECTED").toMatchObject({ ok: true, result: { status: "complete",
       chats: { deleted: ["voyage"], kept: [{ sessionId: "ogygia", holdsGoogleData: true }], failed: [] } } });
@@ -667,10 +692,12 @@ describe("the admission fence", () => {
     expect(f.reports.some(line => line.includes("still ran")), "GOOGLE_LATE_DRAIN_BOUND_LOGGED").toBe(true);
   });
 
-  test("google fence: a call fenced while it records the names its result returned is withheld", async () => {
+  test("google fence: a call fenced while it records the names its result returned is withheld, and consults nothing more", async () => {
     let release!: () => void, entered = false;
     const held = new Promise<void>(resolve => { release = resolve; });
-    const f = await fixture();
+    // The training gate's rechecks, by stage: the recipient check before the result returns is for a result that may still return.
+    const rechecks: string[] = [];
+    const f = await fixture({ training: { admit: async () => ({ ok: true, recheck: stage => { rechecks.push(stage); return null; } }) } });
     const recordItems = f.grants.recordItems;
     f.grants.recordItems = async (...args) => { entered = true; await held; return recordItems(...args); };
     await f.chat("ithaca", "The hall at Ithaca");
@@ -682,6 +709,10 @@ describe("the admission fence", () => {
     expect(result, "GOOGLE_FENCED_DURING_NAMES_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
     expect(outcome, "GOOGLE_FENCED_DURING_NAMES_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", chats: { deleted: ["ithaca"] } } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_read_items").get(), "GOOGLE_FENCED_DURING_NAMES_PURGED").toEqual({ n: 0 });
+    // Withheld as soon as the names were kept (#5594): the release recheck never ran for it. Each request's own
+    // dispatch recheck (#5573) may run; none is a release.
+    expect(rechecks.length, "GOOGLE_FENCED_DURING_NAMES_DISPATCHED").toBeGreaterThan(0);
+    expect(rechecks.filter(stage => stage !== "dispatch"), "GOOGLE_FENCED_DURING_NAMES_NO_RELEASE_RECHECK").toEqual([]);
   });
 
   test("google fence: a call fenced while its taint is recorded, past the drain bound, names nothing after the purge, even in a kept chat", async () => {
@@ -1120,6 +1151,11 @@ describe("a connect keeps the disconnect until it completes (#5571)", () => {
     const failed = await google.connect();
     spy.mockRestore();
     expect(failed, `${label}_REFUSED`).toMatchObject({ ok: false, error: { reason: step === "removal" ? "disconnect_record" : "connect_failed" } });
+    // What the connect left (#5594): the new grant once its token was stored, and the new marker once it was published.
+    const stored = await createGoogleTokenReader().read(f.home, KEY);
+    expect(stored.ok && stored.record.refreshToken, `${label}_STORED_GRANT`).toBe(step === "token" ? REFRESH : "1//odysseus-reconnected-grant");
+    const marker = readFileSync(join(f.home, GOOGLE_GENERATION_FILE), "utf8");
+    expect(step === "removal" ? /^[a-f0-9]{32}\n$/.test(marker) && marker !== "11111111111111111111111111111111\n" : marker === "connecting\n", `${label}_PUBLISHED_GENERATION`).toBe(true);
     const restarted = f.restart();
     expect(await restarted.credential.status(), `${label}_STAYS_CLOSED`).toMatchObject({ state: "unavailable", reason: "disconnected" });
     expect(existsSync(join(f.home, GOOGLE_DISCONNECT_FILE)), `${label}_KEEPS_THE_DISCONNECT`).toBe(true);
@@ -1133,6 +1169,41 @@ describe("a connect keeps the disconnect until it completes (#5571)", () => {
     expect(await google.connect(), `${label}_NEXT_CONNECT`).toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
     expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), `${label}_NEXT_CONNECT_OPENS`).toMatchObject({ ok: true });
     expect(await google.command().status(), `${label}_NEXT_CONNECT_OPENS_BRAIN_GOOGLE`).toMatchObject({ ok: true, data: { state: "available" } });
+  });
+
+  test("google connect: one whose marker cannot be published over a revocation of the old grant alone leaves the running host, a restarted host and brain google refusing, and the next connect opens Google (#5594)", async () => {
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    // A revocation that failed earlier: Google refused the old grant, and no disconnect is kept.
+    writeGoogleRevocation(f.home, record(), new Date("2026-07-12T09:20:00Z"));
+    expect(await f.credential.status(), "GOOGLE_REVOCATION_ONLY_CONTROL").toMatchObject({ state: "unavailable", reason: "revoked" });
+    const google = brainGoogle(f);
+    const spy = failAt(f.home, "marker");
+    cleanups.push(() => spy.mockRestore());
+    const failed = await google.connect();
+    spy.mockRestore();
+    expect(failed, "GOOGLE_REVOCATION_ONLY_MARKER_FAILURE_REFUSED").toMatchObject({ ok: false, error: { reason: "connect_failed" } });
+    // The new grant is stored, and the old one's revocation no longer applies to it: only the unpublished connection holds Google closed.
+    const stored = await createGoogleTokenReader().read(f.home, KEY);
+    expect(stored.ok && stored.record.refreshToken, "GOOGLE_REVOCATION_ONLY_NEW_GRANT_STORED").toBe("1//odysseus-reconnected-grant");
+    const restarted = f.restart();
+    const command = await google.command().status();
+    // The running host, a restarted host and brain google in the host's home.
+    expect([(await f.credential.status()).reason, (await restarted.credential.status()).reason, command.ok ? (command.data as { reason: string | null }).reason : command.error.reason],
+      "GOOGLE_REVOCATION_ONLY_STAYS_CLOSED").toEqual(["connect_incomplete", "connect_incomplete", "connect_incomplete"]);
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_RUNNING_HOST_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "connect_incomplete" } });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "connect_incomplete" } });
+    expect(await failure(restarted.credential.accessToken(signal())), "GOOGLE_REVOCATION_ONLY_NO_TOKEN").toBe("connect_incomplete");
+    expect([f.mcp.callsOf("search_threads"), f.google.calls, restarted.requests, restarted.oauth.calls], "GOOGLE_REVOCATION_ONLY_SENDS_GOOGLE_NOTHING").toEqual([[], [], [], []]);
+    // Another connect completes it: Google opens again with the new grant, for both hosts and for brain google.
+    expect(await google.connect(), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT").toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+    expect(existsSync(join(f.home, GOOGLE_REVOCATION_FILE)), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_CLEARS").toBe(false);
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS").toMatchObject({ ok: true });
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS_RUNNING_HOST")
+      .toMatchObject({ ok: true });
+    expect(await google.command().status(), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS_BRAIN_GOOGLE").toMatchObject({ ok: true, data: { state: "available" } });
   });
 });
 

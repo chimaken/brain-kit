@@ -1,14 +1,14 @@
 import { useRef, type KeyboardEvent } from "react";
-import { GoogleReadApprovalCard, GoogleTrainingWarningCard, GoogleUnreadableApprovalCard, googleApprovalKeys, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import { GoogleNoteBodyCard, GoogleReadApprovalCard, GoogleTrainingWarningCard, GoogleUnreadableApprovalCard, googleApprovalKeys, type GoogleReadItem } from "@schlessera/brain-ui-kit";
 import { googleReadCardName, googleReadSettledName } from "@schlessera/brain-ui-kit/internal";
-import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
+import { GOOGLE_NOTE_BODY_ALLOW, GOOGLE_NOTE_BODY_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
   type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
 import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
-import { GOOGLE_TRAINING_DONT_SEND, type GoogleReadChoice } from "../../lib/tool-approval.js";
+import { GOOGLE_NOTE_DONT_WRITE, GOOGLE_TRAINING_DONT_SEND, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
 import { getToolLabel, PlainInputView } from "./tool-views.js";
@@ -29,10 +29,12 @@ export function googleReadItem(item: GoogleReadApprovalPayload["item"]): GoogleR
  * one that parses, or one that names itself a read (`request: "read"`) but
  * that this client cannot read, which gets the read card's refuse-only
  * fallback (#5366). A mail card's strict schema never carries `request`.
- * Brain's training warning (#5127) is drawn here too, as its own card.
+ * Brain's own cards, the training warning (#5127) and the note card (#5126),
+ * are drawn here too, each as its own card.
  */
 export function isGoogleReadRequest(input: unknown): boolean {
   return GOOGLE_READ_APPROVAL_SCHEMA.safeParse(input).success || GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(input).success
+    || GOOGLE_NOTE_BODY_SCHEMA.safeParse(input).success
     || (typeof input === "object" && input !== null && (input as { request?: unknown }).request === "read");
 }
 
@@ -61,6 +63,7 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   const pending = awaitsDecision(toolCall);
   const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input);
   const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(toolCall.input);
+  const note = GOOGLE_NOTE_BODY_SCHEMA.safeParse(toolCall.input);
 
   function send(approved: boolean, google?: GoogleReadChoice | boolean) {
     if (!onApproval || decision.current.sent) return;
@@ -92,6 +95,26 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
           answer={answer}
           closed={answer ? undefined : closed}
           onAnswer={pending && onApproval ? (chosen) => send(chosen === "proceed", { choice: chosen === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND }) : undefined}
+        />
+      </div>
+    );
+  }
+
+  // Brain's note card (#5126): the write it asks about, Write it once or Don't write, then one line.
+  if (note.success) {
+    const choice = toolCall.googleAnswer?.choice;
+    const answer = choice === GOOGLE_NOTE_BODY_ALLOW ? "write" as const : choice === GOOGLE_NOTE_DONT_WRITE ? "decline" as const : undefined;
+    return (
+      <div ref={card} data-approval-card={pending ? "" : undefined} data-google-note-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
+        <GoogleNoteBodyCard
+          check={note.data.check}
+          path={note.data.path}
+          words={note.data.words}
+          preview={note.data.preview}
+          omitted={note.data.omitted}
+          answer={answer}
+          closed={answer ? undefined : closed}
+          onAnswer={pending && onApproval ? (chosen) => send(chosen === "write", { choice: chosen === "write" ? GOOGLE_NOTE_BODY_ALLOW : GOOGLE_NOTE_DONT_WRITE }) : undefined}
         />
       </div>
     );
