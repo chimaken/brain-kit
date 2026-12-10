@@ -52,6 +52,7 @@ import {
   createGoogleTokenSession,
   googleConnectIncomplete,
   GOOGLE_GMAIL_WRITE_SCOPE,
+  googleGrantDigest,
   googleHomePurgeNames,
   GOOGLE_MANUAL_REVOKE_URL,
   GOOGLE_TOKEN_FILE,
@@ -66,6 +67,7 @@ import {
   writeGoogleRevocation,
   type GoogleTokenFetch,
   type GoogleTokenReader,
+  type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
@@ -231,6 +233,12 @@ export interface GoogleDisconnectData {
   intent: "kept" | "failed" | null;
   removed: string[];
   failed: { name: string; code: string }[];
+  /**
+   * The ledger stores it empties for the account (#5128): `google_standalone_inverses`, the inverses this
+   * command's writes keep in `BRAIN_GOOGLE_LEDGER`, an `unknown` one included; none without that ledger.
+   * `failed` makes the disconnect `partial`.
+   */
+  stores: { store: "google_standalone_inverses"; outcome: "purged" | "failed" }[];
   unreachable: string[];
 }
 export interface StandaloneGoogle {
@@ -297,6 +305,51 @@ function unsettled(error: GoogleError, changed: number): GoogleError {
     ...error,
     message: `${error.message} ${changed > 0 ? UNRECORDED_PART : UNRECORDED_STOP}`,
   };
+}
+
+/**
+ * A connection's identity, as the token session keys it (`connectionOf`,
+ * `packages/common/src/google/token/session.ts`): its grant's digest, its account and when it was connected. A
+ * reconnect is another connection, even of the same account.
+ */
+const connectionOf = (record: GoogleTokenRecord) =>
+  JSON.stringify([
+    googleGrantDigest(record),
+    record.account.email,
+    record.account.subject ?? null,
+    record.connectedAt,
+  ]);
+
+/**
+ * Disconnect's purge of the account's standalone inverses (#5128), every one when the account is unknown, under
+ * the write mutex, so a write that holds it finishes before its row goes. The mutex comes first: the ledger's first
+ * write may hold it before it has created the ledger, so only one still missing under the mutex holds none. A
+ * write that takes the mutex after the disconnect was kept refuses before it opens the ledger. `failed` when the
+ * ledger or its mutex is refused or busy, or a row it selects remains.
+ */
+async function purgeStandaloneInverses(
+  name: string,
+  root: string,
+  account: string | null,
+): Promise<"purged" | "failed"> {
+  try {
+    const path = googleLedgerPath(name, root);
+    const lock = await writeLock(`${path}.write-lock.sqlite`);
+    if (!lock) return "failed";
+    try {
+      if (!existsSync(path)) return "purged";
+      const ledger = openGoogleLedger(path);
+      try {
+        return ledger.purge("standalone_inverses", account) === 0 ? "purged" : "failed";
+      } finally {
+        ledger.close();
+      }
+    } finally {
+      lock.release();
+    }
+  } catch {
+    return "failed";
+  }
 }
 
 /**
@@ -506,7 +559,12 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
      * (plan §10), and Google's confirmation of a write is always declined. A
      * send and a trash are irreversible, so the decision refuses them
      * (`policy_denied/standalone_irreversible`) before any credential, ledger
-     * or request (#4214).
+     * or request (#4214). The server's home refuses `host_home`, as
+     * disconnect does, before the credential, the ledger or any request: an
+     * undo record kept through it would be out of both disconnects' reach
+     * (#5128). Under the write lock the connection is read again before
+     * anything is sent or the ledger opened: a disconnect kept since refuses
+     * `disconnected`, another connection `connection_changed` (#5128).
      */
     async write(operation, input) {
       const call = parseGoogleToolCall(WRITE_TOOLS[operation], input);
@@ -552,19 +610,29 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       // The decision never admits an irreversible call here; nothing but a modify or a draft save runs past it.
       if (call.call.tool !== GMAIL_TOOL_NAMES.modify && call.call.tool !== GMAIL_TOOL_NAMES.draft)
         throw new Error("brain google admitted an irreversible write");
+      // The server's disconnect never purges this command's undo records, and brain google disconnect refuses the server's home (#5128).
+      if (selection.kind === "host")
+        return refusal(
+          operation,
+          "host_home",
+          "BRAIN_UI_GOOGLE_HOME is the server's home: an undo record this command keeps for a write through it would be out of reach of both the server's disconnect and brain google disconnect. " +
+            "Make the change in a hosted conversation, or write through a standalone home connected with brain google connect --write. Nothing was sent.",
+        );
       if (!env.googleLedger)
         return refusal(
           operation,
           "ledger_unset",
           "Set BRAIN_GOOGLE_LEDGER outside the brain to record the inverse before a write.",
         );
-      const { data } = await inspect();
-      if (data.state !== "available" || !data.account)
+      const inspected = await inspect(),
+        { data } = inspected;
+      if (data.state !== "available" || !data.account || !inspected.record)
         return refusal(
           operation,
           data.reason ?? "token_missing",
           "The Google credential is unavailable. Run brain google status for the reason.",
         );
+      const connection = connectionOf(inspected.record);
       // A read-only connection: refused before the ledger, its lock or any request (#5518).
       if (data.scopes.write !== true)
         return refusal(
@@ -596,6 +664,21 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
             "Another standalone Google write is running; try again when it finishes.",
           );
         release = () => lock.release();
+        // Disconnect purges under this lock (#5128): the connection is read again before any request, settlement or
+        // record, so a write that waited for the lock never acts after a disconnect kept since, or on another connection.
+        const locked = await inspect();
+        if (locked.data.state !== "available" || !locked.record)
+          return refusal(
+            operation,
+            locked.data.reason ?? "token_missing",
+            "The Google credential is unavailable. Run brain google status for the reason.",
+          );
+        if (connectionOf(locked.record) !== connection)
+          return refusal(
+            operation,
+            "connection_changed",
+            "The Google connection changed while this write waited for the write lock. Nothing was sent; run it again.",
+          );
         ledger = openGoogleLedger(path);
         // Under the lock no other standalone write runs, and this one has no row yet: every prepared row died before it settled (#5520, #5577).
         const interrupted = ledger.settleInterruptedStandalone();
@@ -911,11 +994,14 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
                   ? "no token is stored"
                   : `the token cannot be opened: ${problem ?? (read && !read.ok ? read.reason : "unknown")}`,
             };
+      // The ledger this command's writes keep their inverses in: its store for the account goes too (#5128).
+      const ledgerName = env.googleLedger;
       const plan: GoogleDisconnectPlan = {
         account: record?.account.email ?? null,
         home: check.path,
         files,
         revoke,
+        stores: ledgerName ? ["google_standalone_inverses"] : [],
         unreachable: [...GOOGLE_STANDALONE_UNREACHABLE],
       };
       if (!yes) {
@@ -1014,11 +1100,28 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           /* `started` stays, and restricts. */
         }
       }
+      // The account's standalone inverses, as its writes keyed them; every one when the token did not open (#5128).
+      const stores: GoogleDisconnectData["stores"] = ledgerName
+        ? [
+            {
+              store: "google_standalone_inverses",
+              outcome: await purgeStandaloneInverses(
+                ledgerName,
+                options.root,
+                record ? record.account.email.toLowerCase() : null,
+              ),
+            },
+          ]
+        : [];
       // Nothing the account gave stays in this process: the session's tokens and the reader's decrypted record.
       session.forget();
       reader.forget();
       // A disconnect that could not be kept in the home is not done: a later command would not know of it.
-      const local = purged.token !== "failed" && purged.failed.length === 0 && intent !== "failed";
+      const local =
+        purged.token !== "failed" &&
+        purged.failed.length === 0 &&
+        intent !== "failed" &&
+        stores.every((store) => store.outcome === "purged");
       const data: GoogleDisconnectData = {
         status: !local
           ? "partial"
@@ -1032,6 +1135,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         intent,
         removed: purged.removed,
         failed: purged.failed,
+        stores,
         unreachable: [...GOOGLE_STANDALONE_UNREACHABLE],
       };
       return { ok: true, operation: "disconnect", data };

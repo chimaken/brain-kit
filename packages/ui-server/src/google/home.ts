@@ -47,6 +47,7 @@ export const GOOGLE_HOME_REASONS = [
   "home_overlaps_temp",
   "home_moved",
   "home_created_after_boot",
+  "home_unverified_barrier",
 ] as const;
 export type GoogleHomeReason = (typeof GOOGLE_HOME_REASONS)[number];
 
@@ -237,6 +238,9 @@ export interface GoogleHomeCheckOptions extends WorkerFilesystemReads {
    * or is not the directory boot held open, is `home_created_after_boot`.
    * Either way no worker view covers it until the server restarts. A mask
    * not held open is `home_unresolvable`: nothing tells a replacement from it.
+   * An unreachable one behind a directory the launcher does not credit, where
+   * no mask is safe to lay, is `home_unverified_barrier` (#5612): every launch
+   * whose bind holds it refuses (`unverified_barrier`).
    */
   mask?: GoogleHomeMask;
 }
@@ -252,8 +256,10 @@ const RESTART = "so no worker view covers it. Restart the server.";
  * Checks a configured home: absolute; its symbolic links resolved; neither
  * inside nor holding any area; a directory; mode 0700; owned by the host
  * user; and still the directory boot held open, masked for the server identity
- * and masked or unreachable for the separate worker identity. The answer names
- * the setting and the problem, never the path. It never throws.
+ * and masked or unreachable for the separate worker identity, where
+ * unreachable means behind a directory the launcher credits too: the check
+ * agrees with every launch that holds the home (#5612). The answer names the
+ * setting and the problem, never the path. It never throws.
  */
 export function checkGoogleHome(
   home: string | undefined,
@@ -313,11 +319,23 @@ export function checkGoogleHome(
       return refuse("home_created_after_boot", `did not exist when the server started, ${RESTART}`);
     if (mask.path !== path)
       return refuse("home_moved", `is not where the worker views were laid at boot, ${RESTART}`);
-    if (mask.unreachable && reachable(path, areas, options)) {
+    const stands = mask.unreachable ? separation(path, areas, options) : undefined;
+    if (stands === "reachable") {
       return refuse(
         "home_moved",
         "is no longer behind a directory workers cannot pass, and no worker view covers it: treat any token stored there as exposed. " +
           "Restart the server, and connect the account again.",
+      );
+    }
+    // The launches that hold it refuse, so the check does too (#5612).
+    if (stands === "unverified") {
+      return refuse(
+        "home_unverified_barrier",
+        "is behind a directory the worker identity may not search, on a filesystem the server cannot verify enforces that, " +
+          "and that directory also holds the brain or a place workers need, so no worker view can mask the home there: " +
+          "every worker launch that would see the home refuses (`unverified_barrier`). " +
+          "Keep the home on a filesystem whose kernel enforces its permissions, and the next check looks again; " +
+          "or move the home out of that directory and restart the server.",
       );
     }
     // Only a directory held open since boot can be told from one put in its place.
@@ -394,21 +412,40 @@ function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
  * needs its mask, which the launcher widens to that ancestor, so boot never
  * leaves unmasked a home the launcher would not. Where that wider mask is not
  * safe to lay either ({@link maskable}), none is laid, and every launch whose
- * bind holds the home refuses instead (`unverified_barrier`). `reads` reads a
- * directory's filesystem, the host's own unless a test declares another.
+ * bind holds the home refuses instead (`unverified_barrier`); the home's check
+ * refuses with it ({@link separation}, #5612). `reads` reads a directory's
+ * filesystem, the host's own unless a test declares another.
  */
 function reachable(
   path: string,
   areas: readonly GoogleHomeArea[],
   reads: WorkerFilesystemReads = {},
 ): boolean {
+  return separation(path, areas, reads) === "reachable";
+}
+
+/**
+ * What keeps the separate worker identity from `path`, by the rule
+ * {@link reachable} states: `reachable` where it needs a mask; `behind` a
+ * directory the launcher credits, or a cover the launcher would refuse; and
+ * `unverified` behind a directory the launcher does not credit where the
+ * mask widened to it is not safe to lay (#5612): no mask is laid, and every
+ * launch whose bind holds the home refuses (`unverified_barrier`).
+ */
+function separation(
+  path: string,
+  areas: readonly GoogleHomeArea[],
+  reads: WorkerFilesystemReads = {},
+): "reachable" | "behind" | "unverified" {
   let cover: string;
   try {
     cover = workerMaskCover(path);
   } catch {
-    return false;
+    return "behind";
   }
-  return cover === path || (!kernelEnforcesPermissions(cover, reads) && maskable(cover, areas));
+  if (cover === path) return "reachable";
+  if (kernelEnforcesPermissions(cover, reads)) return "behind";
+  return maskable(cover, areas) ? "reachable" : "unverified";
 }
 
 /** Linux's close-on-exec open flag: `node:fs` does not export it, and Bun's `openSync` does not add it. */

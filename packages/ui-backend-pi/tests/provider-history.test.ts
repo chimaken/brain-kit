@@ -18,6 +18,7 @@ import {
   GMAIL_NAMED_CARDS,
   GMAIL_SCENARIOS,
   GOOGLE_HISTORY_RESULTS,
+  RETAINED_GMAIL_SCENARIO,
   TOOL_SCENARIOS,
 } from "../../../tests/fixtures/provider-history-scenarios.js";
 
@@ -46,12 +47,19 @@ beforeAll(async () => {
 
 test("Pi captures three real resumed interactive turns and a tool result through Responses", () => {
   expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual(
-    [...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS, ...RESUME_SCENARIOS].sort(),
+    [
+      ...TOOL_SCENARIOS,
+      ...PLAIN_SCENARIOS,
+      ...GMAIL_SCENARIOS,
+      RETAINED_GMAIL_SCENARIO,
+      ...RESUME_SCENARIOS,
+    ].sort(),
   );
   for (const [name, capture] of Object.entries(captures)) {
     if (
       TOOL_SCENARIOS.includes(name) ||
       GMAIL_SCENARIOS.includes(name) ||
+      name === RETAINED_GMAIL_SCENARIO ||
       RESUME_SCENARIOS.includes(name)
     )
       continue;
@@ -620,4 +628,34 @@ test("Pi Gmail calls keep source ids out of results and preserve provider histor
       GOOGLE_HISTORY_RESULTS.slice(0, exchange.turn + 1).map((result) => JSON.stringify(result)),
     );
   }
+});
+
+// #5612 item 18 (#5547): a chat that holds Google results, through the real Pi runtime. Turn 0 reads Gmail under a
+// fresh confirmation; withdrawn, turn 1 is warned before its first model request and proceeds; withdrawn again, turn 2
+// runs with no owner's client to warn and is refused before anything reaches the provider. The warning and the
+// refusal add nothing to what the provider received: every request still carries every earlier one, byte for byte.
+test("Pi warns before inference in a chat that holds Google results, and refuses an unattended turn before the provider", () => {
+  const capture = captures[RETAINED_GMAIL_SCENARIO]!;
+  expect(capture.sessions, "RETAINED_TWO_TURNS_RAN").toHaveLength(2);
+  expect(new Set(capture.sessions).size, "RETAINED_ONE_SESSION").toBe(1);
+  expect(capture.gmail!.warningTools, "RETAINED_WARNS_BEFORE_INFERENCE").toEqual([
+    "brain_google_gmail_search",
+    "google_retained_history",
+  ]);
+  expect(capture.gmail!.order, "RETAINED_WARNING_BEFORE_THE_TURNS_READ").toEqual([
+    "training",
+    "read",
+    "training",
+    "read",
+  ]);
+  expect(
+    main(capture).map((exchange) => exchange.turn),
+    "RETAINED_UNATTENDED_SENDS_NOTHING",
+  ).toEqual([0, 0, 1, 1]);
+  for (const [a, b] of pairs(capture)) history(a, b);
+  expect(capture.gmail!.confirmations, "RETAINED_UNATTENDED_RECORDS_NOTHING").toEqual([]);
+  expect(capture.refused, "RETAINED_UNATTENDED_REFUSED").toMatchObject({
+    type: "result",
+    outcome: "error",
+  });
 });

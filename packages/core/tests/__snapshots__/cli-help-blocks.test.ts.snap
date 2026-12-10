@@ -336,7 +336,8 @@ Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failu
   gmail send <draft-id> | trash <message-id…>
 
 gmail modify and gmail draft create run card-less only under the policy's
-google.standalone.reversible: allow, with BRAIN_GOOGLE_LEDGER set. A draft
+google.standalone.reversible: allow, with BRAIN_GOOGLE_LEDGER set, in a
+standalone home: a host home refuses them, as it refuses disconnect. A draft
 update needs a hosted card, and draft reply a hosted conversation. Send and
 trash always need the owner's card in a hosted conversation, so they refuse
 here before any credential, ledger or request.
@@ -352,9 +353,10 @@ decline without one. Search returns one page; --cursor refuses because host
 cursors require a server conversation.
 
 Disconnect revokes the grant at Google, then deletes the home's Google files,
-even when Google cannot be reached. It lists them and asks on the controlling
-terminal; --yes skips the question, and without a terminal it refuses. A host
-home is refused: the server's disconnect action purges the server's data too.
+even when Google cannot be reached, and the account's undo records in
+BRAIN_GOOGLE_LEDGER. It lists them and asks on the controlling terminal;
+--yes skips the question, and without a terminal it refuses. A host home is
+refused: the server's disconnect action purges the server's data too.
 
 The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
 else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.

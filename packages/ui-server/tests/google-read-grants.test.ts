@@ -221,7 +221,13 @@ test("google handoff carries neither a read grant nor an answered dialog", async
   await answered(h.store, h.answer);
   await h.store.recordItems("voyage", [LOOM_ITEM], AT);
   expect(
-    await h.catalog.recordHandoff!("handoff-voyage", "handoff-loom", "voyage", 1),
+    await h.catalog.recordHandoff!(
+      "handoff-voyage",
+      "handoff-loom",
+      "voyage",
+      1,
+      h.catalog.handoffProvenance!("voyage"),
+    ),
     "GOOGLE_HANDOFF_RECORDED",
   ).toBe(true);
   expect(items(h.db), "GOOGLE_HANDOFF_NO_ITEMS").toEqual([{ session_id: "voyage" }]);

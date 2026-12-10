@@ -1255,6 +1255,64 @@ test("google standalone write on a read-only connection refuses write_scope_miss
   });
 });
 
+test("google standalone write under the server's home refuses host_home, as disconnect does, before any request, lock or ledger row (#5128)", async () => {
+  const s = await standalone();
+  const host = (root: string) =>
+    createStandaloneGoogle({
+      terminal: null,
+      root,
+      fetch: s.fake.fetch,
+      tokenFetch: fakeTokenFetch,
+      env: {
+        BRAIN_UI_GOOGLE_HOME: s.home,
+        BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY,
+        BRAIN_GOOGLE_ROOT_UID: String(statSync("/").uid),
+        BRAIN_GOOGLE_LEDGER: s.ledger,
+      },
+    });
+  // Control: the server's home is usable and connected with the write scope, so only the boundary refuses.
+  expect(await host(s.brain).status(), "CLI_HOST_HOME_AVAILABLE_CONTROL").toMatchObject({
+    ok: true,
+    data: { boundary: "host", state: "available", scopes: { write: true } },
+  });
+  // The helper's disposal puts the standalone service back.
+  googleCommandDeps.create = host;
+  for (const [args, operation] of [
+    [["modify", HALL, "--remove", "INBOX"], "gmail.modify"],
+    [
+      [
+        "draft",
+        "create",
+        "--to",
+        "penelope@example.com",
+        "--subject",
+        "Ithaca",
+        "--body",
+        "The ship is ready.",
+      ],
+      "gmail.draft.save",
+    ],
+  ] as const) {
+    expect(await s.run(...args), `CLI_HOST_HOME_WRITE_REFUSED ${operation}`).toEqual({
+      code: 1,
+      json: {
+        ok: false,
+        operation,
+        error: {
+          code: "unavailable",
+          reason: "host_home",
+          message: expect.stringContaining("BRAIN_UI_GOOGLE_HOME is the server's home"),
+        },
+      },
+    });
+  }
+  // No request, and neither the ledger nor its lock directory: no undo record can belong to the server's home.
+  expect(
+    [s.fake.requests.length, existsSync(s.ledger), existsSync(dirname(s.ledger))],
+    "CLI_HOST_HOME_WRITE_NOTHING_OPENED",
+  ).toEqual([0, false, false]);
+});
+
 test("google status --json reports whether the stored connection holds the Gmail write scope (#5518)", async () => {
   const s = await standalone(ALLOW, undefined, GOOGLE_TEST_RECORD);
   const scopes = async () => {

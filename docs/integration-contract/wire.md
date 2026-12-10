@@ -1398,7 +1398,9 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   including cancelled admission (HTTP 499). It carries no `authAction` and
   does not update subscription authentication status. Its message names a
   known, unambiguous host denial cause; conflicting observed causes and replay
-  with only relay text claim no finer cause.
+  with only relay text claim no finer cause. A request refused because its
+  chat holds Google results (#5547) says why in one reviewed sentence per
+  refusal reason, the one the lent web model's refusal uses (#5612).
   `session_roster_incompatible` means the retained native tool roster cannot
   satisfy current mandatory exclusions without changing provider history. That
   resume is refused before SDK startup, with the original roster and context
@@ -3854,7 +3856,12 @@ match and the snapshot can be restored (`undo_unavailable` otherwise).
 Unreadable, HTML, attachment-bearing or unrepresentable fields refuse as
 `draft_not_displayable`. An unconfirmed post-write fingerprint leaves an
 unknown inverse, keeping the draft id Google answered with as an unverified
-target, and must not retry the write. Snapshot expiry and disconnect purge are #5128.
+target, and must not retry the write. A snapshot goes with its inverse: pruned
+within an hour of its expiry, and on disconnect with every inverse of the
+account (#5128, [disconnect](http.md#google-disconnect)). The hourly prune
+keeps an `unknown` inverse until disconnect (#5577), and the row of a write
+or an undo still in flight (`prepared`, `undoing`) until it settles, each
+with its snapshot.
 
 The engine's prepared-operation injection is internal test plumbing, absent
 from the public package API and configuration.

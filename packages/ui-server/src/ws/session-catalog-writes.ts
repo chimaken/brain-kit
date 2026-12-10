@@ -63,6 +63,23 @@ import { principalAccount } from "../middleware/account-partition.js";
 import { pricingForSpeed } from "../pricing/fast-output.js";
 export const url = import.meta.url;
 
+/**
+ * What a handoff destination inherits from its source (#5547, #5126), read
+ * when the handoff starts (`handoffProvenance` in `./handoff-links.ts`):
+ * content-free marks and note prints.
+ */
+export interface HandoffProvenance {
+  /** The source's Google marks: each account (an empty one the host did not record) and since when. */
+  readonly marks: readonly { readonly account: string; readonly markedAt: number }[];
+  /** The source's Google note record, copied owned by no commit. */
+  readonly prints: readonly {
+    readonly kind: string;
+    readonly key: string;
+    readonly windows: Uint8Array | null;
+    readonly recordedAt: number;
+  }[];
+}
+
 export const UPSERT_SESSION_SQL = `INSERT INTO sessions (id, title, created_at, last_active_at, total_cost_usd, num_turns, provider_id, backend_id, output_speed)
    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
@@ -436,15 +453,30 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
     },
     // A stub that failed to persist leaves no row to update: that is not a
     // recorded link, and saying so keeps the caller's key fail-closed. The
-    // destination holds what its summary may quote, so it carries the
-    // source's Google marks with the link, in one transaction (#5547).
+    // destination holds what its summary may quote, so it carries what it
+    // inherited from the source with the link, in one transaction: the
+    // source's Google marks (#5547) and Google note record (#5126), so the note
+    // rule knows what it may quote rather than treating its coverage as
+    // unknown (#5612 item 19). Both come from the snapshot taken when the
+    // handoff started, never the source's rows now: a source deleted before a
+    // retry leaves the destination what it inherited (#5612 part A2's review
+    // F3). A copied row belongs to no commit, and one the destination already
+    // holds becomes shared, as `record` in `../google/note-prints.ts` makes
+    // it: taking back a result of either chat never removes it (review F5).
     handoff(
       sessionId: string,
       handoffId: string,
       sourceSessionId: string,
       sourceTurns: number | null,
+      inherited: HandoffProvenance,
     ) {
       live(sessionId);
+      const print =
+        db.query(`INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, NULL)
+          ON CONFLICT(session_id, kind, key) DO UPDATE SET owner = NULL`);
+      const mark = db.query(
+        "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?) ON CONFLICT(session_id, account) DO NOTHING",
+      );
       return db
         .transaction(() => {
           const linked =
@@ -453,15 +485,27 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
                 "UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id",
               )
               .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null;
-          if (linked)
-            db.query(`INSERT INTO google_chat_markers (session_id, account, marked_at)
-          SELECT ?, account, marked_at FROM google_chat_markers WHERE session_id = ? ON CONFLICT(session_id, account) DO NOTHING`).run(
-              sessionId,
-              sourceSessionId,
-            );
+          if (linked) {
+            for (const row of inherited.prints)
+              print.run(sessionId, row.kind, row.key, row.windows, row.recordedAt);
+            for (const row of inherited.marks) mark.run(sessionId, row.account, row.markedAt);
+          }
           return linked;
         })
         .immediate();
+    },
+    /**
+     * A handoff destination whose link no write recorded and whose source's
+     * provenance no snapshot holds any more (after a restart): it holds Google
+     * data from an account the host did not record (#5612 part A2's review
+     * F2), never none. Its note record then has no coverage: a gap.
+     */
+    inheritUnknown(sessionId: string, at: number) {
+      live(sessionId);
+      db.query(
+        "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, '', ?) ON CONFLICT(session_id, account) DO NOTHING",
+      ).run(sessionId, at);
+      return true;
     },
     label(sessionId: string, label: string, source: string) {
       live(sessionId);

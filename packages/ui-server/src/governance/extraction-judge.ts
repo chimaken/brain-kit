@@ -154,6 +154,12 @@ interface ExtractionJudgeOptions {
    */
   admit(): Promise<string | null>;
   /**
+   * The last check, synchronous, after every await and immediately before
+   * the classifier is called: null sends, a string is why nothing was.
+   * Throwing counts as a refusal.
+   */
+  final?(): string | null;
+  /**
    * One receipt per physical request: `dispatched` just before it leaves,
    * then its settled outcome under the same attempt id. Never throws into the
    * judge; a failed write is the meter's to report.
@@ -176,6 +182,11 @@ export function createExtractionJudge(options: ExtractionJudgeOptions) {
       if ((await options.admit()) !== null) return ask("refused");
     } catch {
       return ask("unavailable");
+    }
+    try {
+      if ((options.final?.() ?? null) !== null) return ask("refused");
+    } catch {
+      return ask("refused");
     }
     const request: ClassificationRequest = {
       model: EXTRACTION_JUDGE_MODEL,

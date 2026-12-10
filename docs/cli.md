@@ -412,7 +412,7 @@ change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 |---|---|
 | `google status` | Local policy, home and token-file checks, connected identity and granted scopes, and whether they hold the Gmail write scope; warns on broader scopes; reports a definite revocation's cause |
 | `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect, read-only; `--write` also asks for the Gmail write scope every Gmail write needs |
-| `google disconnect [--yes]` | Revokes the grant at Google and deletes the home's Google files, after confirmation; refuses a host home |
+| `google disconnect [--yes]` | Revokes the grant at Google and deletes the home's Google files and the account's undo records in `BRAIN_GOOGLE_LEDGER`, after confirmation; refuses a host home |
 | `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
 | `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
 | `google gmail labels` | Structured labels, with hidden labels omitted |
@@ -448,7 +448,10 @@ connection, `brain google gmail modify` and `gmail draft create`, and every
 hosted Gmail write tool, refuse `unavailable` / `write_scope_missing` before
 any ledger entry, card or Google request; the message says to run
 `brain google connect --write`. `brain google` checks the scope when the write
-starts, so a reconnect while it runs does not stop it; the host reads the
+starts and reads the connection again once it holds the write lock: a
+disconnect or a reconnect while it waited for the lock refuses
+`disconnected` or `connection_changed` before anything is sent or recorded,
+and a reconnect after that does not stop it; the host reads the
 account again after recording and before sending (see the integration
 contract).
 Reads work on either connection, and status reports the grant's state as
@@ -503,13 +506,23 @@ every read refuses without contacting Google, even if the token file could
 not be deleted. Connect removes it last, once the new token and connection
 generation are in place, so a connect that fails part-way leaves Google closed
 until the next one completes. The answer's `intent` says whether that record
-was written; when it was not, the disconnect is `partial`.
+was written; when it was not, the disconnect is `partial`. With
+`BRAIN_GOOGLE_LEDGER` set, it then deletes the account's undo records that
+`brain google gmail modify` and `draft create` kept there, an unknown one
+included, and lists that store in its answer's `stores`; one it cannot empty
+makes the disconnect `partial`, and running it again finishes it. It takes
+those writes' lock first, so a write still running finishes before its record
+goes, and a write that takes the lock after it refuses.
 It cannot reach copies a model provider holds, backups, exports, notes and
 their git history, or output you saved from `brain google`. It exits `1`
 unless everything finished.
 
 A host home (`BRAIN_UI_GOOGLE_HOME` set) is refused with `host_home`: the
-server holds chats and stores this command cannot reach. Disconnect the host
+server holds chats and stores this command cannot reach. `brain google gmail
+modify` and `draft create` refuse it the same way, before anything is sent or
+recorded: an undo record they kept through the server's home would be out of
+reach of both disconnects. Make those changes in a hosted conversation, or
+through a standalone home. Disconnect the host
 through the server's disconnect action (`POST /api/google/disconnect`, after
 `GET /api/google/disconnect` lists what it will do), which also deletes every
 chat marked as holding Google data unless you keep it; a kept chat still holds

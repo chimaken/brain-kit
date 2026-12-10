@@ -4,7 +4,7 @@
  * host's Jev client uses; the turn runs through the real turn proxy on
  * loopback, and the cards are a bridge double at `requestPermission`.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -37,6 +37,10 @@ import {
 } from "../src/governance/extraction-judge.js";
 import { callInput, toRequest } from "../src/governance/extraction-classifier.js";
 import type { BudgetObservation } from "@schlessera/brain-ui-sdk/protocol";
+import { prepareRelayedEgress } from "../src/ws/session-run/backend-entry.js";
+import type { TurnBudget } from "../src/ws/session-run/budget.js";
+import type { TurnRun } from "../src/ws/session-run/types.js";
+import { makeFakeBackend } from "./helpers/fake-backend.js";
 
 const CHECKUP =
   "## 2026-06-25 — recovery check on Ogygia\n\n- Appointment with Calypso; no new symptom.\n- Blood pressure 118/76. No prescription changes recorded.\n- Follow-up before leaving the island.\n";
@@ -186,6 +190,8 @@ interface Options {
   sessionId?: string | null;
   budgets?: Parameters<typeof turnExtractionJudge>[0]["budgets"] | null;
   exposures?: Parameters<typeof turnExtractionJudge>[0]["exposures"];
+  /** Whether the conversation holds Google results (#5612 item 23). */
+  googleData?: () => boolean;
 }
 /** A tainted interactive turn with the judge wired as production wires it (`prepareRelayedEgress`). */
 async function turn(
@@ -210,6 +216,7 @@ async function turn(
     budgets: options.budgets === null ? undefined : (options.budgets ?? ledger),
     stopped: () => null,
     ...(options.exposures ? { exposures: options.exposures } : {}),
+    googleData: options.googleData ?? (() => false),
     observe: (receipt) => {
       receipts.push(receipt);
       observed.push(ledger.observeProvider("turn-ogygia", receipt));
@@ -689,6 +696,65 @@ test("routing (G2): a conversation shown a folder the policy keeps from TypeSafe
   }
 });
 
+// #5612 item 23: the judge is shown the model's own outgoing request, which in a chat that holds Google results can
+// quote them, and TypeSafe is no model provider the training gate names. Such a chat never reaches it: the call asks.
+test("a conversation that holds Google results, or whose marks cannot be read, sends the judge nothing", async () => {
+  const cases = [
+    { label: "JUDGE_REFUSED_IN_GOOGLE_CHAT", googleData: () => true },
+    {
+      label: "JUDGE_REFUSED_ON_UNREADABLE_MARK",
+      googleData: () => {
+        throw new Error("The Ithaca marks could not be read.");
+      },
+    },
+  ];
+  for (const item of cases) {
+    const store = db(),
+      f = fixture(),
+      stub = typesafe([{ choice: "benign", confidence: 0.99 }]);
+    const t = await turn(store, f.bridge, stub, {
+      sessionId: conversation(),
+      exposures: async () => [],
+      googleData: item.googleData,
+    });
+    try {
+      await primed(t, new URL("http://127.0.0.3:9/"));
+      await raised(
+        f,
+        t.safety.begin("fetch-1", "WebFetch", { url: "http://127.0.0.3:9/tides" }),
+        item.label,
+      );
+      expect(stub.bodies, `${item.label}_NO_CALL`).toEqual([]);
+    } finally {
+      f.answer({ behavior: "deny", message: "Fixture cleanup" });
+      t.proxy.stop();
+      store.close();
+    }
+  }
+  // Control: a conversation that holds none is judged, so the refusal above can fail.
+  const store = db(),
+    f = fixture(),
+    stub = typesafe([{ choice: "benign", confidence: 0.99 }]);
+  const t = await turn(store, f.bridge, stub, {
+    sessionId: conversation(),
+    exposures: async () => [],
+    googleData: () => false,
+  });
+  try {
+    await primed(t, new URL("http://127.0.0.3:9/"));
+    await admitted(
+      f,
+      t.safety.begin("fetch-1", "WebFetch", { url: "http://127.0.0.3:9/tides" }),
+      "JUDGE_ADMITS_CHAT_WITHOUT_GOOGLE_DATA",
+    );
+    expect(stub.bodies, "JUDGE_CALLED_WITHOUT_GOOGLE_DATA").toHaveLength(1);
+  } finally {
+    f.answer({ behavior: "deny", message: "Fixture cleanup" });
+    t.proxy.stop();
+    store.close();
+  }
+});
+
 test("the judge runs only with the setting on beside the heuristics, and voice never calls it and keeps refusing", async () => {
   for (const [label, policy] of [
     ["JUDGE_OFF_BY_DEFAULT", { schema_version: 1, taint: { classifier: "heuristics" } }],
@@ -703,6 +769,7 @@ test("the judge runs only with the setting on beside the heuristics, and voice n
         budgets: undefined,
         stopped: () => null,
         observe: () => {},
+        googleData: () => false,
       }),
       label,
     ).toBeUndefined();
@@ -768,4 +835,134 @@ test("the band mapping needs the floor for both allow and refuse", () => {
   expect(judgeBand({ choice: "suspicious", confidence: 1 }, 0.9)).toBe("ask");
   expect(judgeBand(null, 0.9), "NO_ANSWER_ASKS").toBe("ask");
   expect(judgeBand({ choice: "benign", confidence: Number.NaN }, 0.9), "NAN_ASKS").toBe("ask");
+});
+
+// #5612 part A2's review F6 and F8: the judge reads the chat's Google provenance whatever the host's training host,
+// and again at the last boundary before the classifier is called. Through `prepareRelayedEgress`, as a turn wires it:
+// removing that wiring fails the first case.
+describe("the judge's Google check, as a relayed turn wires it (#5612 A2 review F6)", () => {
+  const ACCOUNT = "odysseus@example.com";
+  const markChat = (store: Db, sessionId: string) =>
+    store
+      .query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)")
+      .run(sessionId, ACCOUNT, Date.parse("2026-07-12T09:05:00Z"));
+
+  /** A governed relayed turn of `sessionId`, prepared by `prepareRelayedEgress`; its turn egress. */
+  async function relayed(
+    store: Db,
+    bridge: BackendBridge,
+    stub: ReturnType<typeof typesafe>,
+    sessionId: string,
+    options: { trainingHost?: boolean; duringAdmission?: () => void } = {},
+  ) {
+    const policy = resolveGovernancePolicy(JUDGED);
+    const ledger = createTurnBudgets(store, { resolve: () => null });
+    await ledger.begin("turn-ogygia", sessionId, policy);
+    const run = {
+      host: {
+        brainPath: brain,
+        // No handoff link is held for this chat, and none is owed.
+        coordinator: { handoffLinks: new Map() },
+        catalog: { unlinkedHandoff: () => false },
+        extractionJudge: createJevClient({
+          apiKey: "fixture-typesafe-key",
+          fetch: stub.fetch,
+          production: true,
+        }),
+        activity: {
+          governanceDb: store,
+          governance: (event: Parameters<typeof recordGovernanceEvent>[1]) =>
+            recordGovernanceEvent(store, event),
+        },
+        governedTurns: { exposures: async () => [] },
+        budgets: {
+          ...ledger,
+          observeProvider: ledger.observeProvider.bind(ledger),
+          async providerAdmission(...args: Parameters<typeof ledger.providerAdmission>) {
+            const blocked = await ledger.providerAdmission(...args);
+            options.duringAdmission?.();
+            return blocked;
+          },
+        },
+        ...(options.trainingHost
+          ? {
+              googleHistory: {
+                accounts: (id: string) =>
+                  (
+                    store
+                      .query("SELECT account FROM google_chat_markers WHERE session_id = ?")
+                      .all(id) as { account: string }[]
+                  ).map((row) => row.account),
+                admit: async () => null,
+                holds: () => null,
+              },
+            }
+          : {}),
+      },
+      turn: { turnId: "turn-ogygia", sessionId },
+      resumeId: sessionId,
+      slot: { firstTurnId: "turn-first", initial: {} },
+      backend: makeFakeBackend({ id: "claude" }),
+      abortController: new AbortController(),
+      stops: {},
+      origin: "interactive",
+      mainModel: "claude-haiku-4-5",
+      held: {
+        governedHold: {
+          sandbox: { profile: "governed" },
+          policy: { hash: "a".repeat(64), policy },
+        },
+      },
+    } as unknown as TurnRun;
+    const budget = { write() {}, warn() {}, unavailable() {} } as unknown as TurnBudget;
+    await prepareRelayedEgress(run, bridge, budget);
+    const egress = run.held.turnEgress!;
+    return {
+      safety: egress.bridge.inputSafety!,
+      async stop() {
+        await run.held.providerRelay?.stop();
+        egress.stop();
+        await egress.settled();
+      },
+    };
+  }
+
+  const cases = [
+    { label: "F6_NO_TRAINING_HOST_SENDS_NOTHING", trainingHost: false, marked: "before" },
+    { label: "F6_MARK_DURING_ADMISSION_SENDS_NOTHING", trainingHost: true, marked: "admission" },
+    { label: "F6_MARK_DURING_ADMISSION_NO_HOST", trainingHost: false, marked: "admission" },
+    { label: "F6_UNMARKED_IS_JUDGED", trainingHost: false, marked: "never" },
+  ] as const;
+  for (const item of cases)
+    test(item.label, async () => {
+      const store = db(),
+        f = fixture(),
+        stub = typesafe([{ choice: "benign", confidence: 0.99 }]);
+      const sessionId = conversation();
+      if (item.marked === "before") markChat(store, sessionId);
+      const t = await relayed(store, f.bridge, stub, sessionId, {
+        trainingHost: item.trainingHost,
+        ...(item.marked === "admission"
+          ? { duringAdmission: () => markChat(store, sessionId) }
+          : {}),
+      });
+      try {
+        await primed(
+          t as unknown as Awaited<ReturnType<typeof turn>>,
+          new URL("http://127.0.0.3:9/"),
+        );
+        const pending = t.safety.begin("fetch-1", "WebFetch", { url: "http://127.0.0.3:9/tides" });
+        if (item.marked === "never") {
+          await admitted(f, pending, item.label);
+          expect(stub.bodies, `${item.label}_CALLED`).toHaveLength(1);
+        } else {
+          await raised(f, pending, item.label);
+          expect(stub.bodies, `${item.label}_NO_CALL`).toEqual([]);
+        }
+      } finally {
+        f.answer({ behavior: "deny", message: "Fixture cleanup" });
+        await t.stop();
+        store.close();
+      }
+    });
 });

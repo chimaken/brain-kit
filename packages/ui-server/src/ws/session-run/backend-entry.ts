@@ -46,8 +46,11 @@ import type { GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool
 import type { GoogleToolsTurn } from "../../google/host.js";
 import { heldProfile, isRelayed, type GovernedAdmission } from "./admission.js";
 import type { TurnBudget } from "./budget.js";
+import { relayPricedBilling, type RunBilling } from "./billing.js";
 import type { TurnRun } from "./types.js";
 import { stopTurnForHost } from "../host-stop.js";
+import { googleChatMarked } from "../../google/authority.js";
+import { handoffInherits } from "../handoff-links.js";
 
 /**
  * Record a new conversation's local exchanges against the session its first
@@ -185,7 +188,18 @@ export async function openTurnBridge(
         }
       : undefined,
     onUsage: budget?.observeUsage,
-    pricingContext: billing,
+    // Read as each result is accounted, so a class the turn's relay reported prices it (#5574).
+    pricingContext: {
+      get billingMode() {
+        return turnBilling(run)?.billingMode;
+      },
+      get pricingRoute() {
+        return billing?.pricingRoute;
+      },
+      get outputSpeed() {
+        return billing?.outputSpeed;
+      },
+    },
     mainModel: {
       current: () => run.mainModel,
       bind: (model) => {
@@ -379,6 +393,15 @@ function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
   };
 }
 
+/**
+ * The billing the turn is priced by (#5574): its profile's until its relay
+ * reports, then the class of the credential the relay sends
+ * (`relayPricedBilling`), the same report that names its training recipient.
+ */
+function turnBilling(run: TurnRun): RunBilling {
+  return relayPricedBilling(run.billing, run.held.relay?.reported);
+}
+
 /** The turn's relay reports, created with the first reader. */
 function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
   return (run.held.relay ??= { reported: undefined, generation: 0, listeners: new Set() });
@@ -389,7 +412,8 @@ function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
  * or one that is not an origin and a billing class (or null for a credential
  * with no class, #5573), leaves the turn with none for good. Each change
  * moves the generation and tells every listener, so an open training warning
- * is withdrawn and a pending admission lapses (#5550).
+ * is withdrawn and a pending admission lapses (#5550), and reprices the run
+ * (#5574).
  */
 function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
   const relay = relayReports(run);
@@ -407,6 +431,8 @@ function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
   if (next === current) return;
   relay.reported = next;
   relay.generation++;
+  // The run is priced by what the relay sends, not the profile the turn names (#5574).
+  run.recorder?.setBillingMode(turnBilling(run)?.billingMode);
   for (const listener of [...relay.listeners]) {
     try {
       listener();
@@ -434,6 +460,25 @@ function historySessions(run: TurnRun): string[] {
       ),
     ),
   ];
+}
+
+/**
+ * Whether any of `sessions` holds Google data now (#5612 item 23, part A2's
+ * review F6): its marks, read from the server database and the training
+ * host's marker reader where the host has them, or what a handoff
+ * destination inherited while no write recorded its link. A host with no
+ * reader cannot say, which counts as holding them. Throws when unreadable.
+ */
+function holdsGoogleData(host: WsHost, sessions: readonly string[]): boolean {
+  const db = host.activity?.governanceDb,
+    history = host.googleHistory;
+  return sessions.some(
+    (sessionId) =>
+      (!db && !history) ||
+      (db !== undefined && googleChatMarked(db, sessionId)) ||
+      (history !== undefined && history.accounts(sessionId).length > 0) ||
+      handoffInherits(host, sessionId).length > 0,
+  );
 }
 
 /**
@@ -534,6 +579,9 @@ export async function prepareRelayedEgress(
     ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
     budgets: host.budgets,
     observe: observeAttempt,
+    // The chats whose history this turn carries, as its inference check reads them (#5612 item 23), whatever the
+    // host's training host (part A2's review F6).
+    googleData: () => holdsGoogleData(host, historySessions(run)),
     stopped: () =>
       abortController.signal.aborted
         ? "The turn was stopped."

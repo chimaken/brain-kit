@@ -5,6 +5,7 @@
 import { expect, test } from "bun:test";
 import type { WebBroker, WebCallScope } from "../src/web-tools/broker.js";
 import { createWebAccess } from "../src/ws/bridge-capabilities/web.js";
+import { hostRefusal } from "../../ui-backend-claude/src/host-refusal.js";
 
 function slice(overrides: Record<string, unknown> = {}, collected: string | null = "s-ithaca") {
   const scopes: WebCallScope[] = [];
@@ -72,5 +73,67 @@ test("the scope is the turn's, and a turn without a profile or session is refuse
       `WEB_SLICE_NEEDS_${label}`,
     ).toMatchObject({ ok: false, error: { code: "unavailable" } });
     expect(made.scopes).toEqual([]);
+  }
+});
+
+// #5612 items 17 and 21: a lent web model's request that the turn's Google check refuses says why in the same reviewed
+// words a refused Claude model request does, never the bare refusal code.
+test("a refused lent web model request says why in the words a refused model request uses", async () => {
+  const REFUSED =
+    'API Error: 403 {"type":"error","error":{"type":"brain_inference_refused","message":"Inference request refused"}}';
+  for (const reason of [
+    "training_unconfirmed",
+    "training_declined",
+    "training_recipient_unknown",
+    "training_record_unavailable",
+    "inference_admission_unavailable",
+  ]) {
+    const refusals: unknown[] = [];
+    const broker = {
+      call: async (
+        _scope: WebCallScope,
+        call: { tool: string },
+        _signal: AbortSignal,
+        _live: () => boolean,
+        authority: { inference(): Promise<unknown>; inferenceHolds(): unknown },
+      ) => {
+        refusals.push(await authority.inference(), authority.inferenceHolds());
+        return { ok: true, tool: call.tool, text: "" };
+      },
+    } as unknown as WebBroker;
+    const gate = { admit: async () => reason, holds: () => reason };
+    const web = createWebAccess(
+      {
+        host: { webTools: broker, googleHistory: {} },
+        turn: { sessionId: null },
+        turnId: "t-voyage",
+        principalId: "p-penelope",
+        signal: new AbortController().signal,
+        backendId: "pi",
+        workerProfile: { origin: "interactive", actualProfile: "strict" },
+        current: () => true,
+        recordingAvailable: () => true,
+      } as never,
+      { collectedSessionId: "s-ithaca" },
+      { policy: { hash: "rev-7", policy: { providers: [] } } } as never,
+      undefined,
+      () => gate,
+    );
+    await web.webAccess!({ tool: "web_search", input: { query: "Ithaca" }, toolCallId: "call-1" });
+    const sentence = hostRefusal(REFUSED, 403, reason)!.message.replace(
+      "The host refused this model request. ",
+      "",
+    );
+    expect(refusals, `WEB_MODEL_REFUSAL_SAYS_WHY ${reason}`).toEqual([
+      {
+        code: "policy_denied",
+        message: `The host refused the web search's model request. ${sentence}`,
+      },
+      {
+        code: "policy_denied",
+        message: `The host refused the web search's model request. ${sentence}`,
+      },
+    ]);
+    expect(sentence.includes(reason), `WEB_MODEL_REFUSAL_NAMES_NO_CODE ${reason}`).toBe(false);
   }
 });

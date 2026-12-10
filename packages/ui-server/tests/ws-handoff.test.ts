@@ -23,10 +23,13 @@ import { createPiBackend, type PiSessionLike } from "../../ui-backend-pi/src/bac
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createActivityStore, type ActivityStore } from "../src/activity/store";
 import { createActivityStream, type ActivityStream } from "../src/activity/stream";
+import { createRuntimeStatus } from "../src/activity/runtime-status";
 import { createUiDb } from "../src/db/client";
 import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
 import { throughTurns } from "../src/ws/handoff";
+import { refuseUnlinkedHandoff } from "../src/ws/handoff-links";
+import { setup as notePrintWrites } from "../src/google/note-prints";
 import type { ProviderExposure } from "../src/brain/governance-policy";
 import { WsHost } from "../src/ws/host";
 import { createSessionCatalog } from "../src/ws/session-catalog";
@@ -216,7 +219,9 @@ function counted(backend: AgentBackend, starts: StartTurnRequest[]): AgentBacken
 }
 
 interface Rig {
-  host: WsHost;
+  readonly host: WsHost;
+  /** A new host on the same database, catalog and backends: everything the process held is gone. */
+  restart(): void;
   db: ReturnType<typeof createUiDb>;
   store: ActivityStore;
   stream: ActivityStream;
@@ -266,6 +271,12 @@ interface RigOptions {
   recordHandoff?: (
     fallback: NonNullable<ReturnType<typeof createSessionCatalog>["recordHandoff"]>,
   ) => ReturnType<typeof createSessionCatalog>["recordHandoff"];
+  /** Give Activity the server database, so a run's recorder reads its chat's Google mark (#5537). */
+  governanceDb?: boolean;
+  /** Where the host keeps auth failures for /api/status. */
+  runtime?: ReturnType<typeof createRuntimeStatus>;
+  /** The host's turn timeout. */
+  turnTimeoutMs?: number;
 }
 
 function rig(options: RigOptions = {}): Rig {
@@ -299,39 +310,47 @@ function rig(options: RigOptions = {}): Rig {
   const catalog = createSessionCatalog(() => db, undefined, undefined, { pricing, store });
   if (options.recordHandoff)
     catalog.recordHandoff = options.recordHandoff(catalog.recordHandoff!.bind(catalog));
-  const host = new WsHost({
-    brainPath: brain,
-    isPrincipalAuthorized: (id) => id === testPrincipal().id,
-    registry: options.rosterHold
-      ? {
-          ...registry,
-          listAllProviders: async (o) => {
-            await options.rosterHold!();
-            return registry.listAllProviders(o);
-          },
-        }
-      : registry,
-    catalog,
-    activity: { store, stream },
-    maxConcurrentSessions: () => options.cap ?? 4,
-    ...(options.exposures || options.unprovenHistory
-      ? {
-          governedTurns: {
-            exposures: async (ids: readonly string[]) => (options.exposures ?? (() => []))(ids),
-            unprovenHistory: async (id: string) => (options.unprovenHistory ?? (() => false))(id),
-            async bindSession() {},
-            refresh() {},
-            async close() {},
-            async begin(): Promise<never> {
-              throw new Error("No turn is admitted in this rig");
+  const makeHost = () =>
+    new WsHost({
+      brainPath: brain,
+      isPrincipalAuthorized: (id) => id === testPrincipal().id,
+      ...(options.turnTimeoutMs ? { turnTimeoutMs: options.turnTimeoutMs } : {}),
+      registry: options.rosterHold
+        ? {
+            ...registry,
+            listAllProviders: async (o) => {
+              await options.rosterHold!();
+              return registry.listAllProviders(o);
             },
-            facts(): never {
-              throw new Error("No turn is admitted in this rig");
+          }
+        : registry,
+      catalog,
+      activity: {
+        store,
+        stream,
+        ...(options.governanceDb ? { governanceDb: db } : {}),
+        ...(options.runtime ? { runtime: options.runtime } : {}),
+      },
+      maxConcurrentSessions: () => options.cap ?? 4,
+      ...(options.exposures || options.unprovenHistory
+        ? {
+            governedTurns: {
+              exposures: async (ids: readonly string[]) => (options.exposures ?? (() => []))(ids),
+              unprovenHistory: async (id: string) => (options.unprovenHistory ?? (() => false))(id),
+              async bindSession() {},
+              refresh() {},
+              async close() {},
+              async begin(): Promise<never> {
+                throw new Error("No turn is admitted in this rig");
+              },
+              facts(): never {
+                throw new Error("No turn is admitted in this rig");
+              },
             },
-          },
-        }
-      : {}),
-  });
+          }
+        : {}),
+    });
+  let host = makeHost();
   // One handler set per socket: each owns its connection state, like a real upgrade.
   const handlersFor = new Map<WSContext, ReturnType<typeof createWsHandlers>>();
   teardown = () => {
@@ -341,7 +360,13 @@ function rig(options: RigOptions = {}): Rig {
     rmSync(brain, { recursive: true, force: true });
   };
   return {
-    host,
+    get host() {
+      return host;
+    },
+    restart() {
+      host.close();
+      host = makeHost();
+    },
     db,
     store,
     stream,
@@ -1070,6 +1095,676 @@ describe("review findings: authority, admission and fail-closed idempotency", ()
       ]);
       expect(r.starts[pair.destination]).toHaveLength(1);
     });
+});
+
+// #5612 item 7: the summary run's recorder reads its source chat's Google mark as every turn's does (#5537), and in a
+// chat that holds Google data its failure keeps the host's fixed reason, never the backend's text, in Activity. The
+// client that asked is still told what the backend said.
+describe("a summary run of a chat that holds Google data keeps no backend text in Activity (#5612 item 7)", () => {
+  const MARKER = "ODYSSEUSMAILMARKER7c1d";
+  const RUN_REASON =
+    "The runtime reported an error. Activity keeps no runtime error text in a chat that holds Google data.";
+  /** Every Activity table that holds `text` anywhere. */
+  const activityHolding = (r: Rig, text: string) =>
+    (
+      r.db
+        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'activity%'")
+        .all() as { name: string }[]
+    )
+      .map((row) => row.name)
+      .filter((table) =>
+        JSON.stringify(r.db.query(`SELECT * FROM "${table}"`).all()).includes(text),
+      );
+
+  test.each(["throw", "result", "error frame", "unreadable mark", "unmarked"] as const)(
+    "a failed summary run (%s)",
+    async (mode) => {
+      const message = `The fictional summary provider failed on ${MARKER}.`;
+      const r = rig({
+        governanceDb: true,
+        startTurn: async ({ bridge }) => {
+          if (mode === "throw" || mode === "unreadable mark" || mode === "unmarked")
+            throw new Error(message);
+          if (mode === "error frame")
+            bridge.emit({ type: "error", code: "BACKEND_ERROR", message });
+          bridge.emit({
+            type: "result",
+            sessionId: "summary",
+            durationMs: 1,
+            numTurns: 1,
+            isError: mode === "result",
+            outcome: mode === "result" ? "error" : "success",
+            ...(mode === "result" ? { failure: { errorClass: "server_error", message } } : {}),
+          });
+        },
+      });
+      const source = seedSource(r, "claude");
+      if (mode === "unreadable mark")
+        r.db.run("ALTER TABLE google_chat_markers RENAME TO google_chat_markers_moved");
+      else if (mode !== "unmarked")
+        r.db
+          .query(
+            "INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)",
+          )
+          .run(source, "odysseus@example.com", Date.parse("2026-07-12T09:05:00Z"));
+      const ws = r.open();
+      r.send(ws, {
+        type: "handoff_prepare",
+        handoffId: "h-google-0001",
+        sourceSessionId: source,
+        turns: 1,
+      });
+      await until(() => ws.frames.some((f) => f.type === "handoff_draft"));
+      const draft = ws.frames.find((f) => f.type === "handoff_draft")!;
+      expect(draft, `HANDOFF_CLIENT_STILL_TOLD ${mode}`).toMatchObject({
+        state: "failed",
+        message,
+      });
+      const rollup = () =>
+        r.db
+          .query(
+            "SELECT outcome, failure_reason AS failureReason FROM activity_run_rollups WHERE run_id = ?",
+          )
+          .get(draft.runId) as { outcome: string; failureReason: string | null } | null;
+      await until(() => rollup() !== null);
+      expect(rollup(), `HANDOFF_RUN_FIXED_REASON_IN_GOOGLE_CHAT ${mode}`).toEqual({
+        outcome: "error",
+        failureReason: mode === "unmarked" ? message : RUN_REASON,
+      });
+      expect(activityHolding(r, MARKER), `HANDOFF_RUN_KEEPS_NO_BACKEND_TEXT ${mode}`).toEqual(
+        mode === "unmarked" ? expect.arrayContaining(["activity_run_rollups"]) : [],
+      );
+      if (mode === "unreadable mark")
+        expect(
+          r.db
+            .query(
+              "SELECT session_id AS sessionId FROM governance_events WHERE kind = 'google_mark_unreadable'",
+            )
+            .all(),
+          "HANDOFF_RUN_UNREADABLE_MARK_RECORDED",
+        ).toEqual([{ sessionId: source }]);
+    },
+  );
+});
+
+/** A backend start that names its chat (a new one per handoff) and answers. */
+function answering(): (request: StartTurnRequest) => Promise<void> {
+  let created = 0;
+  return async ({ bridge, sessionId }) => {
+    const id = sessionId ?? `destination-ithaca-${++created}`;
+    bridge.emit({ type: "session_info", sessionId: id, isNew: !sessionId });
+    bridge.emit({
+      type: "result",
+      sessionId: id,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+      outcome: "success",
+    });
+  };
+}
+
+function markGoogle(r: Rig, sessionId: string): void {
+  r.db
+    .query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)")
+    .run(sessionId, "odysseus@example.com", Date.parse("2026-07-12T09:05:00Z"));
+}
+
+function markers(r: Rig, sessionId: string) {
+  return r.db
+    .query("SELECT account FROM google_chat_markers WHERE session_id = ? ORDER BY account")
+    .all(sessionId);
+}
+
+function notePrints(r: Rig, sessionId: string) {
+  return (
+    r.db
+      .query(
+        "SELECT kind, key, windows, recorded_at AS recordedAt, owner FROM google_note_prints WHERE session_id = ? ORDER BY kind, key",
+      )
+      .all(sessionId) as { windows: Uint8Array | null }[]
+  ).map((row) => ({
+    ...row,
+    windows: row.windows ? Buffer.from(row.windows).toString("hex") : null,
+  }));
+}
+
+function handoffChat(sourceSessionId: string, handoffId: string): Frame {
+  return {
+    type: "chat_message",
+    text: "Odysseus is sailing home; Penelope keeps the house.",
+    providerId: "claude",
+    requestId: `req-${handoffId}`,
+    handoff: { handoffId, sourceSessionId, references: [] },
+  };
+}
+
+// #5612 item 19: the destination carries the source's Google note record (#5126) with its marks, in the same write,
+// so the note rule knows what the destination's summary may quote instead of treating its coverage as unknown.
+describe("a handoff copies its source's Google note record with the marks (#5612 item 19)", () => {
+  test("the destination holds the source's prints, owned by no commit, and its coverage is known", async () => {
+    const r = rig({ startTurn: answering() });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const at = Date.parse("2026-07-12T09:05:00Z");
+    const insert = r.db.query(
+      "INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    insert.run(source, "covered", "", null, at, null);
+    insert.run(source, "content", "", null, at, "0b7a1c3e-1c55-4a5e-9b8e-6f1d2c3b4a59");
+    insert.run(source, "id", "a".repeat(32), null, at, "0b7a1c3e-1c55-4a5e-9b8e-6f1d2c3b4a59");
+    insert.run(source, "body", "b".repeat(64), new Uint8Array(16).fill(7), at, null);
+    const ws = r.open();
+    r.send(ws, handoffChat(source, "h-prints-0001"));
+    await until(
+      () => ws.frames.some((f) => f.type === "result") && !r.host.coordinator.isTurnActive(),
+    );
+    const destination = ws.frames.find((f) => f.type === "session_info")!.sessionId as string;
+    await until(() => row(r, destination)?.handoffFrom === source);
+    expect(markers(r, destination), "HANDOFF_CARRIES_THE_MARKS").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+    expect(notePrints(r, destination), "HANDOFF_COPIES_NOTE_PRINTS").toEqual(
+      notePrints(r, source).map((print) => ({ ...print, owner: null })),
+    );
+    const state = r.db
+      .query(
+        "SELECT EXISTS (SELECT 1 FROM google_note_prints WHERE session_id = ?1 AND kind = 'covered') AS covered, EXISTS (SELECT 1 FROM google_note_prints WHERE session_id = ?1 AND kind = 'gap') AS gap",
+      )
+      .get(destination);
+    expect(state, "HANDOFF_DESTINATION_COVERAGE_KNOWN").toEqual({ covered: 1, gap: 0 });
+  });
+});
+
+// #5612 item 16: a destination whose link (and so its Google marks) could not be recorded is refused for its own
+// model turns until a write records it; each such turn first retries the write, so it recovers by itself. The source
+// and every other chat run as before.
+describe("a handoff destination whose link could not be recorded (#5612 item 16)", () => {
+  const REFUSAL =
+    "The server couldn't record which chat this one was handed off from, and that record carries what the earlier chat holds, so this chat can't continue yet. Send your message again to retry.";
+
+  test("is refused with a stable reason until a retried write records the link and the source's marks", async () => {
+    let writes = 0,
+      failing = 2;
+    const r = rig({
+      startTurn: answering(),
+      recordHandoff:
+        (fallback) =>
+        async (...args) => {
+          writes++;
+          if (failing > 0) {
+            failing--;
+            return false;
+          }
+          return fallback(...args);
+        },
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    /** Sends one chat message and waits for the turn it starts to end: its result, or the error that refused it. */
+    const turn = async (sessionId: string, requestId: string) => {
+      const before = ws.frames.length;
+      r.send(ws, { type: "chat_message", sessionId, text: "What did Penelope say?", requestId });
+      await until(
+        () =>
+          ws.frames.slice(before).some((f) => f.type === "result" || f.type === "error") &&
+          !r.host.coordinator.isTurnActive(),
+      );
+      return ws.frames.slice(before);
+    };
+    r.send(ws, handoffChat(source, "h-unlinked-0001"));
+    await until(
+      () => ws.frames.some((f) => f.type === "result") && !r.host.coordinator.isTurnActive(),
+    );
+    const destination = ws.frames.find((f) => f.type === "session_info")!.sessionId as string;
+    await until(() => writes === 1);
+    expect(markers(r, destination), "HANDOFF_UNLINKED_DESTINATION_UNMARKED").toEqual([]);
+    const starts = r.starts.claude.length;
+
+    // The destination's next turn retries the write, which fails again: the turn is refused before the backend.
+    const refused = await turn(destination, "req-dest-2");
+    expect(r.starts.claude.length, "HANDOFF_UNLINKED_DESTINATION_REFUSED").toBe(starts);
+    expect(writes, "HANDOFF_UNLINKED_RETRIES_ON_NEXT_TURN").toBe(2);
+    expect(refused.find((f) => f.type === "error")?.message, "HANDOFF_UNLINKED_STABLE_REASON").toBe(
+      REFUSAL,
+    );
+
+    // The source is not refused meanwhile.
+    const sourceTurn = await turn(source, "req-source");
+    expect(
+      sourceTurn.some((f) => f.type === "result" && f.sessionId === source),
+      "HANDOFF_UNLINKED_SOURCE_RUNS",
+    ).toBe(true);
+    expect(writes, "HANDOFF_UNLINKED_SOURCE_WRITES_NOTHING").toBe(2);
+
+    // The next destination turn's retry succeeds: the turn runs, and the link and the marks are recorded.
+    const recovered = await turn(destination, "req-dest-3");
+    expect(writes, "HANDOFF_RETRIED_WRITE_RECORDS").toBe(3);
+    expect(
+      recovered.some((f) => f.type === "result" && f.sessionId === destination),
+      "HANDOFF_RECOVERED_DESTINATION_RUNS",
+    ).toBe(true);
+    expect(row(r, destination)?.handoffFrom, "HANDOFF_RECOVERED_LINK").toBe(source);
+    expect(markers(r, destination), "HANDOFF_RECOVERED_MARKS").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+    // Once recorded, a later turn writes nothing again.
+    await turn(destination, "req-dest-4");
+    expect(writes, "HANDOFF_RECORDED_LINK_NOT_REWRITTEN").toBe(3);
+  });
+});
+
+// #5612 part A2's review (F1–F5): a handoff destination's Google provenance never depends on the source's current
+// rows or on process memory, the hold on an unlinked destination binds every entry point that hands its history to a
+// provider, its wait is bounded, and a copied print that collides with the destination's own is shared.
+describe("a handoff destination's Google provenance never reads as clean (#5612 A2 review)", () => {
+  const REFUSAL =
+    "The server couldn't record which chat this one was handed off from, and that record carries what the earlier chat holds, so this chat can't continue yet. Send your message again to retry.";
+  const RUN_REASON =
+    "The runtime reported an error. Activity keeps no runtime error text in a chat that holds Google data.";
+  /** Text the source's Gmail result carried, which the destination's runtime repeats. */
+  const MAIL = "ODYSSEUSMAILMARKERa2f9";
+  const AT = Date.parse("2026-07-12T09:05:00Z");
+
+  /** One chat message to `sessionId`; resolves with the frames its turn produced once it ended, or after `ms`. */
+  async function turnIn(
+    r: Rig,
+    ws: ReturnType<Rig["open"]>,
+    sessionId: string,
+    requestId: string,
+    ms = 5_000,
+  ) {
+    const before = ws.frames.length;
+    r.send(ws, { type: "chat_message", sessionId, text: "What did Penelope say?", requestId });
+    const ended = () =>
+      ws.frames.slice(before).some((f) => f.type === "result" || f.type === "error") &&
+      !r.host.coordinator.isTurnActive();
+    await until(ended, "the turn's end", ms).catch(() => {});
+    return { frames: ws.frames.slice(before), ended: ended() };
+  }
+
+  /** A handoff from `source` whose destination's first turn has ended; its session id. */
+  async function handedOff(r: Rig, ws: ReturnType<Rig["open"]>, source: string, key: string) {
+    const before = ws.frames.length;
+    r.send(ws, handoffChat(source, key));
+    await until(
+      () =>
+        ws.frames.slice(before).some((f) => f.type === "result" || f.type === "error") &&
+        !r.host.coordinator.isTurnActive(),
+    );
+    return ws.frames.slice(before).find((f) => f.type === "session_info")!.sessionId as string;
+  }
+
+  // With the source's marks deleted after the handoff read what it inherits and before the first run starts (the
+  // roster read that routes the destination), what the destination inherited still counts.
+  for (const mode of ["source kept", "source deleted mid-run"] as const)
+    test(`F1: the destination's first run keeps no backend text before its own mark commits (${mode})`, async () => {
+      const runtime = createRuntimeStatus();
+      const write = gate();
+      const source = "source-claude";
+      let rosterReads = 0;
+      const r: Rig = rig({
+        governanceDb: true,
+        runtime,
+        rosterHold: () => {
+          if (++rosterReads >= 2 && mode === "source deleted mid-run")
+            r.db.query("DELETE FROM google_chat_markers WHERE session_id = ?").run(source);
+          return undefined;
+        },
+        startTurn: async ({ bridge, sessionId }) => {
+          const id = sessionId ?? "destination-ithaca-f1";
+          bridge.emit({ type: "session_info", sessionId: id, isNew: !sessionId });
+          bridge.activity?.({
+            kind: "auth_failure",
+            errorClass: "authentication_failed",
+            message: `The login was refused while quoting ${MAIL}`,
+          });
+          throw new Error(`The runtime stopped while quoting ${MAIL}`);
+        },
+        recordHandoff:
+          (fallback) =>
+          async (...args) => {
+            await write.promise;
+            return fallback(...args);
+          },
+      });
+      seedSource(r, "claude", source);
+      markGoogle(r, source);
+      const ws = r.open();
+      const destination = await handedOff(r, ws, source, "h-f1-0001");
+      expect(markers(r, destination), "F1_DESTINATION_MARK_NOT_YET_COMMITTED").toEqual([]);
+      const lifecycle = r.store.lifecycles().find((record) => record.sessionId === destination);
+      expect(lifecycle?.reason, `F1_DESTINATION_LIFECYCLE_FIXED_REASON ${mode}`).toBe(RUN_REASON);
+      const kept = JSON.stringify([
+        runtime.snapshot().lastAuthFailure,
+        runtime.subscriptionAuthFailure(),
+      ]);
+      expect(kept.includes("authentication_failed"), "F1_DESTINATION_STATUS_KEEPS_CLASS").toBe(
+        true,
+      );
+      expect(kept.includes(MAIL), `F1_DESTINATION_STATUS_TEXT_WITHHELD ${mode}`).toBe(false);
+      expect(markers(r, source).length, `F1_SOURCE_MARKS ${mode}`).toBe(
+        mode === "source kept" ? 1 : 0,
+      );
+      write.open();
+      await until(() => row(r, destination)?.handoffFrom === source);
+    });
+
+  test("F1: a first run that fails before the destination is named keeps no backend text", async () => {
+    const runtime = createRuntimeStatus();
+    const r = rig({
+      governanceDb: true,
+      runtime,
+      startTurn: async ({ bridge }) => {
+        bridge.activity?.({
+          kind: "auth_failure",
+          errorClass: "authentication_failed",
+          message: `The login was refused while quoting ${MAIL}`,
+        });
+        throw new Error(`The runtime stopped before naming the chat while quoting ${MAIL}`);
+      },
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    r.send(ws, handoffChat(source, "h-f1-unnamed-0001"));
+    await until(
+      () => ws.frames.some((f) => f.type === "error") && !r.host.coordinator.isTurnActive(),
+    );
+    const lifecycle = r.store.lifecycles().find((record) => record.sessionId === null);
+    expect(lifecycle?.reason, "F1_UNNAMED_LIFECYCLE_FIXED_REASON").toBe(RUN_REASON);
+    const kept = JSON.stringify([
+      runtime.snapshot().lastAuthFailure,
+      runtime.subscriptionAuthFailure(),
+    ]);
+    expect(kept.includes(MAIL), "F1_UNNAMED_STATUS_TEXT_WITHHELD").toBe(false);
+  });
+
+  test("F2: a summary or a new handoff from a destination whose link no write recorded is refused until one does", async () => {
+    let writes = 0,
+      failing = true;
+    const r = rig({
+      startTurn: answering(),
+      recordHandoff:
+        (fallback) =>
+        async (...args) => {
+          writes++;
+          return failing ? false : fallback(...args);
+        },
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-chain-0001");
+    await until(() => writes === 1);
+    const starts = r.starts.claude.length;
+
+    r.send(ws, {
+      type: "handoff_prepare",
+      handoffId: "h-chain-prep-1",
+      sourceSessionId: destination,
+      turns: 1,
+    });
+    await until(() =>
+      ws.frames.some((f) => f.type === "handoff_draft" && f.handoffId === "h-chain-prep-1"),
+    );
+    const draft = ws.frames.find(
+      (f) => f.type === "handoff_draft" && f.handoffId === "h-chain-prep-1",
+    )!;
+    expect(draft, "F2_SUMMARY_FROM_UNLINKED_REFUSED").toMatchObject({
+      state: "failed",
+      message: REFUSAL,
+    });
+    expect(r.starts.claude.length, "F2_SUMMARY_FROM_UNLINKED_NO_RUN").toBe(starts);
+    expect(writes, "F2_SUMMARY_RETRIES_THE_SOURCE_LINK").toBe(2);
+
+    const before = ws.frames.length;
+    r.send(ws, handoffChat(destination, "h-chain-0002"));
+    await until(() =>
+      ws.frames.slice(before).some((f) => f.type === "error" || f.type === "result"),
+    );
+    expect(
+      ws.frames.slice(before).find((f) => f.type === "error"),
+      "F2_HANDOFF_FROM_UNLINKED_REFUSED",
+    ).toMatchObject({ code: "HANDOFF_REJECTED", message: REFUSAL });
+    expect(r.starts.claude.length, "F2_HANDOFF_FROM_UNLINKED_NO_TURN").toBe(starts);
+    expect(handoffRows(r, "h-chain-0002"), "F2_HANDOFF_FROM_UNLINKED_NO_CHAT").toEqual([]);
+
+    // Once a retried write records the link, the destination's summary runs and carries its marks.
+    failing = false;
+    r.send(ws, {
+      type: "handoff_prepare",
+      handoffId: "h-chain-prep-2",
+      sourceSessionId: destination,
+      turns: 1,
+    });
+    await until(() =>
+      ws.frames.some((f) => f.type === "handoff_draft" && f.handoffId === "h-chain-prep-2"),
+    );
+    expect(row(r, destination)?.handoffFrom, "F2_SUMMARY_RETRY_RECORDS_LINK").toBe(source);
+    expect(markers(r, destination), "F2_SUMMARY_RETRY_RECORDS_MARKS").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+    expect(r.starts.claude.length, "F2_SUMMARY_RUNS_ONCE_RECORDED").toBe(starts + 1);
+  });
+
+  test("F2: after a restart, a destination whose link no write recorded holds Google data from an unknown account", async () => {
+    const r = rig({ startTurn: answering(), recordHandoff: () => async () => false });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-restart-0001");
+    await until(() =>
+      (
+        r.db.query("SELECT source FROM message_sources WHERE session_id = ?").all(destination) as {
+          source: string;
+        }[]
+      ).some((m) => m.source === "handoff"),
+    );
+    expect(markers(r, destination), "F2_RESTART_UNMARKED_BEFORE").toEqual([]);
+    r.restart();
+    const after = r.open();
+    // A durable check that cannot be read refuses that turn only; the next one checks again.
+    const catalog = r.host.catalog;
+    const check = catalog.unlinkedHandoff!;
+    catalog.unlinkedHandoff = () => {
+      throw new Error("The Ithaca catalog could not be read.");
+    };
+    const unchecked = await turnIn(r, after, destination, "req-unchecked");
+    expect(
+      unchecked.frames.find((f) => f.type === "error")?.message,
+      "F2_RESTART_UNCHECKED_REFUSED",
+    ).toBe(
+      "The server couldn't check whether this chat was handed off from another one, so it can't continue yet. Send your message again to retry.",
+    );
+    catalog.unlinkedHandoff = check;
+    // The unknown account's mark not stored: the turn is refused, and the next one writes it again.
+    const unknown = catalog.recordUnknownHandoff!;
+    catalog.recordUnknownHandoff = async () => false;
+    const unstored = await turnIn(r, after, destination, "req-unstored");
+    expect(
+      unstored.frames.find((f) => f.type === "error")?.message,
+      "F2_RESTART_UNSTORED_MARK_REFUSED",
+    ).toBe(REFUSAL);
+    catalog.recordUnknownHandoff = unknown;
+    const { frames } = await turnIn(r, after, destination, "req-after-restart");
+    expect(markers(r, destination), "F2_RESTART_MARKED_UNKNOWN_ACCOUNT").toEqual([{ account: "" }]);
+    expect(
+      frames.some((f) => f.type === "result" && f.sessionId === destination),
+      "F2_RESTART_TURN_RUNS_UNDER_THE_MARK",
+    ).toBe(true);
+    // A chat that is no handoff destination is not marked by the same check.
+    const plain = await turnIn(r, after, source, "req-source-after-restart");
+    expect(plain.ended, "F2_RESTART_SOURCE_RUNS").toBe(true);
+    expect(markers(r, source), "F2_RESTART_SOURCE_MARKS_UNCHANGED").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+  });
+
+  test("F3: a source whose Google record cannot be read leaves its destination holding Google data from an unknown account", async () => {
+    const r = rig({ startTurn: answering() });
+    const source = seedSource(r, "claude");
+    r.host.catalog.handoffProvenance = () => {
+      throw new Error("The Ithaca record could not be read.");
+    };
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-unreadable-0001");
+    await until(() => row(r, destination)?.handoffFrom === source);
+    expect(markers(r, destination), "F3_UNREADABLE_SOURCE_UNKNOWN_ACCOUNT").toEqual([
+      { account: "" },
+    ]);
+  });
+
+  test("F3: a retry after the source is deleted records what the handoff inherited, not the source's rows now", async () => {
+    let failing = 1;
+    const r = rig({
+      startTurn: answering(),
+      recordHandoff:
+        (fallback) =>
+        async (...args) =>
+          failing-- > 0 ? false : fallback(...args),
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const insert = r.db.query(
+      "INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    insert.run(source, "covered", "", null, AT, null);
+    insert.run(source, "id", "c".repeat(32), null, AT, null);
+    const inherited = notePrints(r, source).map((print) => ({ ...print, owner: null }));
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-deleted-0001");
+    await until(() => failing <= 0);
+    // The source chat is deleted: its Google marks and note record go with it (`chat-store-cleanup.ts`).
+    r.db.query("DELETE FROM google_chat_markers WHERE session_id = ?").run(source);
+    r.db.query("DELETE FROM google_note_prints WHERE session_id = ?").run(source);
+    const { frames } = await turnIn(r, ws, destination, "req-after-delete");
+    expect(row(r, destination)?.handoffFrom, "F3_RETRY_RECORDS_LINK").toBe(source);
+    expect(markers(r, destination), "F3_RETRY_KEEPS_INHERITED_MARKS").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+    expect(notePrints(r, destination), "F3_RETRY_KEEPS_INHERITED_PRINTS").toEqual(inherited);
+    expect(
+      frames.some((f) => f.type === "result" && f.sessionId === destination),
+      "F3_DESTINATION_RUNS_ONCE_RECORDED",
+    ).toBe(true);
+  });
+
+  test("F4: a link write that never settles refuses the destination's turn at its bound and frees the slot", async () => {
+    let writes = 0;
+    const r = rig({
+      cap: 1,
+      turnTimeoutMs: 400,
+      startTurn: answering(),
+      recordHandoff:
+        (fallback) =>
+        async (...args) => {
+          writes++;
+          if (writes <= 2) return new Promise<boolean>(() => {});
+          return fallback(...args);
+        },
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-stalled-0001");
+    await until(() => writes === 1);
+
+    const stalled = await turnIn(r, ws, destination, "req-stalled-1", 3_000);
+    expect(stalled.ended, "F4_STALLED_WRITE_TURN_ENDS").toBe(true);
+    expect(
+      stalled.frames.find((f) => f.type === "error")?.message,
+      "F4_STALLED_WRITE_STABLE_REASON",
+    ).toBe(REFUSAL);
+    // The slot is free: with a cap of one, the source runs.
+    const other = await turnIn(r, ws, source, "req-source-after-stall", 3_000);
+    expect(
+      other.frames.some((f) => f.type === "result" && f.sessionId === source),
+      "F4_SLOT_FREED",
+    ).toBe(true);
+    // The next destination turn retries the write; it stalls too and is refused again, then one records.
+    const again = await turnIn(r, ws, destination, "req-stalled-2", 3_000);
+    expect(writes, "F4_NEXT_TURN_RETRIES").toBe(2);
+    expect(again.frames.find((f) => f.type === "error")?.message, "F4_HOLD_STAYS").toBe(REFUSAL);
+    const recovered = await turnIn(r, ws, destination, "req-stalled-3", 3_000);
+    expect(writes, "F4_THIRD_WRITE").toBe(3);
+    expect(
+      recovered.frames.some((f) => f.type === "result" && f.sessionId === destination),
+      "F4_RECOVERS_ONCE_RECORDED",
+    ).toBe(true);
+    expect(markers(r, destination), "F4_RECOVERED_MARKS").toEqual([
+      { account: "odysseus@example.com" },
+    ]);
+  });
+
+  test("F4: a destination turn cancelled while it waits for the link stops waiting", async () => {
+    const r = rig({
+      startTurn: answering(),
+      recordHandoff: () => () => new Promise<boolean>(() => {}),
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-cancelled-0001");
+    const abort = new AbortController();
+    const waiting = refuseUnlinkedHandoff(r.host, destination, abort.signal);
+    abort.abort();
+    const outcome = await Promise.race([
+      waiting.then((refusal) => refusal?.message ?? "admitted"),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), 1_000)),
+    ]);
+    expect(outcome, "F4_CANCELLED_WAIT_REFUSES").toBe(REFUSAL);
+    expect(
+      r.host.coordinator.handoffLinks.has(destination),
+      "F4_CANCELLED_WAIT_KEEPS_THE_HOLD",
+    ).toBe(true);
+  });
+
+  test("F5: a copied print that collides with the destination's own is shared, so taking the destination's result back keeps it", async () => {
+    const write = gate();
+    const r = rig({
+      startTurn: answering(),
+      recordHandoff:
+        (fallback) =>
+        async (...args) => {
+          await write.promise;
+          return fallback(...args);
+        },
+    });
+    const source = seedSource(r, "claude");
+    markGoogle(r, source);
+    const id = "d".repeat(32);
+    r.db
+      .query(
+        "INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, 'id', ?, NULL, ?, NULL)",
+      )
+      .run(source, id, AT);
+    const ws = r.open();
+    const destination = await handedOff(r, ws, source, "h-collide-0001");
+    // Before the link lands, a result the destination read commits the same id under its own commit.
+    const commit = "5d0c9a51-0c1e-4f7e-8a43-1d2b3c4d5e6f";
+    notePrintWrites(r.db).record(
+      destination,
+      { content: false, ids: [id], bodies: [] },
+      AT,
+      commit,
+    );
+    write.open();
+    await until(() => row(r, destination)?.handoffFrom === source);
+    const owner = () =>
+      (
+        r.db
+          .query(
+            "SELECT owner FROM google_note_prints WHERE session_id = ? AND kind = 'id' AND key = ?",
+          )
+          .get(destination, id) as { owner: string | null } | null
+      )?.owner;
+    expect(owner(), "F5_COLLIDING_PRINT_SHARED").toBeNull();
+    // The destination's own result is taken back: the inherited print stays.
+    notePrintWrites(r.db).forget(destination, commit);
+    expect(owner(), "F5_TAKEBACK_KEEPS_INHERITED_PRINT").toBeNull();
+  });
 });
 
 describe("the snapshot boundary counts turns", () => {

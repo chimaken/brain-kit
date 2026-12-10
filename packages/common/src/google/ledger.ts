@@ -175,6 +175,17 @@ export interface GoogleLedger {
     at: number,
   ): void;
   revoke(brainId: string, id: string, principalId?: string): boolean;
+  /**
+   * A disconnect's purge of one store (#5128): every row of the account, or every row when the account is unknown
+   * (null), whatever its brain, state or expiry, an `unknown` inverse included. The host's disconnect empties the
+   * stores it writes (`remembered_approvals`, `sent_digests`), `brain google disconnect` the one it writes
+   * (`standalone_inverses`). Answers how many rows it selects remain, read back in the same transaction; 0 when
+   * the ledger or the store does not exist. Never creates the ledger.
+   */
+  purge(
+    store: "remembered_approvals" | "sent_digests" | "standalone_inverses",
+    account: string | null,
+  ): number;
   close(): void;
 }
 
@@ -574,6 +585,25 @@ export function openGoogleLedger(path: string): GoogleLedger {
               "DELETE FROM remembered_approvals WHERE brain_id=? AND id=? AND (? IS NULL OR principal_id=?)",
             )
             .run(brainId, id, principalId ?? null, principalId ?? null).changes > 0,
+      );
+    },
+    purge: (store, account) => {
+      z.enum(["remembered_approvals", "sent_digests", "standalone_inverses"]).parse(store);
+      key.nullable().parse(account);
+      return use(false, 0, (db) =>
+        db
+          .transaction(() => {
+            // A ledger that predates the store holds none of its rows.
+            if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(store))
+              return 0;
+            const clause = account === null ? "1=1" : "account_identity=?";
+            const args = account === null ? [] : [account];
+            db.query(`DELETE FROM ${store} WHERE ${clause}`).run(...args);
+            return db
+              .query<{ n: number }, string[]>(`SELECT COUNT(*) AS n FROM ${store} WHERE ${clause}`)
+              .get(...args)!.n;
+          })
+          .immediate(),
       );
     },
     close: () => {

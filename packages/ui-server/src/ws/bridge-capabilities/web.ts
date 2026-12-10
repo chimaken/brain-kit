@@ -8,6 +8,7 @@ import type { TurnTranscript } from "./emission.js";
 import { BudgetExceeded } from "../../brain/turn-budgets.js";
 import type { WebCallAuthority, WebCallRefusal } from "../../web-tools/broker.js";
 import { webRoutingRefusal } from "../../web-tools/routing.js";
+import { googleHistoryRefusal } from "@schlessera/brain-ui-sdk/internal";
 
 /**
  * The host-owned web tools (#3685): Pi's governed and strict interactive
@@ -60,10 +61,16 @@ export function createWebAccess(
   } = ctx;
   const broker = host.webTools;
   if (!broker || backendId !== "pi") return {};
-  /** A model request the turn's gate refused, as the web call's refusal. */
+  /**
+   * A model request the turn's gate refused, as the web call's refusal: why, in the reviewed words a refused model
+   * request of the turn's own uses (#5612 item 21), never the refusal's code.
+   */
   const gateRefusal = (reason: string): WebCallRefusal => ({
     code: "policy_denied",
-    message: `This conversation holds Google results the turn's model provider may not receive (${reason.slice(0, 64)}), so the web model was sent nothing.`,
+    message: `The host refused the web search's model request. ${
+      googleHistoryRefusal(reason) ??
+      "This chat holds Google results the turn's model provider may not receive, so nothing was sent."
+    }`,
   });
   const NO_GATE: WebCallRefusal = {
     code: "unavailable",

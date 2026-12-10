@@ -513,10 +513,12 @@ export function setup(db: Database) {
           clock.parse(now);
           // Removal cannot resurrect authority or content; it also cleans retired leftovers. An unknown
           // row is the record that a change may have happened, so expiry ends only its undo (#5577). A
-          // running undo settles its own row first (#4217).
+          // running undo settles its own row first (#4217), and so does a write still in flight: on a
+          // running host a prepared row is that write's, since start-up settled every one a stopped
+          // process left (#5128).
           return db
             .query(
-              "DELETE FROM google_inverses WHERE expires_at<=? AND state NOT IN ('unknown','undoing')",
+              "DELETE FROM google_inverses WHERE expires_at<=? AND state NOT IN ('unknown','undoing','prepared')",
             )
             .run(now).changes;
         })

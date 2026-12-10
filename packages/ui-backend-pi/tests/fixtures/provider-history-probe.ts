@@ -19,6 +19,7 @@ import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import {
   GMAIL_CALLS,
   GMAIL_SCENARIOS,
+  RETAINED_GMAIL_SCENARIO,
   REFERENCE_ACTIONS,
   REFERENCE_SCENARIOS,
   TOOL_SCENARIOS,
@@ -37,7 +38,8 @@ const RESUME_SCENARIO = "gmail_resume";
  * disagree on both.
  */
 const LOGIN_SCENARIOS = ["gmail_anthropic_login", "gmail_codex_resume"];
-const callsGmail = (name: string) => GMAIL_SCENARIOS.includes(name) || name === RESUME_SCENARIO || LOGIN_SCENARIOS.includes(name);
+const callsGmail = (name: string) => GMAIL_SCENARIOS.includes(name) || name === RESUME_SCENARIO || LOGIN_SCENARIOS.includes(name)
+  || name === RETAINED_GMAIL_SCENARIO;
 /** The fictional logins the relay holds for the login scenarios (#5573); none is a real credential. */
 const jwt = (account: string, label: string) => ["{\"alg\":\"none\"}", JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: account } })]
   .map(part => Buffer.from(part).toString("base64").replace(/=+$/, "")).join(".") + `.${label}`;
@@ -66,7 +68,7 @@ const STANDARD_SCENARIOS = [
  * origins, so a shard runs that unit after every other.
  */
 const SHARD_UNITS = [...STANDARD_SCENARIOS, "budget", "gmail"];
-const ALL_SCENARIOS = [...STANDARD_SCENARIOS, "budget", ...GMAIL_SCENARIOS, RESUME_SCENARIO, ...LOGIN_SCENARIOS];
+const ALL_SCENARIOS = [...STANDARD_SCENARIOS, "budget", ...GMAIL_SCENARIOS, RETAINED_GMAIL_SCENARIO, RESUME_SCENARIO, ...LOGIN_SCENARIOS];
 
 const scratch = process.argv[2]!;
 const shardMode = process.argv[3] === "--shard";
@@ -438,7 +440,8 @@ async function runShard(shardScenarios: readonly string[], outFile: string) {
     writeFileSync(join(brain, "context/policies/governance.md"), GMAIL_POLICY);
     git(brain, "add", ".");
     git(brain, "commit", "-m", "Odysseus lets Brain read the mail");
-    for (scenario of GMAIL_SCENARIOS) {
+    for (scenario of [...GMAIL_SCENARIOS, RETAINED_GMAIL_SCENARIO]) {
+      const retained = scenario === RETAINED_GMAIL_SCENARIO;
       capture = captures[scenario] = { sessions: [], exchanges: [], appends: [], receiver: server.url.origin };
       sequence = 0;
       const gmailHost = historyHost(
@@ -450,11 +453,22 @@ async function runShard(shardScenarios: readonly string[], outFile: string) {
           profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }],
           confirmBashPatterns: [],
         }),
-        { gmail: { record: scenario === "gmail_named" } },
+        { gmail: { record: scenario === "gmail_named", retained } },
       );
       try {
         for (turnIndex = 0; turnIndex < 3; turnIndex++) {
           turnOpen = true;
+          // #5612 item 18: the owner withdraws the confirmation before each later turn; the last runs unattended.
+          if (retained && turnIndex > 0) gmailHost.withdrawConfirmations();
+          if (retained && turnIndex === 2) {
+            gmailHost.unattended();
+            capture.refused = await gmailHost.attempt(
+              `Odysseus checks the mail, step ${turnIndex}.`,
+              { formFactor: "tablet", viewportWidth: 800, camera: true },
+              capture.sessions.at(-1),
+            );
+            continue;
+          }
           capture.sessions.push(
             await gmailHost.turn(
               `Odysseus checks the mail, step ${turnIndex}.`,

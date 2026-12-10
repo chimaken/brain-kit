@@ -450,6 +450,24 @@ interface PendingHandoff {
   sessionId?: string;
 }
 
+/**
+ * A handoff destination whose link to its source, and with it what it
+ * inherited, is not yet known to be recorded (#5612 item 16): the write in
+ * flight, or the last one's outcome, and what a retry writes again.
+ */
+export interface HandoffLink {
+  readonly handoffId: string;
+  /** Null for a destination found again after a restart: which chat it came from is gone with the process. */
+  readonly sourceSessionId: string | null;
+  readonly sourceTurns: number | null;
+  /** What it inherited, read when the handoff started (#5612 part A2's review F3); an unknown account when unknown. */
+  readonly inherited: import("./session-catalog-writes.js").HandoffProvenance;
+  /** Settles true once a write recorded the link; never rejects. */
+  readonly recorded: Promise<boolean>;
+  /** Called once a write recorded it. */
+  readonly onRecorded?: () => void;
+}
+
 /** A running handoff preparation summary (#61). */
 interface HandoffPreparation {
   abort: AbortController;
@@ -569,6 +587,7 @@ export class TurnCoordinator {
   readonly #pendingMarkup = new Map<string, PendingMarkup>();
   readonly #handoffs = new Map<string, PendingHandoff>();
   readonly #handoffPreparations = new Map<string, HandoffPreparation>();
+  readonly #handoffLinks = new Map<string, HandoffLink>();
   readonly #askOutcomes = new Map<string, AskOutcome>();
   /** The last drain of each turn's interactive requests, by the turn id it ended (#3553). */
   readonly #drained = new WeakMap<RunningTurn, { turnId: string; reason: string }>();
@@ -666,6 +685,15 @@ export class TurnCoordinator {
   /** Running handoff preparation summaries, by handoff key (#61). */
   get handoffPreparations(): ReadonlyMap<string, HandoffPreparation> {
     return this.#handoffPreparations;
+  }
+
+  /**
+   * Handoff destinations whose link is not yet known to be recorded, by the
+   * destination's session id (#5612 item 16). Held from the destination's
+   * naming until a write records it, for as long as the process lives.
+   */
+  get handoffLinks(): ReadonlyMap<string, HandoffLink> {
+    return this.#handoffLinks;
   }
 
   /** Every authorization context with at least one live owner or async lease. */
@@ -782,6 +810,16 @@ export class TurnCoordinator {
   /** Release a handoff key, unless a newer attempt holds it. */
   releaseHandoff(handoffId: string, entry: PendingHandoff): void {
     if (this.#handoffs.get(handoffId) === entry) this.#handoffs.delete(handoffId);
+  }
+
+  /** Hold a destination's link write (#5612 item 16) until `releaseHandoffLink` is called with the same link. */
+  holdHandoffLink(sessionId: string, link: HandoffLink): void {
+    this.#handoffLinks.set(sessionId, link);
+  }
+
+  /** Forget a destination's link once recorded, unless a newer write holds it. */
+  releaseHandoffLink(sessionId: string, link: HandoffLink): void {
+    if (this.#handoffLinks.get(sessionId) === link) this.#handoffLinks.delete(sessionId);
   }
 
   /** Track a running handoff preparation summary (#61); it counts as an active run. */

@@ -7,6 +7,12 @@
  *   was shown. Nothing is sent from a conversation that has shown it a folder
  *   the policy keeps from `typesafe`, and an exposure the host cannot judge
  *   sends nothing (`webRoutingRefusal`, `packages/ui-server/src/web-tools/routing.ts`).
+ * - **Google data.** The judge is shown the model's own outgoing request,
+ *   which in a chat that holds Google results can quote them, and TypeSafe
+ *   is no model provider the training gate names (#5612 item 23). Such a
+ *   chat, or one whose marks cannot be read, sends nothing. The check is
+ *   mandatory, and runs again as the last thing before the classifier is
+ *   called, after every await (#5612 part A2's review F6).
  * - **Budget.** A blocked scope, or accounting that cannot answer, sends
  *   nothing. Each request is recorded as its own operation,
  *   `extraction_judge`, against the turn, its conversation and its UTC day,
@@ -27,6 +33,10 @@ import { webRoutingRefusal } from "../web-tools/routing.js";
 import type { ProviderExposure } from "./governance-policy.js";
 import { BudgetExceeded, type TurnBudgets } from "./turn-budgets.js";
 
+/** Why a chat that holds Google results sends the judge nothing (#5612 item 23); the call then asks. */
+const GOOGLE_DATA_REFUSAL =
+  "This conversation holds Google results, which the extraction judge may not be shown, so nothing was sent.";
+
 export function turnExtractionJudge(options: {
   client: JevClient | undefined;
   policy: EffectiveGovernancePolicy;
@@ -40,17 +50,36 @@ export function turnExtractionJudge(options: {
   stopped(): string | null;
   /** Records one attempt receipt, as the turn's relay records its own. */
   observe(receipt: ProviderRelayReceipt): void;
+  /**
+   * Whether the conversation's history holds Google results now (#5124's
+   * marks, and on a handoff's first turn its source's), read at each call. A
+   * read that throws counts as holding them.
+   */
+  googleData: () => boolean;
 }): ExtractionJudge | undefined {
   const { client, policy } = options;
   if (!client || policy.taint.classifier !== "heuristics" || policy.taint.judge.mode !== "jev")
     return undefined;
+  const googleRefusal = () => {
+    let held = true;
+    try {
+      held = options.googleData();
+    } catch {
+      /* Unknown counts as holding them. */
+    }
+    return held ? GOOGLE_DATA_REFUSAL : null;
+  };
   return createExtractionJudge({
     client,
     floor: policy.taint.judge.floor,
     observe: options.observe,
+    // A mark that lands while admission awaits still keeps the request from the classifier.
+    final: googleRefusal,
     async admit() {
       const stopped = options.stopped();
       if (stopped) return stopped;
+      const google = googleRefusal();
+      if (google) return google;
       // Before the conversation is named, nothing recorded says what it showed.
       const named = options.sessionId();
       const shown = named && options.exposures ? await options.exposures([named]) : undefined;

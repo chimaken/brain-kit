@@ -168,10 +168,43 @@ test("a login supplied only as a header (ANTHROPIC_AUTH_TOKEN) is reported and s
   process.env.ANTHROPIC_AUTH_TOKEN = LOGIN;
   const { relay, dir } = await prepareWithDir();
   expect(relay.billing, "PI_RELAY_HEADER_LOGIN_IS_SUBSCRIPTION").toBe("subscription");
+  // #5587: the worker's pi builds the request shape from the key it holds, so it holds a login's.
+  expect(relay.worker.credential, "PI_RELAY_HEADER_LOGIN_WORKER_HOLDS_A_LOGIN_PLACEHOLDER").toEqual(
+    {
+      type: "api_key",
+      key: expect.stringMatching(/^sk-ant-oat01-.*brain-inference-relay-placeholder/),
+    },
+  );
   expect(await send(relay, dir)).toBe(200);
   expect(seen, "PI_RELAY_SENDS_THE_HEADER_LOGIN").toEqual([
     { authorization: `Bearer ${LOGIN}`, apiKey: null },
   ]);
+});
+
+test("a stored login and an API key, stored or sent as a header, keep the placeholders of their own shape (#5587)", async () => {
+  agentFiles({ auth: storedLogin });
+  const login = (await prepareWithDir()).relay;
+  expect(login.worker.credential, "PI_RELAY_STORED_LOGIN_KEEPS_ITS_PLACEHOLDER").toEqual({
+    type: "oauth",
+    access: expect.stringMatching(/^sk-ant-oat01-.*brain-inference-relay-placeholder/),
+    refresh: expect.not.stringContaining("odysseus"),
+    expires: expect.any(Number),
+  });
+  agentFiles({ auth: { type: "api_key", key: KEY } });
+  const key = (await prepareWithDir()).relay;
+  expect(key.billing, "the stored key is API").toBe("api");
+  expect(key.worker.credential, "PI_RELAY_STORED_KEY_KEEPS_ITS_PLACEHOLDER").toEqual({
+    type: "api_key",
+    key: expect.not.stringContaining("sk-ant-oat"),
+  });
+  agentFiles({});
+  process.env.ANTHROPIC_AUTH_TOKEN = KEY;
+  const header = (await prepareWithDir()).relay;
+  expect(header.billing, "the header key is API").toBe("api");
+  expect(header.worker.credential, "PI_RELAY_HEADER_KEY_KEEPS_ITS_PLACEHOLDER").toEqual({
+    type: "api_key",
+    key: expect.not.stringContaining("sk-ant-oat"),
+  });
 });
 
 test("a stored login whose configured bearer overrides it with an API key is reported and sent as API (#5573)", async () => {

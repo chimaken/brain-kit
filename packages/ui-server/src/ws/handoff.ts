@@ -23,8 +23,12 @@
  * Google provenance does transfer (#5547): the summary may quote Google
  * results the source holds, so the destination is marked with the source's
  * accounts when its link is recorded, and its first turn is admitted for them
- * before inference. A source that holds Google results is not summarized:
- * the summary run has no relay, so no recipient can be named for them.
+ * before inference. What it inherits is read once, as the handoff starts, and
+ * a retried link write records that, never the source's rows by then (#5612
+ * part A2's review F3). A source that holds Google results is not summarized:
+ * the summary run has no relay, so no recipient can be named for them. A
+ * source that is itself a destination whose link no write recorded is
+ * neither summarized nor handed off until one does (`refuseUnlinkedHandoff`).
  */
 import { stat } from "node:fs/promises";
 import {
@@ -38,11 +42,14 @@ import {
 import type { BackendBridge, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { isBrowseablePath, safeResolve } from "../files/walker.js";
 import { createTurnRecorder, type TurnRecorder } from "../activity/recorder.js";
+import { GOOGLE_CHAT_RUN_ERROR_REASON } from "../activity/google-spans.js";
 import type { WSContext } from "./clients.js";
 import type { ConnectionState } from "./dispatch.js";
 import type { WsHost } from "./host.js";
 import { handleChatMessage, resolveRunBilling } from "./run-session.js";
 import { requireWorkerHostRecorded } from "../agent/worker-host.js";
+import { handoffProvenance, refuseUnlinkedHandoff, writeHandoffLink } from "./handoff-links.js";
+import type { HandoffLink } from "./turns.js";
 
 /** The Activity name of the summary run on the source session. */
 const HANDOFF_PREPARATION_RUN_NAME = "handoff preparation";
@@ -178,6 +185,9 @@ export async function startHandoff(
     const sourceBackendId = catalog.getStoredBackendId(handoff.sourceSessionId);
     if (!sourceBackendId)
       return refuse(host, ws, msg, "The source chat isn't known to this server.");
+    // A source whose own link no write recorded holds Google data no mark says yet (#5612 part A2's review F2).
+    const unlinked = await refuseUnlinkedHandoff(host, handoff.sourceSessionId);
+    if (unlinked) return refuse(host, ws, msg, unlinked.message);
     const providers = await host.registry.listAllProviders();
     const destination = msg.providerId
       ? providers.find((profile) => profile.id === msg.providerId)
@@ -211,6 +221,8 @@ export async function startHandoff(
       /* the marker goes at the end */
     }
     if (!connection.authorization.valid) return;
+    // What the destination inherits, read now: every write of its link records this, never the source's rows later.
+    const inherited = handoffProvenance(host, handoff.sourceSessionId);
     handedOver = true;
     await handleChatMessage(host, ws, {
       authorization: connection.authorization,
@@ -230,20 +242,38 @@ export async function startHandoff(
           entry.sessionId = sessionId;
           // The key stays held until the link commits (#2850): until then a
           // retry finds this destination here rather than in the catalog.
-          void catalog.recordHandoff!(
-            sessionId,
-            handoff.handoffId,
-            handoff.sourceSessionId,
+          // The destination's later turns wait for the link and the source's
+          // Google marks it carries, and are refused while no write has
+          // recorded them, each retrying it first (#5612 item 16,
+          // `refuseUnlinkedHandoff`).
+          const onRecorded = () => {
+            recorded = true;
+            if (settled) release();
+          };
+          const written = {
+            handoffId: handoff.handoffId,
+            sourceSessionId: handoff.sourceSessionId,
             sourceTurns,
-          ).then((stored) => {
-            recorded = stored;
+            inherited,
+          };
+          const link: HandoffLink = {
+            ...written,
+            onRecorded,
+            recorded: writeHandoffLink(host, sessionId, written),
+          };
+          coordinator.holdHandoffLink(sessionId, link);
+          void link.recorded.then((stored) => {
             if (stored) {
-              if (settled) release();
+              // A retry may hold this destination by now: any write of this handoff records the same link.
+              const held = coordinator.handoffLinks.get(sessionId);
+              if (held?.handoffId === handoff.handoffId)
+                coordinator.releaseHandoffLink(sessionId, held);
+              onRecorded();
               return;
             }
             host.log.emit({
               severityText: "WARN",
-              body: "handoff link not recorded",
+              body: "handoff link not recorded; the destination's turns are refused until a retry records it",
               attributes: { "session.id": sessionId, "handoff.id": handoff.handoffId },
             });
           });
@@ -387,6 +417,8 @@ export async function prepareHandoff(
     abort.abort();
   }, HANDOFF_PREPARATION_TIMEOUT_MS);
   let recorder: TurnRecorder | undefined;
+  /** What the run's Activity records in place of the reason its client is told, when that is the backend's own text. */
+  let recordedReason: string | undefined;
   let outcome: "success" | "error" | "cancelled" | "timeout" = "error";
   try {
     const backend = await host.registry.getBackendForSession(sourceBackendId);
@@ -402,6 +434,10 @@ export async function prepareHandoff(
       host.activity?.runtime,
       { identitySentinelDirectory: host.identitySentinelDirectory },
     );
+    // A source that is a destination whose link no write recorded holds Google data no mark says yet (#5612 part
+    // A2's review F2): the link is retried, and the summary refused while it still is not recorded.
+    const unlinked = await refuseUnlinkedHandoff(host, msg.sourceSessionId, abort.signal);
+    if (unlinked) return answer({ state: "failed", message: unlinked.message });
     // The summary run has no proven recipient, so the policy hides every
     // provider folder from it. A chat not born with them hidden may hold what
     // an earlier turn read there (#2726): refused before its history is read.
@@ -478,6 +514,11 @@ export async function prepareHandoff(
             ...(host.activity.governance ? { governance: host.activity.governance } : {}),
             onWrite: () => host.activity!.stream.pump(),
             log: host.log,
+            // The source chat's Google mark, read as every turn's recorder reads it (#5537, #5612 item 7).
+            ...(host.activity.governanceDb ? { governanceDb: host.activity.governanceDb } : {}),
+            ...(host.activity.governanceWrites
+              ? { governanceWrites: host.activity.governanceWrites }
+              : {}),
           },
           {
             turnId: runId,
@@ -560,6 +601,11 @@ export async function prepareHandoff(
     const summary = text.trim().slice(0, HANDOFF_MAX_CHARS);
     if (failed || !summary) {
       outcome = "error";
+      // `failed` is the backend's own text, which can repeat what the model read: a source chat that holds Google
+      // data keeps the host's fixed reason in Activity, never that text (#5537's rule, #5612 item 7). Its client is
+      // still told what the backend said.
+      if (failed !== undefined && recorder?.holdsGoogleData())
+        recordedReason = GOOGLE_CHAT_RUN_ERROR_REASON;
       return answer({
         state: "failed",
         runId,
@@ -581,7 +627,7 @@ export async function prepareHandoff(
     });
   } finally {
     clearTimeout(timer);
-    recorder?.finish(outcome, failureReason);
+    recorder?.finish(outcome, recordedReason ?? failureReason);
     releaseAuthorization();
     coordinator.releaseHandoffPreparation(msg.handoffId, abort);
   }

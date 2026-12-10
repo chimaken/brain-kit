@@ -19,8 +19,9 @@
  *   the grant at Google (unless Google already refused it), removes the token
  *   file and the rest of the home's Google files even when that revocation
  *   failed, forgets what the host holds in memory, empties each store in
- *   order, the account's training confirmations last (#5547: a reconnect
- *   warns again), and deletes every reviewed marked chat the owner did not keep
+ *   order, the account's training confirmations last of the G1b stores
+ *   (#5547: a reconnect warns again) and G2's write stores after them
+ *   (#5128), and deletes every reviewed marked chat the owner did not keep
  *   through the chat-deletion lifecycle. A kept chat's content is never
  *   rewritten: its own Google display data stays with it, and the answer says
  *   it still holds Google data; only its read grants and `google_call` audit
@@ -43,6 +44,16 @@
  * The purge is an ordered list of steps behind one function, so the write
  * stores (#5128) add their own steps without restructuring it. Each step
  * confirms its store by reading back that nothing it selects remains.
+ *
+ * G2's steps (#5128, `googleWritePurgeSteps`) follow the G1b stores' and
+ * empty, for the disconnected account, what the host keeps to act on Google
+ * for it: in `ui.db` its inverses (with their snapshots, undo state and
+ * `unknown` lists), session allowances and send locks; in the host's Google
+ * ledger its remembered approvals and sent digests. None is chat content, so
+ * a kept chat keeps none of them. The ledger's standalone inverses are
+ * `brain google disconnect`'s. Like every step, they run after the disconnect
+ * is kept in the home, so one a crash or failure leaves unfinished leaves
+ * Google closed, across a restart, and the next confirm runs it again.
  */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
@@ -54,6 +65,7 @@ import type { ChatDeletion } from "../ws/chat-deletion.js";
 import {
   GOOGLE_DISCONNECT_OPERATION_PREFIX,
   GOOGLE_HOST_STORES,
+  GOOGLE_WRITE_STORES,
   type GoogleDisconnectStore,
   type GoogleMarkedChat,
   type GoogleUnfinishedChat,
@@ -64,6 +76,7 @@ import type {
   GoogleRevocationStatus,
   GoogleUnavailableReason,
 } from "./credential.js";
+import type { GoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import type { GoogleToolsHost } from "./host.js";
 import type { AuthMode } from "../middleware/auth.js";
 
@@ -78,11 +91,14 @@ type GoogleDisconnectUnreachable = (typeof GOOGLE_DISCONNECT_UNREACHABLE)[number
 
 /**
  * What one purge step is given: the chats the owner keeps, and the disconnected account's address as the training
- * gate normalizes it, or null when it is unknown (an account-scoped step then empties its whole store).
+ * gate normalizes it (`account`) and as the write path keys its stores (`identity`: the token's address lower-cased,
+ * as `GoogleCredential.resolveAccount` answers it), each null when it is unknown (an account-scoped step then
+ * empties its whole store).
  */
 interface GooglePurgeContext {
   keep: readonly string[];
   account: string | null;
+  identity: string | null;
 }
 /** One store's purge: `purged` only when its read-back finds nothing it selects. */
 interface GooglePurgeStep {
@@ -97,6 +113,44 @@ function googleHostPurgeSteps(store: Pick<GoogleDisconnectStore, "purge">): Goog
     run: async ({ keep, account }) =>
       (await store.purge(name, [...keep], account)) === 0 ? "purged" : "failed",
   }));
+}
+
+/** The ledger stores the host writes, as the purge names them, and their tables (#5128). */
+const GOOGLE_LEDGER_PURGES = [
+  ["google_remembered_approvals", "remembered_approvals"],
+  ["google_sent_digests", "sent_digests"],
+] as const;
+
+/**
+ * G2's steps (#5128): the write stores in `ui.db`, then the host's ledger. `ledger` opens the host's Google ledger,
+ * or is null when the host has none (an in-memory database with no `BRAIN_GOOGLE_LEDGER`), which then holds no
+ * approval or digest to purge. Each step empties the account's rows, or every row when the account is unknown.
+ */
+export function googleWritePurgeSteps(deps: {
+  store: Pick<GoogleDisconnectStore, "purgeWrites">;
+  ledger: (() => Pick<GoogleLedger, "purge" | "close">) | null;
+}): GooglePurgeStep[] {
+  return [
+    ...GOOGLE_WRITE_STORES.map((name) => ({
+      store: name,
+      run: async ({ identity }: GooglePurgeContext) =>
+        (await deps.store.purgeWrites(name, identity)) === 0
+          ? ("purged" as const)
+          : ("failed" as const),
+    })),
+    ...GOOGLE_LEDGER_PURGES.map(([name, table]) => ({
+      store: name,
+      run: async ({ identity }: GooglePurgeContext) => {
+        if (!deps.ledger) return "purged" as const;
+        const ledger = deps.ledger();
+        try {
+          return ledger.purge(table, identity) === 0 ? ("purged" as const) : ("failed" as const);
+        } finally {
+          ledger.close();
+        }
+      },
+    })),
+  ];
 }
 
 interface GoogleDisconnectPreview {
@@ -255,10 +309,12 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         // The account whose confirmations go, as the training gate recorded them; unknown, every confirmation goes.
         const mailbox = home.account ? parseGoogleMailbox(home.account) : null;
         const account = mailbox?.ok ? mailbox.mailbox.address : null;
+        // The account as the write path keys its stores (#5128); unknown, every row of each goes.
+        const identity = home.account ? home.account.toLowerCase() : null;
         for (const step of steps) {
           let outcome: "purged" | "failed";
           try {
-            outcome = await step.run({ keep: [...keep], account });
+            outcome = await step.run({ keep: [...keep], account, identity });
           } catch {
             outcome = "failed";
           }

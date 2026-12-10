@@ -143,7 +143,9 @@ interface TurnSpec {
   /** What the turn's relay reports instead of the backend's own recipient. */
   recipient?: GoogleTrainingModelRecipient;
   /** Runs before the turn's model request. */
-  before?: (control: Control) => void;
+  before?: (control: Control, app: Awaited<ReturnType<typeof createApp>>) => void;
+  /** With `handoff`: runs once the runtime has named the destination, before the turn's second model request. */
+  afterNamed?: (app: Awaited<ReturnType<typeof createApp>>) => void;
   /** A Gmail search through the host, after the model request, the way a subagent's call reaches it (`sourceToolUseId`). */
   search?: { sourceToolUseId?: string };
 }
@@ -308,9 +310,13 @@ async function hosted(options: {
         };
         if (!spec.handoff) named();
         try {
-          spec.before?.(control!);
+          spec.before?.(control!, currentApp!);
           await infer();
           if (spec.handoff) named();
+          if (spec.afterNamed) {
+            spec.afterNamed(currentApp!);
+            await infer();
+          }
           if (spec.search) {
             const toolUseId = spec.search.sourceToolUseId ?? `toolu_ithaca_${sequence++}`,
               visible =
@@ -805,6 +811,39 @@ test("a handoff carries the source's marker to its destination, whose first turn
     { session_id: DEST, account: ACCOUNT },
     { session_id: SESSION, account: ACCOUNT },
   ]);
+}, 90_000);
+
+test("a handoff destination whose link is unrecorded keeps what it inherited when its source loses its marks mid-turn (#5612 part A2's review Q1)", async () => {
+  // The link write never records, so only the in-process hold names what the destination inherited. Once the chat is
+  // named, the source's marks and every confirmation go, as deleting the source and withdrawing would leave them.
+  const outcome = await hosted({
+    confirmed: [{ recipient: RECIPIENTS.pi }],
+    turns: [
+      { backend: "pi", search: {} },
+      {
+        backend: "claude",
+        handoff: true,
+        before: (_control, app) => {
+          Object.assign(app.wsHost.catalog, { recordHandoff: async () => false });
+        },
+        afterNamed: (app) => {
+          seedServingDb(app.db, (seeding) => {
+            seeding.query("DELETE FROM google_chat_markers WHERE session_id = ?").run(SESSION);
+            seeding.query("DELETE FROM google_training_confirmations").run();
+          });
+        },
+      },
+    ],
+  });
+  expect(outcome.inferences.slice(1), "UNRECORDED_LINK_KEEPS_INHERITED_ACCOUNTS").toEqual([
+    { turn: 1, admitted: true, reason: null, warningsBefore: 0, warningsAfter: 1 },
+    { turn: 1, admitted: true, reason: null, warningsBefore: 1, warningsAfter: 2 },
+  ]);
+  expect(outcome.warnings.at(-1), "UNRECORDED_LINK_WARNS_FOR_INHERITED_ACCOUNT").toEqual({
+    recipient: RECIPIENTS.claude,
+    account: ACCOUNT,
+    toolName: "google_retained_history",
+  });
 }, 90_000);
 
 test("a chat holding Google results is not summarized for a handoff: the summary run has no relay to name its recipient (#5547)", async () => {

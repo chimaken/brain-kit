@@ -515,7 +515,13 @@ test("session catalog rows, and the profile and proposal rows that reference the
       source: "source-1",
     });
     catalog.addSessionCost!("troy", 0.25);
-    const linked = catalog.recordHandoff!("troy", "h-troy-0001", "ithaca", 3);
+    const linked = catalog.recordHandoff!(
+      "troy",
+      "h-troy-0001",
+      "ithaca",
+      3,
+      catalog.handoffProvenance!("ithaca"),
+    );
     await slow;
     await catalog.settled!();
     expect(failures, "CATALOG_WRITES_COMMIT_ON_WORKER_AT_FULL").toEqual([]);

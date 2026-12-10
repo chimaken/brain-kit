@@ -348,6 +348,22 @@ function shapeOf(model: Model<Api>, type: CredentialType, key: string | undefine
 }
 
 /**
+ * Whether an Anthropic Messages request the relay sends with a key's shape
+ * carries a login all the same (#5587): one that only a configured header
+ * supplies, such as `ANTHROPIC_AUTH_TOKEN`, with no stored login. pi's
+ * Anthropic client chooses its request shape from the key it holds, so the
+ * worker then holds a login-shaped placeholder and builds the login's request;
+ * the relay still sends the header. The shape the relay checks each request
+ * against stays the credential's own.
+ */
+const sendsAnthropicLogin = (
+  model: Model<Api>,
+  shape: Shape,
+  billing: BillingMode | null,
+): boolean =>
+  model.api === "anthropic-messages" && shape === "api_key" && billing === "subscription";
+
+/**
  * What one resolution sends (#5573): the credential's shape, the headers a
  * request carries after native precedence, and their billing class, from
  * that resolution and the type it was resolved as.
@@ -661,7 +677,7 @@ export async function preparePiHostInference(options: {
     const placeholder =
       shape === "codex_oauth"
         ? CODEX_PLACEHOLDER
-        : shape === "anthropic_oauth"
+        : shape === "anthropic_oauth" || sendsAnthropicLogin(model, shape, billing)
           ? ANTHROPIC_OAUTH_PLACEHOLDER
           : INFERENCE_PLACEHOLDER;
     const credential =

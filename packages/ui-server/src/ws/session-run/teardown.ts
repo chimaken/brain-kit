@@ -175,7 +175,7 @@ export async function teardownTurn(run: TurnRun, outcome: TurnOutcome): Promise<
     // Its catalog writes may confirm after the terminal; the step then ends late.
     const failureEnd = lifecycle?.timer("closing", {}, { lateEnd: true })("failure_recording");
     await failureRecording.finish(turn.sessionId, () => failureEnd?.());
-    lifecycle?.finish(outcome.lifecycle, outcome.reason ?? null);
+    lifecycle?.finish(outcome.lifecycle, outcome.lifecycleReason ?? outcome.reason ?? null);
     run.clientReceiptEligible =
       !!lifecycle &&
       prepareClientTurnReceipt(host, run.turnId, current.principalId, lifecycle.settled);

@@ -37,6 +37,7 @@ import type { Captures, HistoryCapture } from "../../../../tests/helpers/provide
 import {
   GMAIL_CALLS,
   GMAIL_SCENARIOS,
+  RETAINED_GMAIL_SCENARIO,
   REFERENCE_ACTIONS,
   REFERENCE_SCENARIOS,
   TOOL_SCENARIOS,
@@ -73,6 +74,10 @@ const RETAINED_BRIEF = "Retained brief from before the host Gmail tools: GitHub 
 /** The exact prior Gmail guidance is retained while new sessions get read approval guidance. */
 const RETAINED_READ_BRIEF = "- **Gmail goes through the host tools.** This worker holds no Google\n  credential, so `gog`, `curl` and WebFetch cannot act as the user on Google.\n  Search and read mail with `mcp__brain-ui__brain_google_gmail_search` and `mcp__brain-ui__brain_google_gmail_read`; ask for\n  view structured when ids, labels and dates are enough to act on, which keeps\n  this session untainted, and content only to read what was written. Change\n  mail only with `mcp__brain-ui__brain_google_gmail_modify`, `mcp__brain-ui__brain_google_gmail_trash`, `mcp__brain-ui__brain_google_gmail_draft` and\n  `mcp__brain-ui__brain_google_gmail_send`. If these tools answer unavailable or policy_denied, tell the\n  user what they said and stop.";
 
+/** Scenarios whose turns call Gmail as the shared Gmail scenarios do. */
+const callsGmail = (scenario: string) =>
+  GMAIL_SCENARIOS.includes(scenario) || scenario === RETAINED_GMAIL_SCENARIO;
+
 function createScenarioServer(scenario: string, brain: string, capture: HistoryCapture) {
   let turnIndex = 0;
   let sequence = 0;
@@ -92,11 +97,11 @@ function createScenarioServer(scenario: string, brain: string, capture: HistoryC
         scenario === "discovery"
           ? discoveryStep !== undefined
           : main &&
-            (TOOL_SCENARIOS.includes(scenario) || GMAIL_SCENARIOS.includes(scenario)
+            (TOOL_SCENARIOS.includes(scenario) || callsGmail(scenario)
               ? turnOpen
               : sequence++ === 0);
       if (main) turnOpen = false;
-      const gmail = GMAIL_SCENARIOS.includes(scenario) ? GMAIL_CALLS[turnIndex]! : null;
+      const gmail = callsGmail(scenario) ? GMAIL_CALLS[turnIndex]! : null;
       const content = discoveryStep
         ? [
             {
@@ -472,7 +477,8 @@ async function runGmailScenarios(): Promise<Captures> {
   const gmailHome = join(scratch, "home-gmail");
   mkdirSync(join(gmailHome, ".claude"), { recursive: true });
   const gmailCaptures: Captures = {};
-  for (const scenario of GMAIL_SCENARIOS) {
+  for (const scenario of [...GMAIL_SCENARIOS, RETAINED_GMAIL_SCENARIO]) {
+    const retained = scenario === RETAINED_GMAIL_SCENARIO;
     const capture: HistoryCapture = { sessions: [], exchanges: [], appends: [] };
     const server = createScenarioServer(scenario, brain, capture);
     capture.receiver = server.origin;
@@ -517,11 +523,22 @@ async function runGmailScenarios(): Promise<Captures> {
             });
           },
         },
-        { gmail: { record: scenario === "gmail_named" } },
+        { gmail: { record: scenario === "gmail_named", retained } },
       );
       try {
         for (let turnIndex = 0; turnIndex < 3; turnIndex++) {
           server.beginTurn(turnIndex);
+          // #5612 item 18: the owner withdraws the confirmation before each later turn; the last runs unattended.
+          if (retained && turnIndex > 0) gmailHost.withdrawConfirmations();
+          if (retained && turnIndex === 2) {
+            gmailHost.unattended();
+            capture.refused = await gmailHost.attempt(
+              `Odysseus checks the mail, step ${turnIndex}.`,
+              { formFactor: "tablet", viewportWidth: 800, camera: true },
+              capture.sessions.at(-1),
+            );
+            continue;
+          }
           capture.sessions.push(
             await gmailHost.turn(
               `Odysseus checks the mail, step ${turnIndex}.`,
@@ -735,7 +752,13 @@ const STANDARD_SCENARIOS = [
   "retained_read",
 ] as const;
 
-const ALL_SCENARIOS = [...STANDARD_SCENARIOS, "budget", ...GMAIL_SCENARIOS, "discovery"];
+const ALL_SCENARIOS = [
+  ...STANDARD_SCENARIOS,
+  "budget",
+  ...GMAIL_SCENARIOS,
+  RETAINED_GMAIL_SCENARIO,
+  "discovery",
+];
 
 if (process.argv[3] === "--shard") {
   const outFile = process.argv[4]!;
@@ -744,7 +767,7 @@ if (process.argv[3] === "--shard") {
   try {
     const shardCaptures: Captures = {};
     for (const scenario of shardScenarios) {
-      // `gmail` names the shard unit that runs every GMAIL_SCENARIOS entry on one brain.
+      // `gmail` names the shard unit that runs every GMAIL_SCENARIOS entry, and the retained one, on one brain.
       if (scenario === "gmail") Object.assign(shardCaptures, await runGmailScenarios());
       else
         shardCaptures[scenario] =

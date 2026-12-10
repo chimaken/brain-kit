@@ -349,6 +349,15 @@ profileId)`: the profile a turn runs (the pinned one, or with none the
 backend's own first roster entry, which the preferred default never reorders).
 A turn whose pin was dropped names that profile to its backend.
 
+It also gains optional `profileBilling(profileId)` (#5574): the billing a run
+on that profile starts with, the owner's override (`overridden`) or else the
+class the profile's backend gives it, both from one read of the overrides, so
+an overridden run's class is always the override it records. A turn is priced
+by the class its inference relay reports (`inferenceRelayOrigin`), not by the
+class of the profile it names, unless the owner overrides that profile's
+billing; a credential with no class leaves the run unclassified, and a turn
+whose relay never reports keeps its profile's class.
+
 <a id="consumer-frames-without-pong-breaking-3389"></a>
 
 ## Consumer frames without `pong` (breaking before 1.0, #3389)
@@ -1592,6 +1601,23 @@ gives the recipient.
 is a training warning draws `GoogleTrainingWarningCard`, and
 `ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
 `"DONT_SEND"`, which is never sent.
+
+`@schlessera/brain-ui-sdk/internal` adds `googleHistoryRefusal(reason)`
+(`packages/ui-sdk/src/server/google-history-refusal.ts`, #5612), first-party
+sharing under the internal entry's classification: the reviewed sentence
+that says why a model request was refused because its chat holds Google
+results, for each of `GOOGLE_TRAINING_REFUSAL_REASONS` and
+`"inference_admission_unavailable"`, or undefined for any other reason.
+
+`SessionCatalog` (`@schlessera/brain-ui-server/internal`, #5612) records a
+handoff from what the destination inherited when it started:
+`recordHandoff` takes a fifth argument, `inherited: HandoffProvenance` (the
+source's Google marks and note prints, content-free), and the catalog gains
+optional `handoffProvenance(sourceSessionId)`, which reads them,
+`unlinkedHandoff(sessionId)`, which says whether a chat is a handoff
+destination no write linked to its source, and
+`recordUnknownHandoff(sessionId)`, which marks such a destination as holding
+Google data from an account the host did not record.
 
 ## Google note rule (additive, #5126)
 

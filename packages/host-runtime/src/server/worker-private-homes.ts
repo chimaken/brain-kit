@@ -33,6 +33,7 @@ import { createRequire } from "node:module";
 import { dirname, join, normalize, relative } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
+import { type MountRow, resolveMount } from "./namespace-qualification.js";
 import { kernelRealpath } from "./worker-private-state.js";
 
 /** A private home as the host masked it at boot, with the name a refusal gives it instead of its path. */
@@ -513,24 +514,25 @@ function searchBarrier(
 
 /**
  * How the filesystem a directory lies on is read (#5589): `statfs`, as
- * `statfs(2)`, whose `type` is its `f_type`; `mountinfo`, the process's
- * mount table as `/proc/self/mountinfo` gives it, for a FUSE mount's super
- * options. Each is the host's own unless a test declares another.
+ * `statfs(2)`, whose `type` is its `f_type`; `stat`, as `stat(2)`, whose
+ * `dev` is the device of the directory's own filesystem; `mountinfo`, the
+ * process's mount table as `/proc/self/mountinfo` gives it, for the super
+ * options of the FUSE mount or ZFS dataset that holds the directory (#5612).
+ * Each is the host's own unless a test declares another.
  *
  * @internal First-party implementation; no compatibility guarantee.
  */
 export interface WorkerFilesystemReads {
   readonly statfs?: (path: string) => { readonly type: number | bigint };
+  readonly stat?: (path: string) => { readonly dev: number | bigint };
   readonly mountinfo?: () => string;
 }
 
 /**
  * The filesystems whose kernel driver enforces POSIX mode bits and access
- * ACLs itself (#5589), by the magic number `statfs(2)` reports in `f_type`.
- * All but ZFS are those the `statfs(2)` man page lists, from the kernel's
- * `include/uapi/linux/magic.h`. ZFS is out of tree: its number is OpenZFS's
- * own `ZFS_SUPER_MAGIC`, which neither lists; its driver checks mode bits,
- * and a POSIX ACL where the dataset keeps one (`acltype=posixacl`).
+ * ACLs itself (#5589), by the magic number `statfs(2)` reports in `f_type`:
+ * those the `statfs(2)` man page lists, from the kernel's
+ * `include/uapi/linux/magic.h`.
  */
 const POSIX_PERMISSION_FILESYSTEMS = new Set([
   0xef53, // EXT2_SUPER_MAGIC, EXT3_SUPER_MAGIC, EXT4_SUPER_MAGIC
@@ -539,17 +541,23 @@ const POSIX_PERMISSION_FILESYSTEMS = new Set([
   0x01021994, // TMPFS_MAGIC
   0xf2f52010, // F2FS_SUPER_MAGIC
   0x794c7630, // OVERLAYFS_SUPER_MAGIC
-  0x2fc12fc1, // ZFS_SUPER_MAGIC (OpenZFS, out of tree)
 ]);
 /** `FUSE_SUPER_MAGIC`, for every FUSE mount: credited only with `default_permissions`. */
 const FUSE_SUPER_MAGIC = 0x65735546;
+/**
+ * OpenZFS's own `ZFS_SUPER_MAGIC`: ZFS is out of tree, so neither the man page
+ * nor the kernel lists it. Credited only where its dataset's ACL type is known
+ * to be POSIX or none ({@link zfsAclTypeCredited}, #5612).
+ */
+const ZFS_SUPER_MAGIC = 0x2fc12fc1;
 
 /**
  * Whether the kernel itself decides who may search `path` from its mode bits
  * and access ACL (#5589): only then do they say what the worker identity can
  * do. Elsewhere something else may decide (a FUSE daemon without
- * `default_permissions`, an NFS or CIFS server, a 9p host), and a filesystem
- * whose type cannot be read proves nothing. The launcher credits a barrier
+ * `default_permissions`, an NFS or CIFS server, a 9p host, a ZFS dataset's
+ * NFSv4 ACL that the POSIX ACL read cannot see), and a filesystem whose type
+ * cannot be read proves nothing. The launcher credits a barrier
  * (`privateHomeMasks`) and boot leaves a Google home unmasked behind one
  * (`googleHomeMask`, `packages/ui-server/src/google/home.ts`) by this one
  * rule.
@@ -567,47 +575,142 @@ export function kernelEnforcesPermissions(
     return false;
   }
   if (POSIX_PERMISSION_FILESYSTEMS.has(type)) return true;
-  return type === FUSE_SUPER_MAGIC && fuseDefaultPermissions(path, reads.mountinfo ?? mountTable);
+  if (type !== FUSE_SUPER_MAGIC && type !== ZFS_SUPER_MAGIC) return false;
+  const credits = (mount: MountRow) => {
+    const options = mount.superOptions.split(",");
+    // Only with `default_permissions` does the kernel check a FUSE mount's mode bits itself; without it the daemon decides.
+    return type === FUSE_SUPER_MAGIC
+      ? /^fuse(?:blk)?(?:\.|$)/.test(mount.fstype) && options.includes("default_permissions")
+      : mount.fstype === "zfs" && zfsAclTypeCredited(options);
+  };
+  const held = directoryMount(path, reads);
+  // A filesystem's super options are its own, the same on every mount of it: rows of its device that disagree are not what the kernel says.
+  return held !== null && credits(held.mount) && held.sameDevice.every(credits);
 }
 
 const mountTable = () => readFileSync("/proc/self/mountinfo", "utf8");
 
-/** A mount point as the mount table writes it: a space, tab, newline or backslash as a backslash and three octal digits. */
+/** A field as the mount table writes it: a space, tab, newline or backslash as a backslash and three octal digits. */
 const mountPoint = (written: string) =>
   written.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
 
+/** `st_dev` as the mount table writes a device, `major:minor`, decoded as glibc's `major(3)` and `minor(3)` decode it. */
+function deviceNumbers(dev: number | bigint): string {
+  const value = BigInt(dev);
+  const major = ((value >> 8n) & 0xfffn) | ((value >> 32n) & 0xfffff000n),
+    minor = (value & 0xffn) | ((value >> 12n) & 0xffffff00n);
+  return `${major}:${minor}`;
+}
+
 /**
- * Whether the mount `path` lies on is a FUSE mount given
- * `default_permissions`, as the mount table shows it: the nearest mount
- * point at or above `path`'s real path, the last listed at one place (the
- * one on top), read from its super options, where FUSE lists that option.
- * Only with it does the kernel check mode bits itself; without it the FUSE
- * daemon decides every access. A table that cannot be read, or a nearest
- * mount that is not FUSE, proves nothing.
+ * The host's mount table as rows (#5612 review F1), for the kernel's walk
+ * through it (`resolveMount`, `namespace-qualification.ts`). Lenient where
+ * a worker's table is judged strictly (`parseMountinfo`): a host lists rows
+ * such as a namespace file's (`nsfs`), whose root is no path. Null when a
+ * row's ids, device, mount point or type cannot be read: a table read in
+ * part does not say which mount holds a directory.
  */
-function fuseDefaultPermissions(path: string, mountinfo: () => string): boolean {
-  let real: string, table: string;
-  try {
-    real = kernelRealpath(path);
-    table = mountinfo();
-  } catch {
-    return false;
-  }
-  let nearest = -1,
-    options: readonly string[] = [];
+function hostMountRows(table: string): MountRow[] | null {
+  const rows: MountRow[] = [];
   for (const line of table.split("\n")) {
+    if (!line) continue;
     // ID, parent, device, root, mount point, mount options, optional fields, `-`, type, source, super options.
     const fields = line.split(" "),
       separator = fields.indexOf("-", 6);
-    if (separator < 0 || separator + 3 >= fields.length) continue;
-    const point = mountPoint(fields[4]!);
-    if (point.length < nearest || !overlaps(point, real)) continue;
-    nearest = point.length;
-    options = /^fuse(?:blk)?(?:\.|$)/.test(fields[separator + 1]!)
-      ? fields[separator + 3]!.split(",")
-      : [];
+    const [id = "", parent = "", sb = "", root = "", point = "", options = ""] = fields;
+    if (
+      separator < 0 ||
+      separator + 3 >= fields.length ||
+      !/^\d+$/.test(id) ||
+      !/^\d+$/.test(parent) ||
+      !/^\d+:\d+$/.test(sb) ||
+      !point.startsWith("/")
+    )
+      return null;
+    rows.push({
+      id: Number(id),
+      parent: Number(parent),
+      sb,
+      root: mountPoint(root),
+      point: mountPoint(point),
+      options: options.split(","),
+      fstype: fields[separator + 1]!,
+      source: mountPoint(fields[separator + 2]!),
+      superOptions: fields.slice(separator + 3).join(" "),
+    });
   }
-  return options.includes("default_permissions");
+  return rows;
+}
+
+/**
+ * The mount that holds `path` (#5612 review F1), as the kernel's walk
+ * through the mount table reaches it by mount and parent ids
+ * (`resolveMount`): a mount stacked on another at one place sits on it, and a
+ * mount over a directory above an earlier one hides that one, though both
+ * stay listed. It must be a mount of the directory's own filesystem, the
+ * device `stat(2)` reports for it, which the table writes as `major:minor`;
+ * `sameDevice` holds every row of that device at or above the directory. Null
+ * when the path, its device or the table cannot be read, when the rows do not
+ * determine one mount (two mounts on one parent at one place, a deleted mount
+ * point, a parent cycle, no single root), or when the mount the walk reaches
+ * is not of the directory's device: the table and the kernel disagree. Null
+ * proves nothing.
+ */
+function directoryMount(
+  path: string,
+  reads: WorkerFilesystemReads,
+): { mount: MountRow; sameDevice: MountRow[] } | null {
+  let real: string, device: string, rows: MountRow[] | null;
+  try {
+    real = kernelRealpath(path);
+    device = deviceNumbers((reads.stat ?? ((at) => statSync(at, { bigint: true })))(path).dev);
+    rows = hostMountRows((reads.mountinfo ?? mountTable)());
+  } catch {
+    return null;
+  }
+  if (!rows) return null;
+  const walk = resolveMount(rows, real);
+  if ("ambiguous" in walk) return null;
+  if (walk.row.sb !== device) return null;
+  return {
+    mount: walk.row,
+    sameDevice: rows.filter((row) => row.sb === device && overlaps(row.point, real)),
+  };
+}
+
+/**
+ * The ACL types a ZFS dataset's super options may name that leave the kernel
+ * deciding from mode bits and a POSIX ACL the launcher can read (#5612):
+ * OpenZFS on Linux writes `posixacl` for `acltype=posix` and `noacl` for none.
+ * The `acltype=` spellings name the same two types.
+ */
+const ZFS_ACL_TYPES = new Map<string, "posix" | "off">([
+  ["posixacl", "posix"],
+  ["acltype=posix", "posix"],
+  ["acltype=posixacl", "posix"],
+  ["noacl", "off"],
+  ["acltype=off", "off"],
+  ["acltype=noacl", "off"],
+]);
+
+/** The ACL type a ZFS super option names, if it names one: POSIX, none (`off`), NFSv4, or a type the launcher does not know. */
+const zfsAclType = (option: string) =>
+  ZFS_ACL_TYPES.get(option) ??
+  (/nfsv?4/.test(option) ? "nfsv4" : option.startsWith("acltype=") ? "unknown" : undefined);
+
+/**
+ * Whether a ZFS dataset's super options show its ACL type to be POSIX or
+ * none (#5612): exactly one type, named once or in several spellings. An
+ * NFSv4 type (`nfs4acl`, `acltype=nfsv4`) keeps ACL entries the POSIX ACL
+ * read sees as no ACL at all, so an entry granting the worker identity
+ * search would be missed; any other `acltype=` value leaves the type
+ * unknown; and two types, even POSIX and none (`posixacl,noacl`), leave
+ * unknown which one the dataset keeps (review F2). None named proves
+ * nothing either. None of these is credited.
+ */
+function zfsAclTypeCredited(options: readonly string[]): boolean {
+  const types = new Set(options.map(zfsAclType).filter((type) => type !== undefined));
+  return types.size === 1 && (types.has("posix") || types.has("off"));
 }
 
 /**

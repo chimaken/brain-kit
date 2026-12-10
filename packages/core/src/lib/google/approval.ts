@@ -112,6 +112,8 @@ export interface GoogleDisconnectPlan {
   files: string[];
   /** Whether it asks Google to revoke the grant, and why not when it does not. */
   revoke: { will: true } | { will: false; why: string };
+  /** The ledger stores it empties for the account (#5128): its writes' undo records. */
+  stores: string[];
   unreachable: string[];
 }
 
@@ -129,6 +131,11 @@ function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
     ...(plan.files.length
       ? plan.files.map((file) => `  ${inert(file)}`)
       : ["  nothing: no Google file is there"]),
+    ...(plan.stores.length
+      ? [
+          `and empties the account's undo records in the Google ledger: ${plan.stores.map(inert).join(", ")}.`,
+        ]
+      : []),
     `It cannot reach: ${plan.unreachable.map(inert).join(", ")}.`,
     "",
   ].join("\n");

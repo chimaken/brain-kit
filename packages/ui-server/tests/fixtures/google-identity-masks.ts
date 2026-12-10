@@ -212,11 +212,16 @@ const penelope = process.argv[2] ? undefined : (() => {
   // Odysseus's home behind an uncredited directory that also holds his brain: no mask there is safe to lay.
   const overBrain = boot("/opt/odysseus", "/opt/odysseus-server-home", { reads: uncreditedAt("/opt/odysseus") });
   const home = credited.result.home, name = credited.masks.homes[0]?.name ?? "";
+  const overReads = uncreditedAt("/opt/odysseus");
   const result = {
     credited: credited.result, uncredited: uncredited.result, overBrain: overBrain.result,
-    planner: { credited: rootBindPlan(brain, home, name), uncredited: rootBindPlan(brain, home, name, reads) },
+    planner: { credited: rootBindPlan(brain, home, name), uncredited: rootBindPlan(brain, home, name, reads),
+      // #5612: the root bind that holds Odysseus's home behind the uncredited directory, which boot could not mask.
+      overBrain: rootBindPlan(overBrain.brain, overBrain.result.home, overBrain.masks.homes[0]?.name ?? "", overReads) },
     // Boot found the barrier credited; it is no longer: the check refuses as the launcher does.
     restated: checkGoogleHome(home, googleHomeAreas(credited.layout), { mask: credited.masks.home, ...reads }),
+    // #5612: the same for the directory that also holds the brain, where no mask is safe to lay.
+    restatedOverBrain: checkGoogleHome(closed.result.home, googleHomeAreas(closed.layout), { mask: closed.masks.home, ...overReads }),
   };
   credited.masks.close(); uncredited.masks.close(); overBrain.masks.close();
   return result;
