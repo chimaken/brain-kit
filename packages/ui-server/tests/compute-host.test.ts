@@ -7,6 +7,8 @@
  * outcomes in Activity. Keyless, offline, disposable state.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { watchdogMs } from "../../../scripts/test-deadlines";
+import { until } from "../../../tests/helpers/until";
 import type { ComputeToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import {
   privateStateRefusalOf,
@@ -49,8 +51,8 @@ const job = (
   id: string,
 ) => ({ tool, input: { job: id } });
 
-async function until(check: () => boolean | Promise<boolean>, what: string, ms = 5_000) {
-  const end = Date.now() + ms;
+async function awaitComputeStatus(check: () => Promise<boolean>, what: string, ms = 5_000) {
+  const end = Date.now() + watchdogMs(ms);
   while (!(await check())) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await Bun.sleep(5);
@@ -355,7 +357,7 @@ describe("credentials stay on the host", () => {
     await f.begin("t-1");
     const compute = f.host.forTurn(f.turn("t-1"));
     const started = ok(await compute(run({ argv: ["printenv"] })));
-    await until(
+    await awaitComputeStatus(
       async () =>
         ok(await compute(job("brain_compute_status", started.job.id))).job.state !== "running",
       "the job to end",
@@ -387,7 +389,7 @@ describe("credentials stay on the host", () => {
         }),
       ),
     );
-    await until(
+    await awaitComputeStatus(
       async () =>
         ok(await compute(job("brain_compute_status", started.job.id))).job.state === "succeeded",
       "the job to succeed",
@@ -1029,7 +1031,7 @@ describe("ledger settlement", () => {
     await f.begin("t-1");
     const compute = f.host.forTurn(f.turn("t-1"));
     const started = ok(await compute(run()));
-    await until(async () => {
+    await awaitComputeStatus(async () => {
       await compute(job("brain_compute_status", started.job.id));
       return hostRow(f, started.job.id) !== null;
     }, "the job to settle");

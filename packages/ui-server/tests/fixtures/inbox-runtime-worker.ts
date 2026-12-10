@@ -6,19 +6,21 @@ import { createInboxRuntime } from "../../src/inbox/runtime.js";
 const [mode, path, ready, gate, clock] = process.argv.slice(2);
 if (mode === "serve") {
   const { createFixtureApp: createApp } = await import("../helpers/native-app-fixture.js");
-  const { resolveServerConfig } = await import("../../src/config/env.js");
+  const { testServerConfig } = await import("../helpers/test-config.js");
   const { createStaticBackendRegistry } = await import("../../src/agent/backend.js");
   const { createRecordingObservability } = await import("../../src/observability/index.js");
   const { makeFakeBackend } = await import("../helpers/fake-backend.js");
   const brain = join(dirname(path!), "brain"); mkdirSync(brain, { recursive: true });
   const backend = makeFakeBackend({ id: "fixture" });
-  const app = await createApp({ config: resolveServerConfig({
-    AUTH_MODE: "password", HOST: "127.0.0.1", DB_PATH: path!, BRAIN_PATH: brain,
-    BRAIN_UI_PRICING_DISCOVERY: "0", BRAIN_UI_MODEL_DISCOVERY: "0",
-    BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("fixture-password"),
-    COOKIE_SECRET: "fixture-cookie-secret-for-inbox-only",
-    BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dirname(path!), "process.token"),
-  }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
+  const app = await createApp({ config: testServerConfig(
+    { brain, db: path! },
+    {
+      AUTH_MODE: "password",
+      BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("fixture-password"),
+      COOKIE_SECRET: "fixture-cookie-secret-for-inbox-only",
+      BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dirname(path!), "process.token"),
+    },
+  ), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   // The parent parses this receipt as soon as its final path exists.
   writeFileSync(`${ready!}.partial`, JSON.stringify({ port: server.port }));

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { sumModelUsage } from "@schlessera/brain-ui-sdk/protocol";
 import { reconcileClaudeUsage } from "../src/ws/claude-usage-accounting.js";
 const usage = (n: number) =>
@@ -230,14 +231,13 @@ for (const accountingModel of ["claude-sonnet-4-6", "__proto__", "constructor", 
             },
             { principal: testPrincipal(), authorization: testAuthorization() },
           );
-          const deadline = Date.now() + 2000;
-          while (
-            frames.filter((frame) => frame.type === "result").length < n ||
-            host.coordinator.isTurnActive()
-          ) {
-            if (Date.now() > deadline) throw new Error("turn dispatch did not finish");
-            await Bun.sleep(5);
-          }
+          await until(
+            () =>
+              frames.filter((frame) => frame.type === "result").length >= n &&
+              !host.coordinator.isTurnActive(),
+            "turn dispatch did not finish",
+            2_000,
+          );
         }
         const main = db
           .query(

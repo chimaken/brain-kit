@@ -9,7 +9,7 @@ import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createFixtureApp } from "./helpers/native-app-fixture.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import { createPrincipal } from "../src/db/principals.js";
 import type { WSContext } from "../src/ws/clients.js";
@@ -116,15 +116,7 @@ for (const cancel of [false, true])
       },
     });
     const app = await createFixtureApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: resolve(root, "ui.db"),
-        HOST: "127.0.0.1",
-        AUTH_MODE: "none",
-        NODE_ENV: "test",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-      }),
+      config: testServerConfig({ brain, db: resolve(root, "ui.db") }),
       registry: createStaticBackendRegistry([backend], backend.id),
     });
     try {

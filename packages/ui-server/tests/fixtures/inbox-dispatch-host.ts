@@ -17,7 +17,7 @@ import type { AgentBackend, BrainApplicationInput } from "@schlessera/brain-ui-s
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { type CreateAppOptions } from "../../src/app";
 import { createFixtureApp as createApp } from "../helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../../src/config/env.js";
+import { testServerConfig } from "../helpers/test-config.js";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { createSilentObservability } from "../../src/observability/index.js";
 import { createPrincipal } from "../../src/db/principals.js";
@@ -56,9 +56,17 @@ const fixture: InboxDispatchFixture = { classificationKey: "fixture-classificati
   select: async () => ({ backend, profileId: "fixture", model: "fixture-model", billingMode: "subscription" }) };
 
 const app = await createApp({
-  config: resolveServerConfig({ AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-hash", COOKIE_SECRET: SECRET, HOST: "127.0.0.1",
-    DB_PATH: dbPath, BRAIN_PATH: brain, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "1",
-    BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dir, "run/inbox-poke.token"), BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100" }),
+  config: testServerConfig(
+    { brain, db: dbPath },
+    {
+      AUTH_MODE: "password",
+      BRAIN_UI_PASSWORD_HASH: "fixture-hash",
+      COOKIE_SECRET: SECRET,
+      BRAIN_UI_PRICING_DISCOVERY: "1",
+      BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dir, "run/inbox-poke.token"),
+      BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100",
+    },
+  ),
   observability: createSilentObservability(),
   registry: createStaticBackendRegistry([backend], backend.id),
   [INBOX_DISPATCH_FIXTURE]: fixture,

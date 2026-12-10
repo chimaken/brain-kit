@@ -13,6 +13,7 @@ import {
   testHost,
   useTestDb,
 } from "./helpers/test-host";
+import { until } from "../../../tests/helpers/until";
 
 const TEST_DB = `/tmp/brain-ui-turn-temp-promotion-${process.pid}.db`;
 beforeEach(() => {
@@ -91,12 +92,11 @@ test("a backend's promotions become governance events of the host's turn, and th
     text: "Write up the voyage report",
     attachments: [],
   });
-  for (
-    let i = 0;
-    i < 200 && (!frames.some((f) => f.type === "result") || testHost().coordinator.isTurnActive());
-    i++
-  )
-    await Bun.sleep(5);
+  await until(
+    () => frames.some((f) => f.type === "result") && !testHost().coordinator.isTurnActive(),
+    "turn result frame and idle coordinator",
+    1_000,
+  );
 
   expect(hostTurnId).not.toBe("");
   expect(requestTurnId).toBe(hostTurnId);
@@ -196,12 +196,11 @@ test("an invalid promotion report is dropped without failing the turn", async ()
     text: "Write up the voyage report",
     attachments: [],
   });
-  for (
-    let i = 0;
-    i < 200 && (!frames.some((f) => f.type === "result") || testHost().coordinator.isTurnActive());
-    i++
-  )
-    await Bun.sleep(5);
+  await until(
+    () => frames.some((f) => f.type === "result") && !testHost().coordinator.isTurnActive(),
+    "turn result frame and idle coordinator",
+    1_000,
+  );
   expect(frames.find((f) => f.type === "result")?.outcome).toBe("success");
   expect(queryGovernanceEvents(getDb(), { limit: 10 })).toEqual([]);
 });

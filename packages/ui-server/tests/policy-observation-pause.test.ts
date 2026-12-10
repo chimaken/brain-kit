@@ -13,6 +13,7 @@ import { BRAIN_LOCK_KEY, createKeyedLock } from "@schlessera/brain-ui-sdk/server
 import { AUTHORITY_HOLD_WAIT_MS, type AuthorityHold } from "../src/brain/authority-hold.js";
 import { createPolicyProposals } from "../src/brain/policy-proposal.js";
 import { scopeFixture } from "./helpers/scope-fixture.js";
+import { until } from "../../../tests/helpers/until";
 
 const original =
   "---\nschema_version: 1\nprofiles:\n  interactive: governed\n---\nOdysseus reviews the policy.\n";
@@ -22,14 +23,6 @@ const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
-
-async function until(check: () => boolean, label: string, timeout = 5000) {
-  const end = Date.now() + timeout;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`${label}: timed out`);
-    await Bun.sleep(5);
-  }
-}
 
 /** One governed turn whose files cap is one changed path, with a policy proposal wired as the bridge wires it. */
 async function pausedPolicy(

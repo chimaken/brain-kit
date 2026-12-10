@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { createReferenceTransport } from "../src/brain/reference-transport";
+import { git } from "../../core/tests/git-fixture";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -14,27 +15,7 @@ afterEach(() => {
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "reference-blob-"));
   roots.push(root);
-  const environment = {
-    PATH: "/usr/bin:/bin",
-    HOME: root,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "Odysseus",
-    GIT_AUTHOR_EMAIL: "odysseus@example.test",
-    GIT_COMMITTER_NAME: "Odysseus",
-    GIT_COMMITTER_EMAIL: "odysseus@example.test",
-    GIT_AUTHOR_DATE: "2026-07-12T12:00:00Z",
-    GIT_COMMITTER_DATE: "2026-07-12T12:00:00Z",
-  };
-  function git(...args: string[]) {
-    const child = Bun.spawnSync(["/usr/bin/git", "-c", "core.hooksPath=/dev/null", ...args], {
-      cwd: root,
-      env: environment,
-    });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return child.stdout.toString().trim();
-  }
-  git("init", "--quiet", "-b", "main");
+  git(root, "init", "--quiet", "-b", "main");
   const bytes = Buffer.from([0, 255, 10, 240, 159, 154, 162, 128, 13, 10, 65]);
   writeFileSync(join(root, "chart.bin"), bytes);
   writeFileSync(join(root, "star*.md"), "The Sirens sing.\n");
@@ -43,10 +24,10 @@ function fixture() {
   mkdirSync(join(root, "notes"));
   writeFileSync(join(root, "notes/empty.md"), "");
   symlinkSync("chart.bin", join(root, "alias"));
-  git("add", ".");
-  git("commit", "--quiet", "-m", "Ithaca charts");
-  const commit = git("rev-parse", "HEAD"),
-    tree = git("rev-parse", "HEAD^{tree}");
+  git(root, "add", ".");
+  git(root, "commit", "--quiet", "-m", "Ithaca charts");
+  const commit = git(root, "rev-parse", "HEAD"),
+    tree = git(root, "rev-parse", "HEAD^{tree}");
   const launches: Parameters<
     NonNullable<Parameters<typeof createReferenceTransport>[0]["run"]>
   >[0][] = [];
@@ -78,7 +59,17 @@ function fixture() {
     expect(typeof transport.readBlob, "IMMUTABLE_REFERENCE_BLOB_READ_IMPLEMENTED").toBe("function");
     return transport.readBlob!({ root, commit, tree, path, offset, maximum });
   };
-  return { root, bytes, git, commit, tree, launches, run, transport, read };
+  return {
+    root,
+    bytes,
+    git: (...args: string[]) => git(root, ...args),
+    commit,
+    tree,
+    launches,
+    run,
+    transport,
+    read,
+  };
 }
 
 test("an immutable binary range is bound to its original Git blob, despite checkout edits and origin changes", async () => {

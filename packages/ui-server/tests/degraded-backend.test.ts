@@ -1,6 +1,7 @@
 import { mockWorkerHostForSdkStream } from "../../ui-backend-claude/tests/helpers/worker-host";
 mockWorkerHostForSdkStream();
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import * as modules from "node:module";
 import { createTestApp } from "./helpers/test-app";
 import { createRecordingObservability } from "../src/observability/index";
@@ -151,9 +152,11 @@ test.each(["resolution", "runtime"] as const)(
         } as MessageEvent,
         ws,
       );
-      const until = Date.now() + 5_000;
-      while (!sent.some((frame) => frame.type === "result") && Date.now() < until)
-        await Bun.sleep(5);
+      await until(
+        () => sent.some((frame) => frame.type === "result"),
+        () => `result frame (${JSON.stringify(sent)})`,
+        5_000,
+      );
       expect(start).toHaveBeenCalledTimes(1);
       expect(sent).toContainEqual(expect.objectContaining({ type: "result", isError: false }));
     } finally {
@@ -183,8 +186,8 @@ test("a repaired backend boots healthy and keeps its last failure; malformed his
           { id: "pi-test", label: "Pi test", vendor: "openai", model: "gpt-test" },
         ]),
       },
-      prepare: (brainPath) => {
-        const db = createUiDb(brainPath.replace(/-brain$/, ".db"));
+      prepare: (_brainPath, dbPath) => {
+        const db = createUiDb(dbPath);
         try {
           setSetting(db, "boot.backendFailures", [
             lastFailure,

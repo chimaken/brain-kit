@@ -15,6 +15,7 @@ import {
   useTestDb,
 } from "./helpers/test-host";
 import { sendSessionHistory } from "../src/ws/history";
+import { until } from "../../../tests/helpers/until";
 
 const TEST_DB = `/tmp/brain-ui-state-room-${process.pid}.db`;
 const SESSION = "odysseus-ithaca";
@@ -74,14 +75,13 @@ test("one actual observation reaches result, latest history and one quiet warnin
       attachments: [],
       ...(before ? { sessionId: SESSION } : {}),
     });
-    for (
-      let i = 0;
-      i < 400 &&
-      (frames.filter((frame) => frame.type === "result").length === before ||
-        testHost().coordinator.isTurnActive());
-      i++
-    )
-      await Bun.sleep(5);
+    await until(
+      () =>
+        frames.filter((frame) => frame.type === "result").length !== before &&
+        !testHost().coordinator.isTurnActive(),
+      "turn result frame and idle coordinator",
+      2_000,
+    );
     expect(frames.filter((frame) => frame.type === "result")).toHaveLength(before + 1);
   }
   await turn(32 * MIB);

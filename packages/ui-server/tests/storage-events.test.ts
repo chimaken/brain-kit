@@ -22,6 +22,7 @@ import { createStorageCoordinator } from "../src/storage/coordinator.js";
 import { createStorageMaintenance } from "../src/storage/maintenance.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -994,7 +995,8 @@ test("mounted storage events keep human-owner scope, per-principal receipts, ide
         })
       ).status,
     ).toBe(202);
-    for (let i = 0; i < 150; i++) {
+    const deadline = Date.now() + watchdogMs(3_000);
+    while (Date.now() < deadline) {
       const receipt = (await (
         await f.fetch(`/api/storage/maintenance/${id}`, { headers: who })
       ).json()) as StorageMaintenanceReceipt;

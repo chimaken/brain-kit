@@ -7,16 +7,10 @@ import { createBrainRoutes } from "../src/routes/brain";
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
 import type { BrainClient } from "../src/brain/client";
 import type { KeytermSettings } from "../src/voice/keyterm-builder";
+import { watchdogMs } from "../../../scripts/test-deadlines";
+import { until } from "../../../tests/helpers/until";
 
 const { createFixtureHostBoundary: createHostBoundary } = installNativeHostFixtures();
-
-async function until(check: () => boolean) {
-  const deadline = Date.now() + 5_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("Child did not reach expected state");
-    await Bun.sleep(10);
-  }
-}
 
 describe("sync reservation", () => {
   test("reserves canonical roots across routes and disconnects, and releases after exit", async () => {
@@ -55,17 +49,17 @@ describe("sync reservation", () => {
     const second = route(link);
     try {
       const response = await first.request("/brain/sync", { method: "POST" });
-      await until(() => readFileSync(events, "utf8").includes("start"));
+      await until(() => readFileSync(events, "utf8").includes("start"), "sync child start", 5_000);
       const busy = await second.request("/brain/sync", { method: "POST" });
       expect(busy.status).toBe(409);
       expect((await busy.json()).error).toContain("already running");
       await response.body!.cancel();
       expect((await second.request("/brain/sync", { method: "POST" })).status).toBe(409);
       writeFileSync(release, "go");
-      await until(() => readFileSync(events, "utf8").includes("end"));
+      await until(() => readFileSync(events, "utf8").includes("end"), "sync child end", 5_000);
       // Wait for the server to observe the process exit, then retry.
       let retry: Response;
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + watchdogMs(5_000);
       do {
         await Bun.sleep(10);
         retry = await second.request("/brain/sync", { method: "POST" });

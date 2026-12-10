@@ -7,6 +7,7 @@ afterEach(async () => {
 });
 import { workerPrivateStateProviders } from "../../host-runtime/src/server/worker-private-state";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -347,8 +348,10 @@ describe("server-selected autonomous turn", () => {
         attachments: [],
       });
       // The real per-turn host probe is awaited (#2416); the dispatch starts once it answers.
-      while (interactiveStarts < 1 && !frames.some((frame) => frame.includes("SESSION_LIMIT")))
-        await Bun.sleep(1);
+      await until(
+        () => interactiveStarts >= 1 || frames.some((frame) => frame.includes("SESSION_LIMIT")),
+        "interactive turn dispatch or session limit",
+      );
       expect(interactiveStarts).toBe(1);
       expect(frames.filter((frame) => frame.includes("SESSION_LIMIT"))).toEqual([]);
       expect(starts).toBe(2);
@@ -1398,7 +1401,7 @@ test("an autonomous turn's index outcome commits before the transaction that wri
     ).finally(() => {
       done = true;
     });
-    for (let tries = 0; tries < 400 && !holding; tries++) await Bun.sleep(5);
+    await until(() => holding, "index maintenance hold entered", 2_000);
     expect(holding).toBe(true);
     await Bun.sleep(100);
     expect(done, "AUTONOMOUS_TERMINAL_WAITS_FOR_INDEX_OUTCOME").toBe(false);

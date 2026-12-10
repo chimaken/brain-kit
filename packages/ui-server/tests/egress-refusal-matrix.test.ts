@@ -1,5 +1,6 @@
 /** Every operation refusal enters the same stored decision before any caller observes abort. */
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { request } from "node:http";
 import { connect } from "node:net";
 import {
@@ -339,7 +340,7 @@ for (const source of sources)
                 : "denied",
           );
         }
-        for (let i = 0; !records.length && i < 100; i++) await Bun.sleep(1);
+        await until(() => records.length > 0, "egress audit record", 1_000);
         const record = records.at(-1);
         if (exemption) {
           expect(status, "HOST_RELAYS_RETAIN_G5_EXEMPTION").toBe(200);

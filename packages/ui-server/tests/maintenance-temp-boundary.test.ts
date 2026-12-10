@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { join, resolve } from "node:path";
 import { createUiDb } from "../src/db/client";
 import { ledgerChildLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 type Receipt = {
   held?: boolean;
   admitted?: boolean;
@@ -75,7 +76,8 @@ test("independent server and cron boundary processes share actual worker admissi
   await held.exited;
   let admitted = false;
   const recoveredPath = join(brain, "recovered-cron-marker");
-  for (let i = 0; i < 50; i++) {
+  const deadline = Date.now() + watchdogMs(10_000);
+  for (let i = 0; Date.now() < deadline; i++) {
     const next = spawn("cron", recoveredPath);
     const receipt = JSON.parse(await ledgerChildLine(next, `cron recovery ${i + 1}`)) as Receipt;
     expect(await next.exited).toBe(0);

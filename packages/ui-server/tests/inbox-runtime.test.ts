@@ -21,7 +21,8 @@ import { createActivityStore } from "../src/activity/store.js";
 import { createInboxRuntime } from "../src/inbox/runtime.js";
 import { createInboxPokeAuth } from "../src/routes/internal.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
@@ -116,9 +117,7 @@ function runtime(extra: Partial<Parameters<typeof createInboxRuntime>[1]> = {}) 
   return r;
 }
 async function ready(file: string) {
-  const deadline = Date.now() + 5000;
-  while (!existsSync(file) && Date.now() < deadline) await Bun.sleep(5);
-  expect(existsSync(file)).toBe(true);
+  await until(() => existsSync(file), `ready file ${file}`, 5_000);
 }
 function spawn(mode: string, name: string, gate = join(dir, "gate")) {
   const readyFile = join(dir, name);
@@ -418,20 +417,19 @@ async function boot(mode: string, tokenFile: string | null = join(dir, "poke.tok
   mkdirSync(brain, { recursive: true });
   const backend = makeFakeBackend({ id: "fixture" });
   const app = await createApp({
-    config: resolveServerConfig({
-      AUTH_MODE: mode,
-      HOST: "0.0.0.0",
-      DB_PATH: join(dir, `app-${apps.length}.db`),
-      BRAIN_PATH: brain,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_DANGEROUSLY_DISABLE_AUTH: "1",
-      TRUST_PROXY: "1",
-      BRAIN_UI_PASSWORD_HASH:
-        mode === "password" ? await Bun.password.hash("fixture-password") : undefined,
-      COOKIE_SECRET: "fixture-cookie-secret-for-inbox-only",
-      BRAIN_UI_INBOX_POKE_TOKEN_FILE: tokenFile ?? undefined,
-    }),
+    config: testServerConfig(
+      { brain, db: join(dir, `app-${apps.length}.db`) },
+      {
+        AUTH_MODE: mode,
+        HOST: "0.0.0.0",
+        BRAIN_UI_DANGEROUSLY_DISABLE_AUTH: "1",
+        TRUST_PROXY: "1",
+        BRAIN_UI_PASSWORD_HASH:
+          mode === "password" ? await Bun.password.hash("fixture-password") : undefined,
+        COOKIE_SECRET: "fixture-cookie-secret-for-inbox-only",
+        BRAIN_UI_INBOX_POKE_TOKEN_FILE: tokenFile ?? undefined,
+      },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
   });

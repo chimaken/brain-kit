@@ -6,7 +6,7 @@ import { join } from "node:path";
 import * as claude from "../../ui-backend-claude/src/backend.js";
 import * as pi from "../../ui-backend-pi/src/backend.js";
 import { createFixtureApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 mockWorkerHostForSdkStream();
@@ -107,17 +107,14 @@ for (const backendId of ["claude", "pi"] as const)
           `#!/bin/sh\necho "${MIN_BRAIN_CLI_VERSION}"\n`,
           { mode: 0o755 },
         );
-        const config = resolveServerConfig({
-          NODE_ENV: "test",
-          AUTH_MODE: "none",
-          HOST: "127.0.0.1",
-          DB_PATH: ":memory:",
-          BRAIN_PATH: brain,
-          AGENT_BACKEND: backendId,
-          CLAUDE_CODE_PATH: binary,
-          PI_MODEL: "anthropic/claude-sonnet-4-6",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-        });
+        const config = testServerConfig(
+          { brain, db: ":memory:" },
+          {
+            AGENT_BACKEND: backendId,
+            CLAUDE_CODE_PATH: binary,
+            PI_MODEL: "anthropic/claude-sonnet-4-6",
+          },
+        );
         config.exec = exec;
         apps.push(
           await createFixtureApp({

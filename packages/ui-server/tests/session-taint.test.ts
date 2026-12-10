@@ -13,7 +13,8 @@ import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { workerCommand } from "../../host-runtime/src/server/worker-launcher";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createPrincipal } from "../src/db/principals.js";
@@ -23,13 +24,6 @@ import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
 
-async function until(check: () => boolean, diagnostic: () => unknown) {
-  const end = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(JSON.stringify(diagnostic()));
-    await Bun.sleep(5);
-  }
-}
 const PUSH = "git push https://github.com/odysseus/voyage.git main";
 const SKILL = ".claude/skills/voyage/SKILL.md";
 
@@ -169,15 +163,7 @@ test("a WebFetch taints the session: outward asks, a non-listed host asks and, d
   });
   const registry = createStaticBackendRegistry([backend], backend.id);
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "none",
-      NODE_ENV: "test",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig({ brain, db: resolve(root, "ui.db") }),
     registry,
     observability: createRecordingObservability(),
   });
@@ -234,6 +220,7 @@ test("a WebFetch taints the session: outward asks, a non-listed host asks and, d
     await until(
       () => seen.length === count + 1 && !app.wsHost.coordinator.isTurnActive(),
       () => sent,
+      10_000,
     );
     handlers.onClose({ code: 1000 } as CloseEvent, ws);
     return seen.at(-1)!;

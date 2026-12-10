@@ -20,6 +20,7 @@ import {
 import { exportInboxSnapshot, restoreInboxSnapshot } from "../src/inbox/snapshot.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -74,7 +75,8 @@ test("mounted named history and guidance are read-only and require current human
     ).status,
   ).toBe(202);
   let status: any;
-  for (let i = 0; i < 100; i++) {
+  const deadline = Date.now() + watchdogMs(2_000);
+  while (Date.now() < deadline) {
     status = await (await f.fetch("/api/storage", { headers: ownerHeaders })).json();
     if (status.state === "idle") break;
     await Bun.sleep(20);

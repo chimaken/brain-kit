@@ -141,8 +141,8 @@ test("following cancellation resolves real Git after shim deletion", () => {
   expect(process.env.PATH, "FOLLOWING_CASE_ORIGINAL_PATH").toBe(originalPath);
   expect(workerSdk.runMaintenanceWorker, "FOLLOWING_CASE_ORIGINAL_MAINTENANCE_WORKER").toBe(originalWorker);
   expect(isolationProbe.restoredBeforeDeletion, "GLOBALS_RESTORED_BEFORE_FIXTURE_DELETION").toBe(true);
-  const git = Bun.spawnSync([realGit!, "--version"]);
-  expect(git.exitCode, git.stderr.toString()).toBe(0);
+  const version = Bun.spawnSync([realGit!, "--version"]);
+  expect(version.exitCode, version.stderr.toString()).toBe(0);
 });
 test("late cancellation finally preserves the following case's lookup", async () => {
   const next = spyOn(Bun, "which").mockImplementation((name, options) =>

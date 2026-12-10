@@ -23,6 +23,7 @@ import {
 } from "./helpers/native-journal-fixture.js";
 
 import { cleanupTimers } from "./helpers/cleanup-timers.js";
+import { until } from "../../../tests/helpers/until";
 
 type Entry = {
   path: string;
@@ -660,7 +661,9 @@ function releaseFixture(retryMs?: number) {
     retryMs,
   );
   const next = async () => {
-    for (let attempt = 0; attempt < 200 && !waiting.length; attempt++) await Bun.sleep(5);
+    await until(() => waiting.length > 0, "pending native checkpoint release", 1_000).catch(
+      () => {},
+    );
     return waiting.shift()!;
   };
   return {

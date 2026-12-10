@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
  * missing sentinel is never a test that ran nothing.
  */
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { Database } from "bun:sqlite";
 import {
   cpSync,
@@ -269,12 +270,7 @@ describe("the host execution boundary (#1648)", () => {
   test("a symlinked refs/heads cannot make a sync's commit write outside the brain", async () => {
     if (!supported) return;
     const f = fixture({ config: "plain" });
-    const git = (...args: string[]) =>
-      Bun.spawnSync(
-        ["git", "-c", "user.name=Odysseus", "-c", "user.email=odysseus@ithaca.example", ...args],
-        { cwd: f.brain, stdout: "pipe", stderr: "pipe" },
-      );
-    expect(git("init", "-q", "-b", "main").exitCode).toBe(0);
+    git(f.brain, "init", "-q", "-b", "main");
     // The attack a governed turn could stage: the branch ref directory now lives outside the brain.
     rmSync(join(f.brain, ".git/refs/heads"), { recursive: true, force: true });
     const refs = join(f.outside, "refs");

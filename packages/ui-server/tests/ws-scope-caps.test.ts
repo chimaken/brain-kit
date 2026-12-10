@@ -9,7 +9,7 @@ import { createClaudeBackend } from "../../ui-backend-claude/src/backend.js";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
 import { standInFixtureRouteInputs } from "../../ui-backend-claude/tests/helpers/fixture-route-inputs.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { handleChatMessage } from "../src/ws/run-session.js";
@@ -131,16 +131,18 @@ for (const { adapter, voice, overshoot } of cases)
                   subtype: "init",
                   session_id: "11111111-1111-4111-8111-111111111111",
                 };
+                // attempt-loop: emits four scripted tool calls in the fake stream, paced 100 ms apart
                 for (let call = 1; call <= 4; call++) {
                   // A frozen worker makes no call: this in-process stream stands in
                   // for one, so it holds while the host has the turn paused, not only
                   // once the pause summary reaches the client after its commit (#2850).
-                  while (
-                    call > 2 &&
-                    params.options.abortController.signal.aborted === false &&
-                    (paused() || hostPaused())
-                  )
-                    await Bun.sleep(10);
+                  if (call > 2)
+                    await wait(
+                      () =>
+                        params.options.abortController.signal.aborted ||
+                        (!paused() && !hostPaused()),
+                      () => ({ call, paused: paused(), hostPaused: hostPaused() }),
+                    );
                   if (params.options.abortController.signal.aborted) break;
                   yield {
                     type: "assistant",
@@ -241,15 +243,7 @@ for (const { adapter, voice, overshoot } of cases)
       // The real scope monitor enforces a free-space floor; name it instead of reading it as the cap under test (#2551).
       requireTurnFreeSpace(brain);
       app = await createApp({
-        config: resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: join(root, "ui.db"),
-          HOST: "127.0.0.1",
-          AUTH_MODE: "none",
-          NODE_ENV: "test",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-        }),
+        config: testServerConfig({ brain, db: join(root, "ui.db") }),
         registry: createStaticBackendRegistry([backend], backend.id),
         observability: createRecordingObservability(),
       });

@@ -6,6 +6,7 @@
  * Actor and its prices are fictional, and nothing reaches the network.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -872,13 +873,12 @@ describe("races and shared accounting", () => {
     try {
       // The deadline is a failure maximum: a child that never gets ready fails
       // the named check instead of the runner's timeout.
-      for (
-        const end = Date.now() + 10_000;
-        !ready.every((path) => existsSync(path)) &&
-        procs.every((proc) => proc.exitCode === null) &&
-        Date.now() < end;
-      )
-        await Bun.sleep(5);
+      await until(
+        () =>
+          ready.every((path) => existsSync(path)) || procs.some((proc) => proc.exitCode !== null),
+        "APIFY_RACE_CHILDREN_READY",
+        10_000,
+      ).catch(() => {});
       expect(
         ready.every((path) => existsSync(path)),
         "APIFY_RACE_CHILDREN_READY",

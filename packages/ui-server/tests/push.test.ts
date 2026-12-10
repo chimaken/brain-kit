@@ -26,6 +26,7 @@ import { WsHost } from "../src/ws/host";
 import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { heldWriter } from "./helpers/held-writer";
+import { until } from "../../../tests/helpers/until";
 
 function setup(sendImpl?: (sub: any, payload?: any) => Promise<unknown>) {
   const db = createUiDb(":memory:");
@@ -394,7 +395,7 @@ describe("push subscription behind a held writer", () => {
       const pending = f.sender.subscribe(device, f.principal.id, "Telemachus");
       await submitted;
       const stamped = Date.now();
-      while (Date.now() <= stamped) await Bun.sleep(1);
+      await until(() => Date.now() > stamped, "wall clock advances past stamped time");
       f.held.release();
       expect(await pending).toBe(true);
       const row = f.db

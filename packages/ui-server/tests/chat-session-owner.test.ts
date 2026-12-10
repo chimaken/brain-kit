@@ -8,6 +8,7 @@
  * and synthetic Odysseus text only: no model, key or network.
  */
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,14 +41,6 @@ const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-
-async function until(cond: () => boolean, timeoutMs = 3000): Promise<void> {
-  const start = Date.now();
-  while (!cond()) {
-    if (Date.now() - start > timeoutMs) throw new Error("until: timed out");
-    await Bun.sleep(2);
-  }
-}
 
 function world() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-chat-owner-"));
@@ -168,6 +161,8 @@ function world() {
           finished > before &&
           !host.coordinator.isTurnActive() &&
           host.coordinator.bySession.size === 0,
+        "turn completion",
+        3_000,
       );
       await catalog.settled!();
     },

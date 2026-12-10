@@ -7,6 +7,7 @@ import { guardSqliteCleanup, openSqliteWriter } from "../src/db/write-worker.js"
 import { StorageSettlementIndeterminate } from "../src/db/settlement.js";
 import * as controls from "./helpers/dialogue-test-writes.js";
 import { storageDeadlineClock } from "./helpers/storage-deadline-clock.js";
+import { until } from "../../../tests/helpers/until";
 
 test("one real writer becoming idle cannot clear another writer's same-ID deadline", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-sqlite-owners-"));
@@ -44,11 +45,11 @@ test("one real writer becoming idle cannot clear another writer's same-ID deadli
   try {
     await Promise.all(owners.map((owner) => owner.channel.ready));
     holds = owners.map((owner) => owner.channel.call("holdUntilReleased", owner.gate));
-    const entered = Date.now() + 2000;
-    while (owners.some((owner) => !Atomics.load(owner.gate, 1))) {
-      if (Date.now() > entered) throw Error("Both native writers must enter their holds");
-      await Bun.sleep(1);
-    }
+    await until(
+      () => owners.every((owner) => Atomics.load(owner.gate, 1) !== 0),
+      "both native writers to enter their holds",
+      2_000,
+    );
     expect(ids, "REAL_WORKERS_HAVE_OVERLAPPING_PENDING_REQUEST_IDENTITIES").toEqual([3, 3]);
     clock = storageDeadlineClock();
     cleanup = Promise.all(holds).then(() => {});

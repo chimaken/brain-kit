@@ -17,6 +17,7 @@ import { governanceEventRow } from "../src/governance/events";
 import * as procedures from "../src/governance/event-writes";
 import * as decisions from "./fixtures/safety-decision-seed";
 import { openDialogue, bindDialogue } from "../src/ws/dialogue-storage";
+import { until } from "../../../tests/helpers/until";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-safety-ledger-")),
@@ -831,11 +832,11 @@ test("Claude delivery hooks await real SQLite commits before tool contact and re
     });
     // The hook's admission write is submitted while the 200 ms hold still runs;
     // one macrotask then runs every continuation that does not wait for it.
-    for (
-      const deadline = Date.now() + 5_000;
-      f.writes.safety(null, "ithaca").pendingCount < 1 && Date.now() < deadline;
-    )
-      await Bun.sleep(1);
+    await until(
+      () => f.writes.safety(null, "ithaca").pendingCount >= 1,
+      "hook admission pending",
+      5_000,
+    ).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(f.writes.safety(null, "ithaca").pendingCount).toBe(1);
     expect(contacted, "SAFETY_BACKEND_CONTACT_WAITS_FOR_DURABLE_ADMISSION").toBe(false);

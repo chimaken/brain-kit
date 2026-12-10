@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 test("Storage inventory is mounted for the authenticated human without starting a scan on read", async () => {
   const fixture = await httpContractApp();
@@ -101,7 +102,8 @@ test("mounted Storage routes reject delegated and revoked principals and arbitra
     expect((await post({ root: "/" })).status, "STORAGE_REQUEST_CANNOT_EXPAND_ROOTS").toBe(400);
     expect((await post({})).status).toBe(202);
     let result: any;
-    for (let attempts = 0; attempts < 100; attempts++) {
+    const deadline = Date.now() + watchdogMs(2_000);
+    while (Date.now() < deadline) {
       result = await (
         await fixture.fetch("/api/storage", { headers: { cookie: ownerCookie } })
       ).json();
@@ -146,7 +148,8 @@ test("an unavailable backend owner leaves the real inventory usable with an expl
       ).status,
     ).toBe(202);
     let result: any;
-    for (let i = 0; i < 100; i++) {
+    const deadline = Date.now() + watchdogMs(2_000);
+    while (Date.now() < deadline) {
       result = await (await fixture.fetch("/api/storage")).json();
       if (result.state === "idle") break;
       await new Promise((done) => setTimeout(done, 20));

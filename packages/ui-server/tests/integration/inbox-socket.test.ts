@@ -15,7 +15,8 @@ import { createFixtureApp as createApp } from "../helpers/native-app-fixture.js"
 import { createUiDb } from "../../src/db/client.js";
 import { createInboxStore } from "../../src/inbox/store.js";
 import { createPrincipal, revokePrincipal } from "../../src/db/principals.js";
-import { resolveServerConfig } from "../../src/config/env.js";
+import { testServerConfig } from "../helpers/test-config.js";
+import { until } from "../../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { createSilentObservability } from "../../src/observability/index.js";
 import { makeFakeBackend } from "../helpers/fake-backend.js";
@@ -31,14 +32,6 @@ const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function waitFor(predicate: () => boolean, budgetMs = 2000): Promise<boolean> {
-  const end = Date.now() + budgetMs;
-  while (Date.now() < end) {
-    if (predicate()) return true;
-    await Bun.sleep(10);
-  }
-  return predicate();
-}
 async function start(path: string) {
   const brainPath = join(path, "../brain");
   mkdirSync(brainPath, { recursive: true });
@@ -50,16 +43,14 @@ async function start(path: string) {
     },
   });
   const app = await createApp({
-    config: resolveServerConfig({
-      AUTH_MODE: "password",
-      BRAIN_UI_PASSWORD_HASH: "fixture-hash",
-      COOKIE_SECRET: SECRET,
-      HOST: "127.0.0.1",
-      DB_PATH: path,
-      BRAIN_PATH: brainPath,
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain: brainPath, db: path },
+      {
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: "fixture-hash",
+        COOKIE_SECRET: SECRET,
+      },
+    ),
     observability: createSilentObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
   });
@@ -119,7 +110,7 @@ async function connect(running: Awaited<ReturnType<typeof start>>, delayExecuteP
   });
   cleanup.push(() => client.close());
   client.connect();
-  expect(await waitFor(() => frames.some((f) => f.type === "server_hello"))).toBe(true);
+  await until(() => frames.some((f) => f.type === "server_hello"), "server_hello");
   expect(client.capabilities.inbox).toBe(true);
   return { client, frames, errors, closes, principal };
 }
@@ -292,14 +283,16 @@ describe("durable inbox over real authenticated sockets", () => {
       });
     }) as typeof running.app.db.query;
     bothViews(first);
-    await waitFor(() =>
-      first.frames.some((f) => f.type === "inbox_snapshot" && f.view === "actions"),
+    await until(
+      () => first.frames.some((f) => f.type === "inbox_snapshot" && f.view === "actions"),
+      "initial actions snapshot",
     );
     bothViews(second);
-    await waitFor(
+    await until(
       () =>
         project(first.frames, "queue").items.length === 2 &&
         project(second.frames, "queue").items.length === 2,
+      "both clients receive raced queue items",
     );
     running.app.db.query = original;
     expect(raced).toBe(true);
@@ -318,12 +311,13 @@ describe("durable inbox over real authenticated sockets", () => {
     // No pump() call: only the shipped timer can discover this other writer.
     ingest(foreign, "polled");
     foreign.commit([{ kind: "item", item: action("decision-polled", "thread-polled") }]);
-    await waitFor(
+    await until(
       () =>
         project(first.frames, "queue").items.length === 3 &&
         project(second.frames, "queue").items.length === 3 &&
         project(first.frames, "actions").items.length === 2 &&
         project(second.frames, "actions").items.length === 2,
+      "polled items reach both clients",
     );
     expect(project(first.frames, "actions").items.map((i) => i.id)).toContain("decision-polled");
     expect(project(second.frames, "actions").items.map((i) => i.id)).toContain("decision-polled");
@@ -343,11 +337,12 @@ describe("durable inbox over real authenticated sockets", () => {
     ]);
     const reconnect = await connect(running);
     bothViews(reconnect);
-    await waitFor(
+    await until(
       () =>
         project(second.frames, "queue").threads.length === 2 &&
         project(reconnect.frames, "queue").items.length === 2 &&
         project(reconnect.frames, "actions").items.length === 1,
+      "tombstones and reconnect converge",
     );
     expect(
       second.frames.some((f) => f.type === "inbox_delta" && f.change.kind === "remove_thread"),
@@ -359,7 +354,7 @@ describe("durable inbox over real authenticated sockets", () => {
     const restarted = await start(path),
       restored = await connect(restarted);
     bothViews(restored);
-    expect(await waitFor(() => hasConverged(restored, foreign))).toBe(true);
+    await until(() => hasConverged(restored, foreign), "restarted app converges");
     expect(project(restored.frames, "queue").items).toHaveLength(2);
     expect(project(restored.frames, "actions").items.map((i) => i.id)).toEqual(["decision-polled"]);
     assertConverged(restored, foreign);
@@ -375,19 +370,23 @@ describe("durable inbox over real authenticated sockets", () => {
       survivor = await connect(running);
     bothViews(revoked);
     bothViews(survivor);
-    expect(
-      await waitFor(() => hasConverged(revoked, foreign) && hasConverged(survivor, foreign)),
-    ).toBe(true);
+    await until(
+      () => hasConverged(revoked, foreign) && hasConverged(survivor, foreign),
+      "revoked and survivor converge",
+    );
     expect(project(revoked.frames, "queue").items).toHaveLength(1);
     expect(revokePrincipal(foreignDb, revoked.principal.id, Date.now())).toEqual([
       revoked.principal.id,
     ]);
     // Polling rechecks authority even with no pending changes.
-    await waitFor(() => revoked.closes.length > 0);
+    await until(() => revoked.closes.length > 0, "revoked socket closes");
     expect(revoked.closes).toEqual([1008]);
     const before = revoked.frames.length;
     ingest(foreign, "after-revocation");
-    await waitFor(() => project(survivor.frames, "queue").items.length === 2);
+    await until(
+      () => project(survivor.frames, "queue").items.length === 2,
+      "survivor receives item after revocation",
+    );
     expect(project(survivor.frames, "queue").items.map((i) => i.id)).toContain(
       "item-after-revocation",
     );
@@ -407,14 +406,16 @@ describe("durable inbox over real authenticated sockets", () => {
       second = await connect(running);
     bothViews(first);
     bothViews(second);
-    expect(await waitFor(() => hasConverged(first, foreign) && hasConverged(second, foreign))).toBe(
-      true,
+    await until(
+      () => hasConverged(first, foreign) && hasConverged(second, foreign),
+      "initial convergence for both idle clients",
     );
     expect(project(first.frames, "queue").items).toHaveLength(1);
     expect(project(second.frames, "queue").items).toHaveLength(1);
     ingest(foreign, "foreign");
-    expect(await waitFor(() => hasConverged(first, foreign) && hasConverged(second, foreign))).toBe(
-      true,
+    await until(
+      () => hasConverged(first, foreign) && hasConverged(second, foreign),
+      "foreign write reaches both idle clients",
     );
     expect(project(first.frames, "queue").items.map((i) => i.id)).toContain("item-foreign");
     expect(project(second.frames, "queue").items.map((i) => i.id)).toContain("item-foreign");
@@ -454,16 +455,15 @@ test("two real clients resolve stored work once, converge both views and make ze
     second = await connect(running, true);
   bothViews(first);
   bothViews(second);
-  expect(
-    await waitFor(
-      () =>
-        project(first.frames, "actions").items.length === 1 &&
-        project(second.frames, "actions").items.length === 1,
-    ),
-  ).toBe(true);
+  await until(
+    () =>
+      project(first.frames, "actions").items.length === 1 &&
+      project(second.frames, "actions").items.length === 1,
+    "both clients receive pending action",
+  );
   expect(decision.options).toHaveLength(1);
   expect(first.client.send({ type: "inbox_snooze", itemId: decision.id })).toBe(true);
-  expect(await waitFor(() => store.getItem(decision.id)?.status === "snoozed")).toBe(true);
+  await until(() => store.getItem(decision.id)?.status === "snoozed", "decision snoozed");
   expect(store.getItem(source.item.id)).toMatchObject({ status: "blocked" });
   expect(running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get()).toEqual({
     n: 0,
@@ -471,7 +471,7 @@ test("two real clients resolve stored work once, converge both views and make ze
   const msg = { type: "inbox_resolve" as const, itemId: decision.id, optionId: "accept" };
   expect(first.client.send(msg)).toBe(true);
   expect(second.client.send(msg)).toBe(true);
-  expect(await waitFor(() => store.getItem(decision.id)?.status === "resolved")).toBe(true);
+  await until(() => store.getItem(decision.id)?.status === "resolved", "decision resolved");
   const execute = () =>
     store.snapshot().items.filter((item) => item.queue === "queue" && item.type === "execute");
   expect(execute()).toHaveLength(1);
@@ -480,7 +480,10 @@ test("two real clients resolve stored work once, converge both views and make ze
   });
   expect(store.getItem(source.item.id)).toMatchObject({ status: "superseded" });
   expect(running.starts()).toBe(0);
-  expect(await waitFor(() => hasConverged(first, store) && hasConverged(second, store))).toBe(true);
+  await until(
+    () => hasConverged(first, store) && hasConverged(second, store),
+    "both clients converge after resolution",
+  );
   assertConverged(first, store);
   assertConverged(second, store);
   expect(first.errors).toEqual([]);
@@ -509,13 +512,13 @@ test("mounted decision routing fails closed for exact operations until current s
   expect(
     client.client.send({ type: "inbox_resolve", itemId: decision.id, optionId: "accept" }),
   ).toBe(true);
-  expect(
-    await waitFor(() =>
+  await until(
+    () =>
       client.frames.some(
         (frame) => frame.type === "error" && frame.code === "INBOX_DECISION_REFUSED",
       ),
-    ),
-  ).toBe(true);
+    "INBOX_DECISION_REFUSED error frame",
+  );
   expect(store.getItem(decision.id)).toMatchObject({ status: "pending" });
   expect(running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get()).toEqual({
     n: 0,

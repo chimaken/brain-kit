@@ -36,6 +36,7 @@ import { createInboxResolver } from "../src/inbox/resolve.js";
 import { createInboxCleanup } from "../src/inbox/cleanup.js";
 import { createInboxAction, inboxIdentity, sweepInboxLifecycle } from "../src/inbox/actions.js";
 import { createInboxRuntime } from "../src/inbox/runtime.js";
+import { until } from "../../../tests/helpers/until";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -782,8 +783,11 @@ async function spawnHeldWorker(f: ReturnType<typeof setup>, mode: "escalated" | 
     if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   });
-  const deadline = Date.now() + 5000;
-  while (!existsSync(ready) && child.exitCode === null && Date.now() < deadline) await Bun.sleep(5);
+  await until(
+    () => existsSync(ready) || child.exitCode !== null,
+    "unwind worker ready",
+    5000,
+  ).catch(() => {});
   if (!existsSync(ready)) {
     if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;

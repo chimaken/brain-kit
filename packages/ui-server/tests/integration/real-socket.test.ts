@@ -24,6 +24,7 @@ import { createRecordingObservability } from "../../src/observability/index";
 import { testServerConfig } from "../helpers/test-config";
 import { createStaticBackendRegistry } from "../../src/agent/backend";
 import { makeFakeBackend } from "../helpers/fake-backend";
+import { until } from "../../../../tests/helpers/until";
 
 interface Running {
   server: ReturnType<typeof Bun.serve>;
@@ -85,24 +86,15 @@ function connect(url: string) {
   return {
     client,
     frames,
-    async waitFor(predicate: (frames: ServerMessage[]) => boolean, budgetMs = 3000) {
-      const deadline = Date.now() + budgetMs;
-      while (Date.now() < deadline) {
-        if (predicate(frames)) return true;
-        await Bun.sleep(20);
-      }
-      return false;
-    },
   };
 }
 
 describe("a real client on a real socket", () => {
   test("completes the handshake the client half now reads", async () => {
     const { url } = await start();
-    const { client, waitFor } = connect(url);
+    const { client, frames } = connect(url);
 
-    const arrived = await waitFor((f) => f.some((m) => m.type === "server_hello"));
-    expect(arrived).toBe(true);
+    await until(() => frames.some((m) => m.type === "server_hello"), "server_hello", 3_000);
 
     // The whole point of W2: protocolRev stops being advisory.
     expect(client.protocolRev).toBe(PROTOCOL_REV);
@@ -123,8 +115,7 @@ describe("a real client on a real socket", () => {
     });
     client.connect();
 
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline && frames.length === 0) await Bun.sleep(20);
+    await until(() => frames.length > 0, "at least one server frame", 3_000);
 
     expect(frames.length).toBeGreaterThan(0);
     expect(errors).toEqual([]);
@@ -139,20 +130,17 @@ describe("a real client on a real socket", () => {
     const client = new BrainUiClient({ url, handlers: { onAny: (f) => frames.push(f) } });
     client.connect();
 
-    const open = Date.now() + 3000;
-    while (Date.now() < open && !client.isConnected) await Bun.sleep(20);
+    await until(() => client.isConnected, "client connected", 3_000);
     expect(client.isConnected).toBe(true);
 
     // Bypass `send`, which would only accept a well-formed ClientMessage.
     (client as unknown as { ws: WebSocket }).ws.send("{not json");
 
-    const deadline = Date.now() + 3000;
-    while (
-      Date.now() < deadline &&
-      !frames.some((f) => f.type === "error" && f.code === "PARSE_ERROR")
-    ) {
-      await Bun.sleep(20);
-    }
+    await until(
+      () => frames.some((f) => f.type === "error" && f.code === "PARSE_ERROR"),
+      "PARSE_ERROR frame",
+      3_000,
+    );
 
     expect(frames).toContainEqual(expect.objectContaining({ type: "error", code: "PARSE_ERROR" }));
     expect(
@@ -227,9 +215,8 @@ describe("rev-3 negotiation end to end", () => {
     client.connect();
 
     try {
-      const deadline = Date.now() + 3000;
-      while (Date.now() < deadline && !client.isConnected) await Bun.sleep(20);
-      while (Date.now() < deadline && acceptedHello.mock.calls.length === 0) await Bun.sleep(5);
+      await until(() => client.isConnected, "client connected", 3_000);
+      await until(() => acceptedHello.mock.calls.length > 0, "accepted client_hello", 3_000);
       expect(acceptedHello).toHaveBeenCalledTimes(1);
       expect(acceptedHello.mock.calls[0][1]).toMatchObject({
         askReceipts: true,

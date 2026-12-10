@@ -47,6 +47,7 @@ async function settlesSoon(promise: Promise<unknown>): Promise<boolean> {
   void promise.then(() => {
     done = true;
   });
+  // attempt-loop: fixed 20-tick negative-hold probe bounded strictly below the 50 ms boundaryReadMs deadline
   for (let i = 0; i < 20 && !done; i++) await Bun.sleep(1);
   return done;
 }

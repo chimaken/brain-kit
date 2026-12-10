@@ -3,6 +3,7 @@ import { pipeline } from "node:stream/promises";
 import { expectRejection } from "./helpers/expect-rejection.js";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { expect, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { CheckoutCaptureRefused } from "../src/brain/code-change-worker.js";
@@ -18,23 +19,6 @@ const env = {
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
 };
-function git(root: string, ...args: string[]) {
-  const result = Bun.spawnSync(
-    [
-      "git",
-      "-C",
-      root,
-      "-c",
-      "user.name=Odysseus",
-      "-c",
-      "user.email=odysseus@ithaca.example",
-      ...args,
-    ],
-    { env },
-  );
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout.toString().trim();
-}
 function fixture(format = "sha1") {
   const root = mkdtempSync("/var/tmp/odysseus-code-receipt-"),
     checkout = join(root, "checkout");

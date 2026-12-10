@@ -975,7 +975,7 @@ test("due hygiene snoozes cannot create a second pending review card through the
 test("createApp mounts authenticated review operations and invokes no backend through start, pause or resume", async () => {
   const f = setup(undefined, false, { subprocess: true });
   const { createFixtureApp: createApp } = await import("./helpers/native-app-fixture.js");
-  const { resolveServerConfig } = await import("../src/config/env.js");
+  const { testServerConfig } = await import("./helpers/test-config.js");
   const { createStaticBackendRegistry } = await import("../src/agent/backend.js");
   const { makeFakeBackend } = await import("./helpers/fake-backend.js");
   const { createRecordingObservability } = await import("../src/observability/index.js");
@@ -988,15 +988,10 @@ test("createApp mounts authenticated review operations and invokes no backend th
     },
   });
   const app = await createApp({
-    config: resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      DB_PATH: join(f.root, "../ui.sqlite"),
-      BRAIN_PATH: f.root,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(f.root, "../poke.token"),
-    }),
+    config: testServerConfig(
+      { brain: f.root, db: join(f.root, "../ui.sqlite") },
+      { BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(f.root, "../poke.token") },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
   });

@@ -46,7 +46,6 @@ let fixture: string,
   state: string,
   served: ReturnType<typeof serveGitFixture>,
   received: ReturnType<typeof serveGitFixture>["received"];
-const git = fixtureGit;
 
 beforeAll(() => {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
@@ -203,8 +202,8 @@ describe("the host fetch (loopback Git fixture, synthetic credential)", () => {
     expect(result.repositories, "ALLOW_LISTED_REPOSITORY_FETCHED").toHaveLength(1);
     const { mirror } = result.repositories[0]!;
     expect(mirror).toBe(moduleRepositoryMirrorPath(brain, join(state, "ui.db"), watchtower()));
-    expect(git(mirror, "rev-parse", "refs/heads/watch")).toBe(
-      git(join(fixture, "srv/ithaca/watchtower.git"), "rev-parse", "watch"),
+    expect(fixtureGit(mirror, "rev-parse", "refs/heads/watch")).toBe(
+      fixtureGit(join(fixture, "srv/ithaca/watchtower.git"), "rev-parse", "watch"),
     );
     expect(readFileSync(join(mirror, "HEAD"), "utf8"), "MIRROR_HEAD_FOLLOWS_REMOTE_DEFAULT").toBe(
       "ref: refs/heads/watch\n",

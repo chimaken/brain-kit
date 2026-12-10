@@ -13,6 +13,7 @@ import {
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
 import { ledgerLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 assert.equal(process.getuid?.(), 0, "this explicit UID proof requires a root fixture launcher");
 const previousMask = process.umask(0o007);
 // This proof starts as root: keep its shared state outside every ambient host mask.
@@ -89,7 +90,8 @@ try {
   await crashed.exited;
   let recovered = false;
   const marker = join(brain, "recovered-cron-marker");
-  for (let i = 0; i < 50; i++) {
+  const deadline = Date.now() + watchdogMs(5_000);
+  while (Date.now() < deadline) {
     const next = spawn("cron", marker, 65534);
     const result = JSON.parse(await ledgerLine(next.stdout));
     assert.equal(await next.exited, 0);

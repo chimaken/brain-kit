@@ -1,6 +1,8 @@
 import { controlDirectory } from "./helpers/control-directory.js";
 import * as fs from "node:fs";
 import { afterEach, expect, test, spyOn } from "bun:test";
+import { git, gitResult } from "../../core/tests/git-fixture";
+import { until } from "../../../tests/helpers/until";
 import {
   chmodSync,
   statSync,
@@ -356,10 +358,8 @@ test("a host file-list reader freezes ignore configuration before its first awai
 
 test("maintenance Git freezes filter dependencies and attributes while publishing its index", async () => {
   const brain = fixture();
-  const git = (...args: string[]) =>
-    Bun.spawnSync(["git", ...args], { cwd: brain, stdout: "pipe", stderr: "pipe" });
-  expect(git("init", "-q").exitCode).toBe(0);
-  expect(git("config", "filter.crew.clean", "sh filters/clean.sh").exitCode).toBe(0);
+  git(brain, "init", "-q");
+  git(brain, "config", "filter.crew.clean", "sh filters/clean.sh");
   mkdirSync(join(brain, "filters"));
   writeFileSync(join(brain, "filters/clean.sh"), "cat filters/value.txt; cat\n");
   writeFileSync(join(brain, "filters/value.txt"), "before launch\n");
@@ -398,7 +398,9 @@ test("maintenance Git freezes filter dependencies and attributes while publishin
     expect(output, "GIT_CONFIGURATION_STARTUP_ONLY").toBe(
       "before launch\nOdysseus builds a raft.\n",
     );
-    expect(git("show", ":raft.md").stdout.toString()).toBe(output);
+    const shown = gitResult(brain, "show", ":raft.md");
+    expect(shown.code, shown.stderr).toBe(0);
+    expect(shown.stdout).toBe(output);
     expect(existsSync(join(brain, "git-adapter")), "SERVER_GIT_ADAPTER_NEVER_PUBLISHED").toBe(
       false,
     );
@@ -611,9 +613,11 @@ test("separate maintenance clients serialize frozen preparation through publicat
   const drained = Promise.all([new Response(live.stdout).text(), new Response(live.stderr).text()]);
   let other: ReturnType<typeof second.run> | undefined;
   try {
-    const deadline = Date.now() + 5_000;
-    while (!readFileSync(events, "utf8").includes("first") && Date.now() < deadline)
-      await Bun.sleep(10);
+    await until(
+      () => readFileSync(events, "utf8").includes("first"),
+      () => ({ events: readFileSync(events, "utf8") }),
+      5_000,
+    );
     expect(readFileSync(events, "utf8")).toBe("first\n");
     other = second.run(command("second", false));
     void other.catch(() => {});
@@ -780,9 +784,7 @@ for (const timing of ["during", "after"] as const)
 
 test("legacy credentialed Git consumer freezes attributes and publishes its real index", async () => {
   const brain = fixture();
-  const git = (...args: string[]) =>
-    Bun.spawnSync(["git", ...args], { cwd: brain, stdout: "pipe", stderr: "pipe" });
-  expect(git("init", "-q").exitCode).toBe(0);
+  git(brain, "init", "-q");
   writeFileSync(join(brain, ".gitattributes"), "*.md text eol=lf\n");
   const boundary = createHostBoundary({ brainPath: brain });
   const program = `await Bun.write(process.env.BRAIN_ROOT+"/raft.md", "Odysseus builds a raft.\\n");
@@ -800,17 +802,15 @@ test("legacy credentialed Git consumer freezes attributes and publishes its real
   });
   expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout, "LEGACY_CREDENTIALED_GIT_CONSUMER_RAN").toBe("Odysseus builds a raft.\n");
-  const indexed = git("show", ":raft.md");
-  expect(indexed.exitCode, indexed.stderr.toString()).toBe(0);
-  expect(indexed.stdout.toString(), "LEGACY_CREDENTIALED_GIT_INDEX_PUBLISHED").toBe(result.stdout);
+  const indexed = gitResult(brain, "show", ":raft.md");
+  expect(indexed.code, indexed.stderr).toBe(0);
+  expect(indexed.stdout, "LEGACY_CREDENTIALED_GIT_INDEX_PUBLISHED").toBe(result.stdout);
   expect(existsSync(join(brain, "git-adapter")), "PRIVATE_GIT_INPUT_NOT_PUBLISHED").toBe(false);
 });
 
 test("credential-free Git consumer freezes nested attributes in one worker launch", async () => {
   const brain = fixture();
-  const git = (...args: string[]) =>
-    Bun.spawnSync(["git", ...args], { cwd: brain, stdout: "pipe", stderr: "pipe" });
-  expect(git("init", "-q").exitCode).toBe(0);
+  git(brain, "init", "-q");
   mkdirSync(join(brain, "notes/voyage"), { recursive: true });
   mkdirSync(join(brain, "empty"));
   writeFileSync(join(brain, ".gitattributes"), "*.md odysseus=ithaca\n");

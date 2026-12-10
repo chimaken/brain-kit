@@ -21,6 +21,7 @@ import {
   testHost,
   useTestDb,
 } from "./helpers/test-host";
+import { until } from "../../../tests/helpers/until";
 
 beforeEach(() => {
   resetForTests();
@@ -33,11 +34,11 @@ afterEach(() => {
 });
 
 async function settled() {
-  for (let i = 0; i < 200; i++) {
-    if (!isTurnActive() && testHost().coordinator.startingSessions === 0) return;
-    await Bun.sleep(5);
-  }
-  throw new Error("turn did not settle");
+  await until(
+    () => !isTurnActive() && testHost().coordinator.startingSessions === 0,
+    "turn to settle",
+    1_000,
+  );
 }
 
 function harness(
@@ -280,7 +281,7 @@ test("failed retry invalidation releases an unqueued follow-up's authorization l
   );
   const ws = { send() {} };
   await handleClientMessage(ws, { type: "chat_message", text: "First input" });
-  for (let i = 0; !testHost().coordinator.bySession.has("s1") && i < 200; i++) await Bun.sleep(5);
+  await until(() => testHost().coordinator.bySession.has("s1"), "session s1 active", 1_000);
   expect(testHost().coordinator.bySession.has("s1")).toBe(true);
   let retained = 0,
     released = 0;

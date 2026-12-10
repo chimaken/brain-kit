@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serializeSigned } from "hono/utils/cookie";
 import { BrainUiClient, type ServerMessage } from "@schlessera/brain-ui-sdk/client";
+import { until } from "../../../../tests/helpers/until";
 
 const HOST = join(import.meta.dir, "../fixtures/inbox-dispatch-host.ts");
 const BIN = join(import.meta.dir, "../../src/bin/brain-ui-inbox.ts");
@@ -39,14 +40,6 @@ const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function waitFor(predicate: () => boolean, budgetMs = 10_000): Promise<boolean> {
-  const end = Date.now() + budgetMs;
-  while (Date.now() < end) {
-    if (predicate()) return true;
-    await Bun.sleep(20);
-  }
-  return predicate();
-}
 
 function installation(dir = mkdtempSync(join(tmpdir(), "brain-dispatch-host-"))) {
   const brain = join(dir, "brain");
@@ -83,10 +76,7 @@ async function start(at: Install, hold = "") {
   cleanup.push(() => {
     if (!exited) child.kill("SIGKILL");
   });
-  expect(
-    await waitFor(() => existsSync(join(at.dir, "ready.json")) || exited),
-    "host listener",
-  ).toBe(true);
+  await until(() => existsSync(join(at.dir, "ready.json")) || exited, "host listener", 10_000);
   if (exited) throw new Error(await new Response(child.stderr).text());
   const ready = JSON.parse(readFileSync(join(at.dir, "ready.json"), "utf8")) as {
     port: number;
@@ -148,15 +138,12 @@ async function resolve(at: Install, host: Host, itemId: string, optionId = "appl
       });
       cleanup.push(() => client.close());
       client.connect();
-      expect(await waitFor(() => frames.some((f) => f.type === "server_hello"))).toBe(true);
+      await until(() => frames.some((f) => f.type === "server_hello"), "server_hello", 10_000);
       return { client, frames };
     }),
   );
   for (const { client } of devices) client.send({ type: "inbox_resolve", itemId, optionId });
-  expect(
-    await waitFor(() => item(at, itemId).status === "resolved"),
-    "the decision is resolved",
-  ).toBe(true);
+  await until(() => item(at, itemId).status === "resolved", "the decision is resolved", 10_000);
   // A refused duplicate tap answers with an error frame: give the second device a window to send one.
   await Bun.sleep(300);
   for (const { frames, client } of devices) {
@@ -213,7 +200,7 @@ test("killed after its claim: the lease recovers with spend charged, and the ret
   let host = await start(at, "claim");
   const itemId = await arrive(host);
   void poke(at, host).catch(() => {});
-  expect(await waitFor(() => existsSync(join(at.dir, "reached-claim")))).toBe(true);
+  await until(() => existsSync(join(at.dir, "reached-claim")), "reached-claim", 10_000);
   await host.kill();
   expect(item(at, itemId)).toMatchObject({ status: "claimed", attempts: 2 });
   expect(reservations(at).map((r) => [r.purpose, r.status])).toEqual([
@@ -243,7 +230,7 @@ test("killed after its escalation checkpoint: the decision survives once and res
   let host = await start(at, "checkpoint");
   const itemId = await arrive(host);
   void poke(at, host).catch(() => {});
-  expect(await waitFor(() => existsSync(join(at.dir, "reached-checkpoint")))).toBe(true);
+  await until(() => existsSync(join(at.dir, "reached-checkpoint")), "reached-checkpoint", 10_000);
   await host.kill();
   expect(item(at, itemId).status).toBe("blocked");
   const [action] = pending(at);
@@ -280,7 +267,7 @@ test("killed after the approved side effect: the retried follow-up cannot apply 
   const [action] = pending(at);
   await resolve(at, host, action!.id);
   void poke(at, host).catch(() => {});
-  expect(await waitFor(() => existsSync(join(at.dir, "reached-effect")))).toBe(true);
+  await until(() => existsSync(join(at.dir, "reached-effect")), "reached-effect", 10_000);
   await host.kill();
   expect(note(at)).toBe(WRITE.content as string);
   const [followUp] = executes(at);
@@ -394,7 +381,7 @@ test("killed inside staging compensation: the restart repeats removal and acknow
   expect(cleanups(at)).toEqual([{ status: "ready", attempts: 0 }]);
   // The next pass removes the staging and is killed before acknowledging it.
   void poke(at, host).catch(() => {});
-  expect(await waitFor(() => existsSync(join(at.dir, "reached-cleanup")))).toBe(true);
+  await until(() => existsSync(join(at.dir, "reached-cleanup")), "reached-cleanup", 10_000);
   await host.kill();
   expect(staging(at)).toEqual([]);
   expect(cleanups(at), "CLEANUP_UNACKNOWLEDGED").toEqual([{ status: "claimed", attempts: 1 }]);

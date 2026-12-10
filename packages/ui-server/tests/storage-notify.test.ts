@@ -9,6 +9,7 @@ import { createActionNotifier } from "../src/inbox/notify.js";
 import { createStorageHistory, invalidateRestoredStorage } from "../src/storage/history-store.js";
 import { createStorageNotifier } from "../src/storage/notify.js";
 import { hashScope, HOUR, type Aggregate } from "../src/storage/history-model.js";
+import { until } from "../../../tests/helpers/until";
 const close: Array<() => void> = [];
 afterEach(() => {
   for (const f of close.splice(0).reverse()) f();
@@ -272,7 +273,6 @@ test("native concurrent senders submit once; a SIGKILL after transport entry is 
   const { resolve } = await import("node:path");
   const driver = resolve(import.meta.dir, "fixtures/storage-notify-process.ts"),
     preload = resolve(import.meta.dir, "../../../scripts/test-network-child-preload.ts");
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   for (const mode of ["accepted", "crash"]) {
     const f = fixture();
     f.device("Ithaca");
@@ -292,9 +292,11 @@ test("native concurrent senders submit once; a SIGKILL after transport entry is 
       );
     const errors = children.map((child) => new Response(child.stderr).text());
     try {
-      const deadline = Date.now() + 5000;
-      while (!outputs.every((value) => value.includes("READY\n")) && Date.now() < deadline)
-        await sleep(10);
+      await until(
+        () => outputs.every((value) => value.includes("READY\n")),
+        () => `children READY:\n${outputs.join("\n")}`,
+        5_000,
+      );
       expect(
         outputs.map((value) => value.includes("READY\n")),
         outputs.join("\n"),
@@ -304,7 +306,7 @@ test("native concurrent senders submit once; a SIGKILL after transport entry is 
         child.stdin.end();
       }
       if (mode === "crash") {
-        while (!existsSync(marker) && Date.now() < deadline) await sleep(10);
+        await until(() => existsSync(marker), "STORAGE_PUSH_ACTUAL_DISPATCH_ENTERED", 5_000);
         expect(existsSync(marker), "STORAGE_PUSH_ACTUAL_DISPATCH_ENTERED").toBe(true);
         expect(readFileSync(marker, "utf8")).toBe("DISPATCHED\n");
         children[0]!.kill("SIGKILL");

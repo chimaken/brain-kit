@@ -29,6 +29,7 @@ import { createSessionCatalog } from "../../src/ws/session-catalog";
 import { createStaticBackendRegistry } from "../../src/agent/backend";
 import { makeFakeBackend } from "./fake-backend";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 
 const FRAME_DEADLINE_MS = 15_000;
 export async function safetyHistoryFixture(
@@ -170,7 +171,7 @@ export async function safetyHistoryFixture(
       frames.push(JSON.parse(String(e.data)));
       for (const wake of listeners) wake();
     });
-    const until = (predicate: (m: ServerMessage) => boolean) =>
+    const nextFrame = (predicate: (m: ServerMessage) => boolean) =>
       new Promise<ServerMessage>((resolve, reject) => {
         const check = () => {
           const index = frames.findIndex(predicate);
@@ -186,11 +187,11 @@ export async function safetyHistoryFixture(
         const timer = setTimeout(() => {
           listeners.delete(check);
           reject(new Error("Safety frame deadline"));
-        }, FRAME_DEADLINE_MS);
+        }, watchdogMs(FRAME_DEADLINE_MS));
         listeners.add(check);
         check();
       });
-    const hello = await until((m) => m.type === "server_hello");
+    const hello = await nextFrame((m) => m.type === "server_hello");
     ws.send(
       JSON.stringify({
         type: "client_hello",
@@ -198,7 +199,13 @@ export async function safetyHistoryFixture(
         capabilities: { sessionSafetyHistory: true },
       }),
     );
-    return { ws, frames, until, hello, send: (v: unknown) => ws.send(JSON.stringify(v)) };
+    return {
+      ws,
+      frames,
+      until: nextFrame,
+      hello,
+      send: (v: unknown) => ws.send(JSON.stringify(v)),
+    };
   };
   return {
     root,

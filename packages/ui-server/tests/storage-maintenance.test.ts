@@ -21,6 +21,7 @@ import {
   STORAGE_PACK_CLI_VERSION,
 } from "../src/brain/client";
 import type { BrainExecution, HostBoundary } from "../src/brain/host-boundary";
+import { until } from "../../../tests/helpers/until";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-maintenance-")),
@@ -552,7 +553,7 @@ test("a killed owner leaves a restart-readable unknown receipt and is never auto
     { stdout: "pipe", stderr: "pipe" },
   );
   try {
-    for (let i = 0; i < 500 && !existsSync(marker); i++) await Bun.sleep(10);
+    await until(() => existsSync(marker), "STORAGE_MAINTENANCE_CRASH_REACHED_OWNER", 5_000);
     expect(existsSync(marker), "STORAGE_MAINTENANCE_CRASH_REACHED_OWNER").toBe(true);
     child.kill("SIGKILL");
     await child.exited;
@@ -585,7 +586,7 @@ test("another database connection can cancel an admitted operation without claim
   try {
     const id = "odysseus-cancel-001";
     f.operations.start("odysseus", { id, operation: "pack-git" });
-    for (let i = 0; i < 500 && !entered; i++) await Bun.sleep(10);
+    await until(() => entered, "storagePack owner entered", 5_000);
     expect(entered).toBe(true);
     second.cancel("odysseus", id);
     await f.operations.idle();

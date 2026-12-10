@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendActivityEvent, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { sumModelUsage } from "@schlessera/brain-ui-sdk/protocol";
@@ -110,14 +111,13 @@ test("real dispatch separates same-model title/main/child and retains unmatched 
         },
         { principal: testPrincipal(), authorization: testAuthorization() },
       );
-      const deadline = Date.now() + 2000;
-      while (
-        frames.filter((frame) => frame.type === "result").length < n ||
-        host.coordinator.isTurnActive()
-      ) {
-        if (Date.now() > deadline) throw new Error("Title-accounting turn dispatch did not finish");
-        await Bun.sleep(5);
-      }
+      await until(
+        () =>
+          frames.filter((frame) => frame.type === "result").length >= n &&
+          !host.coordinator.isTurnActive(),
+        "Title-accounting turn dispatch did not finish",
+        2_000,
+      );
     }
     const main = db
       .query(

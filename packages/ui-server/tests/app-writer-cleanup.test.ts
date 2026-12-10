@@ -9,6 +9,7 @@ import webpush from "web-push";
 import { createPrincipal } from "../src/db/principals.js";
 import { createInboxStore } from "../src/inbox/store.js";
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -952,8 +953,11 @@ test("same-kind different-input deliveries both persist outcomes before app writ
       activity.pushSender.deliverPending(notifier("troy")),
     );
     expect(deliveries[0], "SAME_KIND_CALLS_OWN_DISTINCT_PROMISES").not.toBe(deliveries[1]);
-    for (let i = 0; i < 100 && tags.length < 2; i++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(
+      () => tags.length >= 2,
+      () => `SAME_KIND_DIFFERENT_INPUTS_BOTH_SEND: ${JSON.stringify(tags)}`,
+      1_000,
+    );
     expect(tags.sort(), "SAME_KIND_DIFFERENT_INPUTS_BOTH_SEND").toEqual([
       "brain-activity:ithaca",
       "brain-activity:troy",
@@ -1042,11 +1046,7 @@ for (const late of [false, true])
       // The late arm submits after the guard is installed, with no initial hold.
       const startedClose = late ? app.close() : undefined;
       held = channel.call("holdUntilReleased", gate);
-      const deadline = Date.now() + 2000;
-      while (!Atomics.load(gate, 1)) {
-        if (Date.now() > deadline) throw Error("app writer did not enter hold");
-        await Bun.sleep(1);
-      }
+      await until(() => Atomics.load(gate, 1) !== 0, "app writer did not enter hold", 2_000);
       // Queue a real catalog write behind the native hold, before any shutdown stage.
       const pending = app.wsHost.catalog.dialogueOpen!({
         conversationId: "ithaca-cleanup",
@@ -1090,16 +1090,18 @@ for (const late of [false, true])
       await (outcome as StorageSettlementIndeterminate).cleanup;
       // Cleanup continues independently of the already-rejected public close promise.
       await observed.expectClosed();
-      const end = Date.now() + 2000;
-      while (true) {
-        try {
-          app.db.query("SELECT 1").get();
-        } catch {
-          break;
-        }
-        if (Date.now() > end) throw Error("cleanup did not close reader after writer");
-        await Bun.sleep(1);
-      }
+      await until(
+        () => {
+          try {
+            app!.db.query("SELECT 1").get();
+            return false;
+          } catch {
+            return true;
+          }
+        },
+        "cleanup did not close reader after writer",
+        2_000,
+      );
       expect(await rejection(app.close())).toBe(outcome);
       expect(observed.closes).toBe(1);
       const disk = new Database(f.path, { readonly: true });
@@ -1165,11 +1167,7 @@ test("app close bounds held lease SQLite while its main writer is idle", async (
     const channel = lease.writer.channel(dialogueControls, {});
     await channel.ready;
     held = channel.call("holdUntilReleased", gate);
-    const entered = Date.now() + 2000;
-    while (!Atomics.load(gate, 1)) {
-      if (Date.now() > entered) throw Error("lease worker did not enter hold");
-      await Bun.sleep(1);
-    }
+    await until(() => Atomics.load(gate, 1) !== 0, "lease worker did not enter hold", 2_000);
     // Observe genuine close completion, not the asynchronous Worker close event.
     for (const [label, owner] of [
       ["lease", lease],
@@ -1202,11 +1200,7 @@ test("app close bounds held lease SQLite while its main writer is idle", async (
         settled = true;
       });
     // The real close UPDATE is queued behind the hold. No deletion or RPC is fabricated.
-    const queued = Date.now() + 2000;
-    while (!updateQueued) {
-      if (Date.now() > queued) throw Error("lease cleanup did not submit its real deletion intent");
-      await Bun.sleep(1);
-    }
+    await until(() => updateQueued, "lease cleanup did not submit its real deletion intent", 2_000);
     await main.writer.idle();
     await new Promise<void>((resolve) => setImmediate(resolve));
     clock.expire();

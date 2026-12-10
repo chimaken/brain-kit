@@ -10,7 +10,7 @@ import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
 import { createActivityStore } from "../src/activity/store";
 import { createActivityStream, type ActivityStream } from "../src/activity/stream";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal, resolvePrincipal, revokePrincipal } from "../src/db/principals";
 import { createRecordingObservability } from "../src/observability/index";
@@ -165,16 +165,14 @@ describe("principal revocation boundary", () => {
       },
     });
     const app = await createApp({
-      config: resolveServerConfig({
-        AUTH_MODE: "password",
-        BRAIN_UI_PASSWORD_HASH: "test-password-hash",
-        COOKIE_SECRET: secret,
-        HOST: "127.0.0.1",
-        DB_PATH: ":memory:",
-        BRAIN_PATH: brainPath,
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain: brainPath, db: ":memory:" },
+        {
+          AUTH_MODE: "password",
+          BRAIN_UI_PASSWORD_HASH: "test-password-hash",
+          COOKIE_SECRET: secret,
+        },
+      ),
       registry: createStaticBackendRegistry([backend], backend.id),
     });
 

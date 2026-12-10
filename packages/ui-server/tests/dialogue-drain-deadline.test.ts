@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,13 +19,6 @@ import { testPrincipal } from "./helpers/principal";
 import { storageDeadlineClock } from "./helpers/storage-deadline-clock";
 import * as controls from "./helpers/dialogue-test-writes";
 
-async function until(check: () => boolean) {
-  const limit = Date.now() + 2000;
-  while (!check()) {
-    if (Date.now() > limit) throw Error("Native deadline checkpoint unavailable");
-    await Bun.sleep(1);
-  }
-}
 const checkpoint = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 for (const engine of ["gemini", "gpt"] as const)
@@ -115,10 +109,14 @@ for (const engine of ["gemini", "gpt"] as const)
         contextualTasks: true,
         disclosed: host.conversations!.profile(true),
       });
-      await until(() => frames.some((f) => f.type === "conversation_opened"));
+      await until(
+        () => frames.some((f) => f.type === "conversation_opened"),
+        "conversation_opened",
+        2_000,
+      );
       const first = frames.find((f) => f.type === "conversation_opened");
       hold = channel.call("holdUntilReleased", control);
-      await until(() => Atomics.load(control, 1) === 1);
+      await until(() => Atomics.load(control, 1) === 1, "write worker hold", 2_000);
       clock = storageDeadlineClock();
       // Actual adapter events and host consumption, paced by observed queue pressure.
       const remote = sockets[0]!;
@@ -136,7 +134,11 @@ for (const engine of ["gemini", "gpt"] as const)
         remote.send(JSON.stringify(frame));
         await checkpoint();
       }
-      await until(() => frames.some((f) => f.code === "DIALOGUE_PENDING_PRESSURE"));
+      await until(
+        () => frames.some((f) => f.code === "DIALOGUE_PENDING_PRESSURE"),
+        "DIALOGUE_PENDING_PRESSURE",
+        2_000,
+      );
       const before = frames.filter(
         (f) => f.type === "conversation_event" && f.event.kind === "unassigned_input_fragment",
       ).length;
@@ -181,7 +183,11 @@ for (const engine of ["gemini", "gpt"] as const)
       await checkpoint();
       clock.expire();
       await checkpoint();
-      await until(() => frames.some((f) => f.type === "conversation_closed" && f.epoch === 2));
+      await until(
+        () => frames.some((f) => f.type === "conversation_closed" && f.epoch === 2),
+        "epoch 2 conversation_closed",
+        2_000,
+      );
       expect(sockets).toHaveLength(1);
       const closing = host.close().catch((e) => {
         closeError = e;

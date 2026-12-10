@@ -7,6 +7,7 @@ import { createPushSender } from "../src/activity/push-sender.js";
 import type { PushWrites } from "../src/activity/notify-writes.js";
 import { rejection } from "./helpers/expect-rejection.js";
 import { watchRetainedErrors } from "./helpers/retained-errors.js";
+import { until } from "../../../tests/helpers/until";
 
 function fixture(touch: PushWrites["touch"]) {
   const db = createUiDb(":memory:"),
@@ -213,8 +214,7 @@ test("settling a delivery cannot remove a reentrant same-kind delivery from the 
   };
   try {
     expect(await f.sender.deliverPending(first)).toBe(1);
-    for (let i = 0; i < 20 && !reentrant; i++)
-      await new Promise((resolve) => setTimeout(resolve, 1));
+    await until(() => reentrant !== undefined, "REENTRANT_DELIVERY_ADMITTED").catch(() => {});
     expect(reentrant, "REENTRANT_DELIVERY_ADMITTED").toBeDefined();
     // The first promise has settled; its removal must leave the new owner intact.
     let settled = false;

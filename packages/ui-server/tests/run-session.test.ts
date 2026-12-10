@@ -23,6 +23,7 @@ import type { SessionCatalog } from "../src/ws/session-catalog";
 import type { QueuedFollowUp, RunningTurn } from "../src/ws/turns";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testAuthorization } from "./helpers/principal";
+import { until } from "../../../tests/helpers/until";
 
 const AUTHORIZATION = testAuthorization();
 
@@ -72,14 +73,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
     resolve = done;
   });
   return { promise, resolve };
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-  throw new Error("condition was not reached");
 }
 
 function setupHost(

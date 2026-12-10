@@ -18,7 +18,8 @@ import {
 import { createPrincipal, type Principal } from "../src/db/principals";
 import { queryGovernanceEvents } from "../src/governance/events";
 import { createStaticBackendRegistry } from "../src/agent/backend";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { createRecordingObservability } from "../src/observability";
 import { createWsHandlers } from "../src/ws/connection";
 import type { WSContext } from "../src/ws/clients";
@@ -273,14 +274,6 @@ test("a moved file keeps its old-path mark, shown to the owner alone; the new pa
   }
 });
 
-async function until(check: () => boolean, diagnostic: () => unknown) {
-  const end = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(JSON.stringify(diagnostic()));
-    await Bun.sleep(5);
-  }
-}
-
 test("marks survive a restart and brain index --force; reading a marked file taints, clearing spares only new sessions", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "odysseus-untrusted-marks-")),
     brainPath = resolve(root, "brain");
@@ -330,15 +323,7 @@ test("marks survive a restart and brain index --force; reading a marked file tai
   });
   const start = () =>
     createFixtureApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brainPath,
-        DB_PATH: resolve(root, "ui.db"),
-        HOST: "127.0.0.1",
-        AUTH_MODE: "none",
-        NODE_ENV: "test",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-      }),
+      config: testServerConfig({ brain: brainPath, db: resolve(root, "ui.db") }),
       registry: createStaticBackendRegistry([backend], backend.id),
       observability: createRecordingObservability(),
     });
@@ -400,6 +385,7 @@ test("marks survive a restart and brain index --force; reading a marked file tai
           sent.slice(before).some((frame) => frame.includes('"result"')) &&
           !app.wsHost.coordinator.isTurnActive(),
         () => sent,
+        10_000,
       );
       handlers.onClose({ code: 1000 } as CloseEvent, ws);
       const info = sent

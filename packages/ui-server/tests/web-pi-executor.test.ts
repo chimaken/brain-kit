@@ -32,6 +32,7 @@ import type { WebBroker, WebReceipt } from "../src/web-tools/broker.js";
 import { createHostWebTools, type PiWebExecutorModule } from "../src/web-tools/host.js";
 import { createWebAccess } from "../src/ws/bridge-capabilities/web.js";
 import { fixtureTls } from "./fixtures/fixture-tls.js";
+import { until } from "../../../tests/helpers/until";
 
 const SENTINEL = "odysseus-host-only-exa-key";
 let root: string,
@@ -442,9 +443,9 @@ test("a cancelled call stops the provider request and the same executor keeps se
     abortWhen: () => providerRequests.some((request) => request.query.startsWith("slow")),
   });
   expect(cancelled.length).toBeLessThanOrEqual(1);
-  for (let wait = 0; wait < 100 && !callOutcomes().length; wait++) await Bun.sleep(20);
+  await until(() => callOutcomes().length > 0, "WEB_EXECUTOR_CANCEL_SETTLES", 2_000);
   expect(callOutcomes(), "WEB_EXECUTOR_CANCEL_SETTLES").toEqual(["cancelled"]);
-  for (let wait = 0; wait < 100 && !slowAborted; wait++) await Bun.sleep(20);
+  await until(() => slowAborted > 0, "WEB_EXECUTOR_CANCEL_REACHES_PROVIDER", 2_000);
   expect(slowAborted, "WEB_EXECUTOR_CANCEL_REACHES_PROVIDER").toBe(1);
   expect(executorReceipts(), "WEB_EXECUTOR_CONFIRMED_CANCEL_KEEPS_SESSION").toEqual([]);
   const next = await piTurn(`host\n${pagesOrigin()}/ithaca/log`);

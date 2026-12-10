@@ -16,6 +16,8 @@ import { createUiDb } from "../src/db/client.js";
 import type { BrainClient } from "../src/brain/client";
 import type { HostBoundary, StreamingExecution } from "../src/brain/host-boundary";
 import type { KeytermSettings } from "../src/voice/keyterm-builder";
+import { watchdogMs } from "../../../scripts/test-deadlines";
+import { until } from "../../../tests/helpers/until";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -33,7 +35,7 @@ async function readFor(response: Response, ms: number): Promise<{ text: string; 
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let text = "";
-  const deadline = Date.now() + ms;
+  const deadline = Date.now() + watchdogMs(ms);
   while (Date.now() < deadline) {
     const next = await Promise.race([
       reader.read(),
@@ -278,16 +280,15 @@ describe("bounded sync launch (#4257)", () => {
       const all = await readFor(response, 5_000);
       expect(all.ended).toBe(true);
       expect(all.text, "SLOW_READER_GETS_FINAL_LINE").toContain("error: final refusal from Ithaca");
-      const deadline = Date.now() + 2_000;
-      let ended: ReturnType<typeof store.getSpan> = null;
-      while (Date.now() < deadline && !ended?.endedAt) {
+      const readSpan = () => {
         const span = store
           .changesSince(0)
           .flatMap((change) => (change.kind === "span" ? [change.span] : []))
           .find((span) => span.jobName === "ui-sync");
-        ended = span ? store.getSpan(span.spanId) : null;
-        await Bun.sleep(10);
-      }
+        return span ? store.getSpan(span.spanId) : null;
+      };
+      await until(() => Boolean(readSpan()?.endedAt), "ui-sync activity span to end", 2_000);
+      const ended = readSpan();
       expect(ended?.outcomeReason ?? "", "SLOW_READER_ACTIVITY_KEEPS_FINAL_LINE").toContain(
         "final refusal from Ithaca",
       );
@@ -412,18 +413,19 @@ describe("bounded sync launch (#4257)", () => {
       await readFor(response, 100);
       finish();
       await exited;
-      const deadline = Date.now() + 2_000;
-      let root_: ReturnType<typeof store.openRootSpans>[number] | undefined;
-      let ended = null as ReturnType<typeof store.getSpan>;
-      while (Date.now() < deadline) {
-        root_ = store
+      const readSpan = () => {
+        const root_ = store
           .changesSince(0)
           .flatMap((change) => (change.kind === "span" ? [change.span] : []))
           .find((span) => span.jobName === "ui-sync");
-        ended = root_ ? store.getSpan(root_.spanId) : null;
-        if (ended?.endedAt) break;
-        await Bun.sleep(10);
-      }
+        return root_ ? store.getSpan(root_.spanId) : null;
+      };
+      await until(
+        () => Boolean(readSpan()?.endedAt),
+        "disconnected ui-sync activity span to end",
+        2_000,
+      );
+      const ended = readSpan();
       expect(ended, "UI_SYNC_RUN_RECORDED").toMatchObject({ jobName: "ui-sync", outcome: "error" });
       expect(ended!.outcomeReason ?? "", "UI_SYNC_RUN_REASON").toContain(
         "cannot change protected input context/policies/governance.md",

@@ -19,7 +19,8 @@ import type {
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { type CreateAppOptions } from "../../src/app";
 import { createFixtureApp as createApp } from "../helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../../src/config/env.js";
+import { testServerConfig } from "../helpers/test-config.js";
+import { until } from "../../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { createSilentObservability } from "../../src/observability/index.js";
 import { createPrincipal } from "../../src/db/principals.js";
@@ -46,14 +47,6 @@ const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function waitFor(predicate: () => boolean, budgetMs = 3000): Promise<boolean> {
-  const end = Date.now() + budgetMs;
-  while (Date.now() < end) {
-    if (predicate()) return true;
-    await Bun.sleep(10);
-  }
-  return predicate();
-}
 
 function world() {
   const dir = mkdtempSync(join(tmpdir(), "brain-dispatch-app-"));
@@ -155,20 +148,19 @@ async function boot(
 ) {
   mkdirSync(join(w.dir, "run"), { recursive: true });
   const options = {
-    config: resolveServerConfig({
-      AUTH_MODE: "password",
-      BRAIN_UI_PASSWORD_HASH: "fixture-hash",
-      COOKIE_SECRET: SECRET,
-      HOST: "127.0.0.1",
-      DB_PATH: join(w.dir, "ui.sqlite"),
-      BRAIN_PATH: w.brain,
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "1",
-      BRAIN_UI_INBOX_POKE_TOKEN_FILE: w.tokenFile,
-      BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100",
-      TYPESAFE_API_KEY: "fixture-classification-key",
-      ...env,
-    }),
+    config: testServerConfig(
+      { brain: w.brain, db: join(w.dir, "ui.sqlite") },
+      {
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: "fixture-hash",
+        COOKIE_SECRET: SECRET,
+        BRAIN_UI_PRICING_DISCOVERY: "1",
+        BRAIN_UI_INBOX_POKE_TOKEN_FILE: w.tokenFile,
+        BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100",
+        TYPESAFE_API_KEY: "fixture-classification-key",
+        ...env,
+      },
+    ),
     observability: createSilentObservability(),
     registry: createStaticBackendRegistry([w.backend], w.backend.id),
     ...(activate ? { [INBOX_DISPATCH_FIXTURE]: w.fixture } : {}),
@@ -211,7 +203,7 @@ async function device(running: Awaited<ReturnType<typeof boot>>, principalId: st
   });
   cleanup.push(() => client.close());
   client.connect();
-  expect(await waitFor(() => frames.some((f) => f.type === "server_hello"))).toBe(true);
+  await until(() => frames.some((f) => f.type === "server_hello"), "server_hello", 3_000);
   return { client, frames, cookie };
 }
 
@@ -287,14 +279,14 @@ test("the fixture host's cron poke, two devices and a supervisor restart produce
   // Two devices tap Apply at once; one resolution and one follow-up result.
   for (const { client } of [phone, laptop])
     client.send({ type: "inbox_resolve", itemId: action.id, optionId: "apply" });
-  expect(
-    await waitFor(
-      () =>
-        running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get() !== null &&
-        (running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get() as { n: number })
-          .n === 1,
-    ),
-  ).toBe(true);
+  await until(
+    () =>
+      running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get() !== null &&
+      (running.app.db.query("SELECT COUNT(*) AS n FROM inbox_resolutions").get() as { n: number })
+        .n === 1,
+    "single inbox resolution",
+    3_000,
+  );
   await Bun.sleep(100);
   for (const { frames } of [phone, laptop])
     expect(frames.filter((f) => f.type === "error")).toEqual([]);

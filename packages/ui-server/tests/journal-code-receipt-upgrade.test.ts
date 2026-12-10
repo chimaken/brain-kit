@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
@@ -84,33 +85,10 @@ test("upgrading a near-cap journal preserves writes and admits receipt tables on
     accounting.write(() => db.query("DELETE FROM turn_journal_reservations WHERE id=?").run(id));
     const checkout = join(brain, "workspaces/argo");
     mkdirSync(checkout, { recursive: true });
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(
-        [
-          "git",
-          "-C",
-          checkout,
-          "-c",
-          "user.name=Odysseus",
-          "-c",
-          "user.email=odysseus@ithaca.example",
-          ...args,
-        ],
-        {
-          env: {
-            PATH: "/usr/bin:/bin",
-            HOME: "/nonexistent",
-            GIT_CONFIG_NOSYSTEM: "1",
-            GIT_CONFIG_GLOBAL: "/dev/null",
-          },
-        },
-      );
-      expect(result.exitCode, result.stderr.toString()).toBe(0);
-    };
-    git("init", "-q", "-b", "main");
+    git(checkout, "init", "-q", "-b", "main");
     writeFileSync(join(checkout, "chart.md"), "Ithaca\n");
-    git("add", ".");
-    git("commit", "-qm", "Set sail");
+    git(checkout, "add", ".");
+    git(checkout, "commit", "-qm", "Set sail");
     // Refuse only the schema admission on the first real checkout capture.
     // The next turn retries without a restart; unrelated note history stays usable.
     await journal.close();
