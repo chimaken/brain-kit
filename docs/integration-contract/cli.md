@@ -72,9 +72,15 @@ kept disconnect stay in force until the new connection is published (since
 #5571): connect stores the token, checks the home again and publishes the new
 connection marker, and only then removes the revocation and, last, the
 disconnect. A connect that fails at any of those steps leaves Google closed,
-and the next connect completes it. A record it cannot remove refuses
-`revocation_record` or `disconnect_record`; the new token was stored, and the
-message says so. `--write` answers
+and the next connect completes it. That holds whatever records the home keeps
+(since #5594): from the moment connect starts replacing the token until it
+publishes the new marker, Google is closed for whichever grant the token file
+holds, so `status` reports `connect_incomplete` unless another reason already
+makes Google unavailable, and reads refuse `unavailable` /
+`connect_incomplete` before any request. A record it cannot remove refuses
+`revocation_record` or `disconnect_record`, and a home that fails its check
+again once the token is stored refuses with that check's reason; in each the
+new token was stored, and the message says so. `--write` answers
 `unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
 A reconnect may reuse the client in a record that opens. An invalid connect

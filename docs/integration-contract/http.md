@@ -577,8 +577,12 @@ the home still holds: `phase` is `started` (it did not reach its end) or
 `ended`, `cause` the step that did not finish (`revocation_failed`,
 `token_not_removed`) or `null`, and a record that cannot be read is `{ phase:
 null, cause: "record_unreadable", at: null }`, which restricts too. Only a
-completed connect clears it. Other principals never receive the field; it
-carries no token, secret or mail.
+completed connect clears it. A connect that started replacing the token and
+has not published its connection marker closes Google too, whatever records
+the home keeps (since #5594): `reason` is `connect_incomplete` unless another
+reason already makes Google unavailable, and no Google call runs until a
+connect completes. Other principals never receive the field; it carries no
+token, secret or mail.
 
 <a id="account-bound-safety-history-additive-3952"></a>
 
