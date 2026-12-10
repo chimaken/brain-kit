@@ -589,7 +589,10 @@ test("read calls record their operation, view and outcome; disabled writes recor
   const stranger = harness({ principal: "not_owner" });
   await stranger.call("brain_google_gmail_search", { query: "in:inbox" });
   await stranger.host.messageBody("circe", POLICY(), HALL_REPLY, "sess-ithaca");
-  const lines = [...h.audits, ...stranger.audits].map(({ scope, ...event }) => ({ ...event, scope }));
+  // Each call's line carries that call's own id (#5573): six calls, six ids.
+  const all = [...h.audits, ...stranger.audits];
+  expect(new Set(all.map(event => event.callId)).size, "GOOGLE_AUDIT_ONE_ID_PER_CALL").toBe(6);
+  const lines = all.map(({ scope, callId: _callId, ...event }) => ({ ...event, scope }));
   expect(lines, "GOOGLE_AUDIT_EVERY_CALL").toEqual([
     { tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null, scope: { turnId: "turn-ithaca", sessionId: "sess-ithaca", actor: "interactive" } },
     { tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "content", outcome: "returned", code: null, reason: null, scope: { turnId: "turn-ithaca", sessionId: "sess-ithaca", actor: "interactive" } },

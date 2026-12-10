@@ -277,6 +277,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   structuredGmailThread
 
 export "./internal/google-token" (./src/google/token/index.ts)
+  GOOGLE_DISCONNECT_FILE
   GOOGLE_GENERATION_FILE
   GOOGLE_GMAIL_WRITE_SCOPE
   GOOGLE_HOME_FILES
@@ -294,6 +295,8 @@ export "./internal/google-token" (./src/google/token/index.ts)
   GOOGLE_TOKEN_FILE_MAX_BYTES
   GOOGLE_TOKEN_KDF
   GOOGLE_TOKEN_KEY_MIN_LENGTH
+  type GoogleDisconnectIntent
+  type GoogleDisconnectIntentRead
   type GoogleHomePurge
   type GoogleRefreshFailure
   type GoogleRefreshOptions
@@ -324,14 +327,17 @@ export "./internal/google-token" (./src/google/token/index.ts)
   openGoogleEnvelope
   openGoogleToken
   purgeGoogleHome
+  readGoogleDisconnectIntent
   readGoogleGeneration
   readGoogleRevocation
   readGoogleTokenFile
   refreshGoogleAccessToken
+  removeGoogleDisconnectIntent
   removeGoogleRevocation
   revokeGoogleGrant
   sealGoogleEnvelope
   sealGoogleToken
+  writeGoogleDisconnectIntent
   writeGoogleRevocation
   writeGoogleTokenFile
 

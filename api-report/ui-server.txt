@@ -793,6 +793,9 @@ signatures (every public export and the types it is made of)
                     withheld: z.ZodOptional<z.ZodLiteral<true>>;
                 }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
+                cause: z.ZodOptional<z.ZodEnum<{
+                    credential_unclassified: "credential_unclassified";
+                }>>;
                 code: z.ZodNullable<z.ZodString>;
                 confirmations: z.ZodOptional<z.ZodArray<z.ZodObject<{
                     answeredBy: z.ZodEnum<{
@@ -827,6 +830,7 @@ signatures (every public export and the types it is made of)
                 outcome: z.ZodEnum<{
                     refused: "refused";
                     returned: "returned";
+                    withheld: "withheld";
                 }>;
                 reason: z.ZodNullable<z.ZodString>;
                 standingFailures: z.ZodOptional<z.ZodArray<z.ZodObject<{

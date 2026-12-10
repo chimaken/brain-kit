@@ -52,9 +52,12 @@ export interface MakeBridgeOptions {
    * (#5127), read at each Google call: null until the host can name it from
    * what the turn's inference relay reported (#5550). `generation` changes
    * whenever the recipient does, and `watch` hears each change.
+   * `unclassified` says the recipient is null because the relay's credential
+   * has no billing class (#5573).
    */
   trainingRecipient?: {
     read(): import("@schlessera/brain-ui-sdk/tool-contracts").GoogleTrainingModelRecipient | null;
+    unclassified(): boolean;
     generation(): number;
     watch(listener: () => void): () => void;
   } | undefined;

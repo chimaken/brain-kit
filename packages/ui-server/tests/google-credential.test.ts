@@ -580,7 +580,7 @@ describe("google availability probe", () => {
       const { google, token: google_, reports } = credential(f.home, f.homeLayout, options);
       const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
       expect(status, `TOKEN_ROW: ${name}`).toEqual({ state: "unavailable", reason, detail: expect.any(String), home: { path: f.home, check: "ok" }, token,
-        account: null, scopes: null, writeScope: null, connectedAt: null, revoked: false, revocation: null });
+        account: null, scopes: null, writeScope: null, connectedAt: null, revoked: false, revocation: null, disconnect: null });
       expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(reason);
       expect(google_.calls, `NO_REFRESH: ${name}`).toEqual([]);
       expect(reports.map(line => line.report), `REASON_LOGGED: ${name}`).toEqual([{ severity: "WARN", state: "unavailable", reason }]);
@@ -595,7 +595,7 @@ describe("google availability probe", () => {
     const status = await google.status();
     expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", reason: null, detail: null, home: { path: f.home, check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"], writeScope: false,
-      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false, revocation: null });
+      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false, revocation: null, disconnect: null });
     expect(secretsIn(JSON.stringify(status) + JSON.stringify(reports)), "STATUS_AND_LOG_HOLD_NO_SECRET").toEqual([]);
     expect(reports, "AVAILABILITY_LOGGED_ONCE").toEqual([{ message: "Google is available on this host.", report: { severity: "INFO", state: "available", reason: null } }]);
     await google.status();
@@ -651,7 +651,7 @@ describe("google availability probe", () => {
     expect(await google.status(), "PROBE_REPORTS_REVOKED").toEqual({ state: "unavailable", reason: "revoked", detail: expect.stringContaining("revoked"),
       home: { path: f.home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "110248495921238986420" },
       scopes: ["https://www.googleapis.com/auth/gmail.readonly"], writeScope: false, connectedAt: "2026-07-12T09:00:00.000Z", revoked: true,
-      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true } });
+      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true }, disconnect: null });
     const requests = fake.requests.length;
     expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
     expect(await google.onInvalidToken(signal()), "LATER_INVALID_TOKEN_IS_REVOKED").toBe(true);
@@ -1665,6 +1665,44 @@ describe("google masks under a separate worker identity", () => {
       for (const launch of ["agent", "separateMaintenance", "serverMaintenance"] as const)
         expect(seen[layout].registered[launch], `REGISTERED_HOMES_LEAVE_TODAYS_PLAN_UNCHANGED: ${layout}, ${launch}`).toEqual({ ok: true, same: true });
   });
+
+  test("google: boot leaves a home unmasked behind a directory the worker identity cannot search only where the launcher credits that directory too, and the home's check agrees with the launches (#5589 review F2)", () => {
+    mkdirSync(join(ROOT, "tmp"), { recursive: true });
+    const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    // The helper the launcher qualifies: root-owned inside the namespace, where this user is root. Nothing runs it.
+    const helper = join(root, "identity-helper");
+    writeFileSync(helper, "#!/bin/sh\nexit 1\n"); chmodSync(helper, 0o755);
+    const result = Bun.spawnSync([Bun.which("bwrap")!, "--unshare-user", "--uid", "0", "--gid", "0", "--unshare-net", "--die-with-parent",
+      "--ro-bind", "/", "/", "--tmpfs", "/opt", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev",
+      "--setenv", "HOME", "/opt/odysseus-server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
+      "--setenv", "BRAIN_UI_WORKER_IDENTITY_HELPER", helper,
+      "--", process.execPath, "--no-install", "--config=/dev/null", "--no-env-file", join(import.meta.dir, "fixtures/google-identity-masks.ts")],
+    { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
+    type Boot = { home: string; masks: string[]; unreachable: boolean; check: GoogleHomeCheck; separatePlan: Plan; registered: Record<"agent", { ok: boolean; same: boolean }> };
+    const { uid, penelope: seen } = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; penelope: {
+      credited: Boot; uncredited: Boot; overBrain: Boot; planner: Record<"credited" | "uncredited", string[] | string>; restated: GoogleHomeCheck } };
+    expect(uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
+    const { home } = seen.credited;
+    // The controls: on the namespace's own tmpfs the directory is credited, so boot and the launcher both leave the home behind it.
+    expect(seen.credited.unreachable && !seen.credited.masks.includes(home), "CREDITED_BARRIER_HOME_UNMASKED_AT_BOOT_CONTROL").toBe(true);
+    expect(seen.credited.check, "CREDITED_BARRIER_HOME_PASSES_ITS_CHECK_CONTROL").toEqual({ ok: true, path: home });
+    expect(seen.planner.credited, "CREDITED_BARRIER_ROOT_BIND_NEEDS_NO_MASK_CONTROL").toEqual([]);
+    // Where the launcher does not credit it, it would refuse the root bind; boot masks the home instead, widened to that directory.
+    expect(seen.planner.uncredited, "UNCREDITED_BARRIER_ROOT_BIND_REFUSED_BY_THE_LAUNCHER").toBe("refused: unverified_barrier");
+    expect(seen.uncredited.masks, "UNCREDITED_BARRIER_HOME_MASKED_AT_BOOT").toContain(home);
+    expect(seen.uncredited.unreachable, "UNCREDITED_BARRIER_HOME_NOT_MARKED_UNREACHABLE").toBe(false);
+    expect(seen.uncredited.check, "UNCREDITED_BARRIER_HOME_PASSES_ITS_CHECK").toEqual({ ok: true, path: home });
+    expect(seen.uncredited.separatePlan.ok && seen.uncredited.separatePlan.tmpfs, "UNCREDITED_BARRIER_MASK_WIDENED_TO_THE_DIRECTORY").toContain(dirname(home));
+    expect(seen.uncredited.registered.agent, "UNCREDITED_BARRIER_AGENT_PLAN_STANDS").toEqual({ ok: true, same: true });
+    // Boot credited the directory and the launcher no longer does: the check refuses, as every launch that holds the home does.
+    expect(seen.restated, "BARRIER_NO_LONGER_CREDITED_REFUSES_THE_CHECK").toMatchObject({ ok: false, reason: "home_moved" });
+    // An uncredited directory that also holds the brain: no mask there is safe, so boot lays none and every launch still plans its masks.
+    expect(seen.overBrain.unreachable && !seen.overBrain.masks.includes(seen.overBrain.home), "UNCREDITED_BARRIER_OVER_THE_BRAIN_LEAVES_THE_HOME_UNMASKED").toBe(true);
+    expect(seen.overBrain.separatePlan, "UNCREDITED_BARRIER_OVER_THE_BRAIN_PLAN_STANDS").toMatchObject({ ok: true });
+  }, 90_000);
 });
 
 describe("google and the cron runner", () => {

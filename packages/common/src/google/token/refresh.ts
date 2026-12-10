@@ -37,6 +37,8 @@ export interface GoogleRefreshOptions {
   /** The token endpoint's transport. Default the global fetch; a test injects a fake. */
   fetch?: GoogleTokenFetch;
   timeoutMs?: number;
+  /** Ends the request early (disconnect forgets a refresh in flight, #5571): it answers `refresh_unavailable`. */
+  signal?: AbortSignal;
 }
 
 /** A bearer token as it may go into an Authorization header: visible ASCII, no space. */
@@ -74,8 +76,12 @@ export async function refreshGoogleAccessToken(record: Pick<GoogleTokenRecord, "
   form.set("refresh_token", record.refreshToken);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const stop = () => controller.abort();
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop, { once: true });
   let response: Response | undefined;
   try {
+    if (controller.signal.aborted) return { ok: false, reason: "refresh_unavailable" };
     response = await (options.fetch ?? globalThis.fetch)(GOOGLE_TOKEN_ENDPOINT, {
       method: "POST", redirect: "error", signal: controller.signal,
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -102,6 +108,7 @@ export async function refreshGoogleAccessToken(record: Pick<GoogleTokenRecord, "
     return { ok: false, reason: "refresh_unavailable" };
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
     controller.abort();
     void response?.body?.cancel().catch(() => {});
   }

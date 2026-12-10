@@ -4583,9 +4583,15 @@ connected to show it:
 `recipient` is the identity of what the turn actually sends to (#5550), from
 one report of the turn's host inference relay: the backend, the one exact
 origin the relay forwards to, whatever the provider folders, and the billing
-class of the credential the relay holds there (`subscription` for a login,
-`api` for a key), which separates a subscription from an API key on the same
-origin. No profile stands in for it: the owner's billing override, which only
+class of what it sends there (`subscription` for a login, `api` for a key),
+which separates a subscription from an API key on the same origin. The class
+is that of the credential the relay's requests carry after configured header
+precedence (#5573), classified from each request's own credential resolution:
+a configured header that replaces a login with a key is `api`, a login sent
+only as a header is `subscription`, a credential that would send both has no
+class, so its turn runs with no recipient and its Google calls are refused,
+naming that credential, and pi's relays refuse a request whose
+credential changed shape or class during the turn. No profile stands in for it: the owner's billing override, which only
 prices runs, never changes it, and a resumed session that runs its saved model
 is named by that model's origin and credential, whatever profile its turn
 names. `unknown` is never named for a new warning; it remains valid only in
@@ -4594,7 +4600,13 @@ its Google calls are refused. A relay that reports a second, different origin
 or billing class leaves the turn with no recipient for good: a warning still
 open expires (`tool_resolution` `expired`, `expiryCause: "operation_cancelled"`,
 where the client asked for resolutions), a Proceed on it records nothing, and
-the call refuses `training_recipient_unknown`. `vendor` is the provider-policy name of a built-in
+the call refuses `training_recipient_unknown`; a confirmation that was being
+written when the recipient changed, or whose write or read-back failed, is
+removed; when its removal fails, the host reads the row back, and the refusal
+says it stays recorded only when the row is still there, and otherwise that
+nothing was recorded (the row is gone) or that it may remain recorded (it
+cannot be read back, or its write failed), for the recipient the card named
+(#5573). `vendor` is the provider-policy name of a built-in
 first-party origin (`anthropic`, `openai`, …), display only; it never takes
 part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
 Google account as the mailbox parser normalizes it. Bounds are
@@ -4618,11 +4630,14 @@ a withdrawal applies to the next call.
 Voice never shows the warning and never grants it, and nor does a turn whose
 authority lapsed or a turn with no owner's client connected: the card is not
 parked for a reconnect, the call is refused and a later call asks again. The
-card is delivered only while one of the owner's clients is still connected,
-and when the last one leaves while it is open it expires
-(`expiryCause: "operation_cancelled"`), is not redelivered on reconnect, and
-the call refuses `training_unconfirmed`. Any connected client of the owner
-counts: no `client_hello` capability says whether a connection shows cards. A
+card is first delivered only while one of the owner's clients is still
+connected; otherwise it expires at delivery (`expiryCause:
+"operation_cancelled"`) and the call refuses `training_unconfirmed`. Once
+delivered it is an approval like any other (#5573): when the owner's last
+client leaves it stays pending, it is redelivered when a client reconnects,
+and it expires with the turn (`training_unconfirmed`). Any connected client of
+the owner counts: no `client_hello` capability says whether a connection shows
+cards. A
 live conversation's task runs as typed work, so its warning shows on screen
 and only an on-screen Proceed grants it. A voice
 provider (`gpt-live`, `gemini-live`) is itself a recipient: a voice session
