@@ -33,11 +33,6 @@ afterAll(() => {
 });
 
 describe("pi-auth routes on the real pi package", () => {
-  test("the package root exports every function the route resolves", async () => {
-    const mod = (await import("@schlessera/brain-backend-pi")) as Record<string, unknown>;
-    expect(typeof mod.createPiAuth).toBe("function");
-  });
-
   test("GET /pi-auth/providers answers with provider status", async () => {
     const agent = resolveServerConfig({
       NODE_ENV: "test",

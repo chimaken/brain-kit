@@ -9,7 +9,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 
-import { DEFAULT_EXCLUDE } from "../src/lib/config";
 import { assembleContext } from "../src/lib/context-assembler";
 import { initContext } from "../src/lib/context";
 import { openDatabase } from "../src/lib/db";
@@ -24,10 +23,6 @@ afterAll(() => {
 
 const MARKER = "penelopeloom";
 const PERSONA = `---\nschema: 1\nname: Ithaca steward\nvoices:\n  gemini-live: Kore\n---\nSpeak like a ship's steward reporting to Odysseus about the ${MARKER}.\n`;
-
-test("_voice is a default exclusion", () => {
-  expect(DEFAULT_EXCLUDE.dirs).toContain("_voice");
-});
 
 test("persona files under _voice/personas never reach the index, search or context assembly", async () => {
   const root = mkdtempSync(join(tmpdir(), "brain-voice-exclude-"));

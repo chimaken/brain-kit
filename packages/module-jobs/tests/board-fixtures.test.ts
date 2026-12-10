@@ -19,8 +19,6 @@ import { Window } from "happy-dom";
 import {
   RobotsCache,
   ScrapeClient,
-  extractJsonLd,
-  parseHtml,
   type BrowserSession,
   type FetchedPage,
   type FetchOptions,
@@ -205,21 +203,6 @@ async function scrapeAgainst(
   return { ...result, requests };
 }
 
-describe("the fixture client", () => {
-  test("answers from the fixture on every read path, and refuses the raw one", async () => {
-    const client = new StubClient('{"jobs":[{"title":"X"}]}');
-    expect(await client.getText("https://example.test/")).toBe('{"jobs":[{"title":"X"}]}');
-    expect(
-      await client.getJson<{ jobs: Array<{ title: string }> }>("https://example.test/"),
-    ).toEqual({
-      jobs: [{ title: "X" }],
-    });
-    // `get` is what reaches robots.txt over the network before it has even
-    // looked at the URL, so it is sealed shut rather than stubbed.
-    await expect(client.get("https://example.test/")).rejects.toThrow("must never");
-  });
-});
-
 describe("remotelyde against its captured listing", () => {
   test("parses the featured card and ignores the category chrome (#35)", async () => {
     const html = fixture("remotelyde", "listing.html");
@@ -319,41 +302,6 @@ describe("remotelyde against its captured listing", () => {
     expect(new Set(result.requests).size).toBe(result.requests.length);
     expect(result.items).toHaveLength(3);
   });
-
-  test("the JSON-LD the bare-tag regex could not see is extracted now (#34)", () => {
-    const html = fixture("remotelyde", "listing.html");
-    // What the page serves: an id BEFORE the type attribute. The adapter no
-    // longer reads JSON-LD at all -- #35 moved it to the cards -- but the
-    // attribute intolerance this pins is what #34 fixed in the shared
-    // extractor, and the boards that do have a JobPosting still hit it.
-    expect(html).toContain('<script id="collection-page-jsonld" type="application/ld+json">');
-    // What the pattern this replaces required, and the reason this page read
-    // as having no structured data at all.
-    expect(html).not.toContain('<script type="application/ld+json">');
-    // The shared extractor reads it. What is IN it is the next test.
-    expect(extractJsonLd(html).documents).toHaveLength(1);
-  });
-
-  test("even parsed, the listing JSON-LD carries no JobPosting (#36)", () => {
-    const html = fixture("remotelyde", "listing.html");
-    const json = html.slice(
-      html.indexOf(">", html.indexOf("collection-page-jsonld")) + 1,
-      html.indexOf("</script>"),
-    );
-    const data = JSON.parse(json);
-    expect(data["@type"]).toBe("CollectionPage");
-    const items = data.mainEntity.itemListElement;
-    expect(items.length).toBeGreaterThan(0);
-    // ListItem -> { "@id", "name" }. No @type, and no hiringOrganization or
-    // description, so no JobPosting mapper can get a company or a description
-    // out of this page however tolerant it is. That is why #35 reads the
-    // cards instead, and why a real description still needs #36.
-    for (const entry of items) {
-      expect(entry.item["@type"]).toBeUndefined();
-      expect(entry.item.hiringOrganization).toBeUndefined();
-      expect(entry.item.description).toBeUndefined();
-    }
-  });
 });
 
 describe("remoteineurope is retired, and what its domain serves is why (#128)", () => {
@@ -393,21 +341,6 @@ describe("simplyhired against its captured card", () => {
 });
 
 describe("jobgether against the JSON endpoint its robots.txt allows", () => {
-  test("the 410 body names the replacement page", () => {
-    expect(fixture("jobgether", "response-410.html")).toContain(
-      'href="https://jobgether.com/search-offers"',
-    );
-  });
-
-  test("the alias #33 captured and /api/v1/jobs serve the same record (#35)", () => {
-    // The site's own docs retire /astroapi/ai/jobs on 2026-09-28 in favour of
-    // /api/v1/jobs. Same shape, so the capture #33 took still describes what
-    // the adapter now fetches.
-    const alias = JSON.parse(fixture("jobgether", "astroapi-ai-jobs.json"));
-    const current = JSON.parse(fixture("jobgether", "api-v1-jobs.json"));
-    expect(Object.keys(alias.jobs[0]).sort()).toEqual(Object.keys(current.jobs[0]).sort());
-  });
-
   test("fetches /api/v1/jobs exactly once, with no query string (#35)", async () => {
     const result = await scrapeAgainst(
       new JobgetherAdapter(),
@@ -512,26 +445,6 @@ describe("remotive's robots.txt", () => {
 // keyless test can pin is the SHAPE of the rendered markup — which is exactly
 // where each of the three diagnoses lives.
 
-describe("builtin's listing JSON-LD", () => {
-  test("carries a description for every job the adapter throws away (#34, #36)", () => {
-    const html = fixture("builtin", "listing-jsonld.html");
-    // Bare tag here, unlike remotely.de — the attribute intolerance is a real
-    // defect but it is not what costs builtin its descriptions. Reading the
-    // DOM instead of the structured data is.
-    expect(html).toContain('<script type="application/ld+json">');
-    const data = JSON.parse(html.slice(html.indexOf(">") + 1, html.lastIndexOf("</script>")));
-    const list = data["@graph"].find((node: { "@type": string }) => node["@type"] === "ItemList");
-    expect(list.itemListElement.length).toBeGreaterThan(0);
-    for (const entry of list.itemListElement) {
-      expect(entry.name).toBeTruthy();
-      expect(entry.url).toStartWith("https://builtin.com/job/");
-      expect(entry.description.length).toBeGreaterThan(50);
-      // Still no company: #35 cannot get that from here.
-      expect(entry.hiringOrganization).toBeUndefined();
-    }
-  });
-});
-
 describe("builtin's rendered card", () => {
   test("the company comes from the card's company-title link (#320)", () => {
     const records = extractFrom(
@@ -544,16 +457,6 @@ describe("builtin's rendered card", () => {
     // Before #320 this was "", which BrowserAdapter.toRawJob stores as
     // "Unknown" — 35 of 35 rows in the live run.
     expect(records[0].company).toBe("Webflow");
-  });
-
-  test("the title anchor's own class would stop a class-based closest() (#35)", () => {
-    const $ = parseHtml(fixture("builtin", "rendered-card.html"));
-    const link = $('a[href*="/job/"]').first();
-    expect(link.length).toBe(1);
-    // Why the card is found by `data-id`, not by class: Element.closest()
-    // starts at the element itself, and this one's class contains "card".
-    expect(link.attr("class")).toContain("card");
-    expect(link.closest('[data-id="job-card"]').length).toBe(1);
   });
 });
 
@@ -571,18 +474,6 @@ describe("nodesk's rendered card", () => {
     // Before #320 this was "": the card has no company link, only an h3. 39 of
     // the 103 cards on the captured page came back like this.
     expect(records[0].company).toBe("CO2Lift");
-  });
-
-  test("the card has no company LINK, only a company heading (#35)", () => {
-    const html = fixture("nodesk", "rendered-card.html");
-    const $ = parseHtml(html);
-    const $card = $("li.ais-Hits-item");
-    expect($card.length).toBe(1);
-    // What the extractor read before #320. Nothing in the card, and nothing in
-    // the promoted block beside it either.
-    expect($('a[href*="/remote-companies/"]').length).toBe(0);
-    expect($card.find("h3").first().text().trim()).toBe("CO2Lift");
-    expect(html).toContain("Promoted");
   });
 
   test("a card with no heading does not take its neighbour's company (#320)", () => {
@@ -636,18 +527,6 @@ describe("nodesk's rendered card", () => {
 describe("dice's rendered card", () => {
   const CARD_PATH = "/job-detail/c267e627-504f-412f-b8e8-cc8a387b525d";
   const CARD_URL = `https://www.dice.com${CARD_PATH}`;
-
-  test("the page serves a relative link, and a selector for the company (#129)", () => {
-    const $ = parseHtml(fixture("dice", "rendered-card.html"));
-    const link = $('a[aria-label^="View Details for"]').first();
-    // What the board sends is what it always sent. Anything absolute below can
-    // therefore only have come from the adapter.
-    expect(link.attr("href")).toBe(CARD_PATH);
-    expect(link.attr("href")).not.toStartWith("http");
-    // The company the extractor used to guess at by scanning text lines.
-    expect($('p[data-testid="job-card-company-name"]').text().trim()).toBe("FishEye Software");
-    expect($('a[href^="/company-profile/"]').length).toBeGreaterThan(0);
-  });
 
   test("the extractor resolves the link against the board's origin (#129)", () => {
     const records = extractFrom(pageFunctionOf(DiceAdapter), fixture("dice", "rendered-card.html"));

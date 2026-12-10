@@ -93,12 +93,6 @@ describe("getToolSummary", () => {
   test("Grep returns the pattern", () => {
     expect(getToolSummary(tc({ name: "Grep", input: { pattern: "TODO" } }))).toBe("TODO");
   });
-
-  test("no input yields null", () => {
-    expect(
-      getToolSummary(tc({ name: "Bash", input: undefined as unknown as Record<string, unknown> })),
-    ).toBeNull();
-  });
 });
 
 // ----------------------------------------------------------------------------

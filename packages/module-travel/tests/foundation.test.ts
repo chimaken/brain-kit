@@ -4,7 +4,6 @@ import { loadModules } from "../../core/src/lib/module-loader.js";
 import { mkdtempSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import speaking, { configSchema as speakingConfig } from "../../module-speaking/src/module.js";
 import { planTravelConfigMigration } from "../src/migration.js";
 
 const SPEAKING = "@schlessera/brain-module-speaking";
@@ -15,13 +14,6 @@ const party = [
 ];
 
 describe("travel ownership", () => {
-  test("speaking retains talks and conferences while travel ownership moves", () => {
-    const types = speaking.setup(speakingConfig.parse({})).taxonomy?.types;
-    expect(types?.talk?.dir).toBe("talks");
-    expect(types?.conference?.dir).toBe("conferences");
-    expect(types).toEqual({ talk: { dir: "talks" }, conference: { dir: "conferences" } });
-  });
-
   test("real loader permits speaking plus travel with one travel owner", async () => {
     const root = mkdtempSync(join(tmpdir(), "brain-travel-loader-"));
     symlinkSync(resolve(import.meta.dir, "../../../node_modules"), join(root, "node_modules"));

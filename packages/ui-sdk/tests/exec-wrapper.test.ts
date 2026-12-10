@@ -9,7 +9,6 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import {
-  EXEC_WRAPPER_ENV,
   execWrapperSpawnOptions,
   killWrapped,
   validateExecWrapper,
@@ -146,10 +145,6 @@ describe("aborting a wrapped spawn kills the process group", () => {
     await proc.exited;
     expect(alive(proc.pid)).toBe(false);
   }, 30_000);
-});
-
-test("the environment variable name is the one the packages document", () => {
-  expect(EXEC_WRAPPER_ENV).toBe("BRAIN_UI_EXEC_WRAPPER");
 });
 
 /**

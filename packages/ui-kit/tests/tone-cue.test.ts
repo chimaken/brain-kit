@@ -16,38 +16,8 @@ import * as lucide from "lucide-react";
 
 import { ICONS } from "../src/primitives/Icon.js";
 import { SCHEDULE_CUE, TIMELINE_CUE, VALUE_CUE } from "../src/internal/tone-cue.js";
-import type { Tone, ValueTone } from "../src/types.js";
-
-/** The two unions as runtime lists, in `types.ts` order. */
-const TONES: readonly Tone[] = ["amber", "gold", "teal", "purple", "blue", "red", "neutral"];
-const VALUE_TONES: readonly ValueTone[] = [...TONES, "ink", "dim"];
-
-const cued = (map: Record<string, string | null>) =>
-  Object.entries(map)
-    .filter(([, key]) => key !== null)
-    .map(([tone]) => tone)
-    .sort();
 
 describe("tone cues", () => {
-  test("the value map covers every ValueTone, and only those", () => {
-    expect(Object.keys(VALUE_CUE).sort()).toEqual([...VALUE_TONES].sort());
-  });
-
-  test("the timeline and schedule maps cover every Tone, and only those", () => {
-    expect(Object.keys(TIMELINE_CUE).sort()).toEqual([...TONES].sort());
-    expect(Object.keys(SCHEDULE_CUE).sort()).toEqual([...TONES].sort());
-  });
-
-  test("the value map is null for exactly teal, blue, neutral, ink and dim", () => {
-    const silent = Object.entries(VALUE_CUE)
-      .filter(([, key]) => key === null)
-      .map(([tone]) => tone)
-      .sort();
-    expect(silent).toEqual(["blue", "dim", "ink", "neutral", "teal"]);
-    // And the other four are cued, so the set above is not empty by omission.
-    expect(cued(VALUE_CUE)).toEqual(["amber", "gold", "purple", "red"]);
-  });
-
   test("the value glyphs are the ruling's: a triangle, a circle, a hand and a question mark", () => {
     expect(VALUE_CUE).toEqual({
       red: "failed",

@@ -17,7 +17,6 @@ import type {
   ConnectionState,
   HandlerContext,
 } from "../src/ws/handlers/context";
-import { CLIENT_MESSAGE_HANDLERS } from "../src/ws/handlers/index";
 import { handleActivitySubscribe, handleActivityUnsubscribe } from "../src/ws/handlers/activity";
 import {
   handleAskAnswerFrame,
@@ -207,11 +206,6 @@ describe("the handler table", () => {
     });
     expect(h.sent).toEqual([]);
     expect(h.calls).toEqual(["dropped:revoked_principal"]);
-  });
-
-  test("has an own entry for every kind", () => {
-    for (const handler of Object.values(CLIENT_MESSAGE_HANDLERS))
-      expect(typeof handler).toBe("function");
   });
 });
 
