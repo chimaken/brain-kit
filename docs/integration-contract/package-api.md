@@ -1039,14 +1039,66 @@ list of reversible Google call decisions. It takes `GoogleJournalCallsProps`:
 from the operation. Tainted allowed or approved rows recommend review;
 declined and refused rows do not. Truncation names the first 1,000 rows and
 the retained governance records. The component inherits its surrounding
-journal's typography and makes no claim of external completion or available
-undo. No SDK dependency, client, store, or callbacks are involved.
+journal's typography and makes no claim of external completion. Without
+`onUndo` it makes no claim of available undo either; with it, Undo follows
+"Gmail undo in the turn journal" below. No SDK dependency, client or store is
+involved, and `onUndo` is its only callback.
 
 `googleOperationWords(operation: string)` returns `{ text: string; mono?:
 string }`: Gmail label change, draft save, send and trash have known words
 (draft delete left the catalog, #4214); unknown operations return `Google call` with the operation id
 in `mono`. The helper also serves the host's outward receipts. This is an
 additive package API; no tool or wire contract changes.
+
+## Gmail undo in the turn journal (additive, #4217)
+
+The owner's Undo of a reversible Gmail write, drawn in the turn journal. The
+routes it reads and posts are in
+[the HTTP component](http.md#gmail-undo-additive-4217). Every addition below is
+additive; nothing existing changes shape.
+
+`@schlessera/brain-ui-kit`:
+
+- `GoogleJournalCallsProps` gains optional `onUndo(inverseId) =>
+  Promise<void>`, and `GoogleJournalCall` optional `undo: GoogleCallUndo`
+  (`{ inverseId, available, reason: GoogleUndoReason | null, refusal? }`).
+  Without `onUndo` the list draws what it drew before. With it, a row whose
+  `undo.available` is true offers Undo, named "Undo this" and the operation's
+  words; a row without a live undo shows `GOOGLE_UNDO_WORDS[reason]`; a
+  `refusal` is drawn under its row as worded.
+- `GoogleUndoControl` (`GoogleUndoControlProps`: `undo`, `operationWords`,
+  `onUndo`; `packages/ui-kit/src/google/GoogleUndoControl.tsx`) is that Undo
+  line on its own. `GoogleUndoScope` (`GoogleUndoScopeProps`: `children`,
+  optional `gap`) gives every Undo inside it one request hold and one status
+  region: one undo runs at a time across everything in the scope, each Undo
+  held until the promise its press returned settles. A `GoogleJournalCalls`
+  outside any scope keeps a scope of its own.
+- `GoogleOutwardReceipt` (`GoogleOutwardReceiptProps`: `operation`, `target`,
+  `decision` `"policy_allowed" | "approved" | "declined" | "refused"`,
+  optional `undo` and `onUndo`) draws one Google receipt among the outward
+  actions, inside the host's list item, in the words the outward rows used,
+  and its Undo in the reversible rows' column. `GOOGLE_OUTWARD_UNDO_NOTE` is
+  the outward section's sentence for that exception.
+- `GoogleUnknownChanges` (`GoogleUnknownChangesProps`: `changes:
+  GoogleUnknownChange[]`, optional `headingLevel`) lists the Gmail changes
+  whose outcome is unknown, with the messages and drafts each may have
+  touched and their count (`googleUnknownCount`); nothing in it is pressable.
+
+`@schlessera/brain-ui-sdk/protocol` exports the routes' shapes:
+`GoogleUndoListing`, `GoogleUndoEntry`, `GoogleUndoUnknownChange`,
+`GoogleUndoResult` and `GoogleUndoReason`
+(`GoogleUndoListing`, `packages/ui-sdk/src/turn-journal.ts`).
+`JournalGoogleAction.undoAvailable` stays the literal `false`: availability
+comes from the listing only.
+
+`@schlessera/brain-ui-react` adds no export name. `BrainApi`
+(`listGoogleInverses`, `packages/ui-react/src/lib/api-client.ts`) gains
+`listGoogleInverses(sessionId, signal?)`, resolving a `GoogleUndoListing`,
+and `undoGoogleInverse(sessionId, inverseId)`, resolving a
+`GoogleUndoResult`; neither checks the answer. The turn journal reads the
+listing when it shows a Google row, joins each entry to its row by `callId`
+(a reversible call's `callId`, or a Google receipt's `google.callId`), and
+reads it again after every undo.
 
 ## UI-kit enlarge icon (additive #3397)
 

@@ -13,7 +13,9 @@ import { TurnJournal } from "../../src/components/chat/turn-journal.js";
 
 // The turn journal's two Google classes (#4216) under the consumer stylesheet
 // alone (`@schlessera/brain-ui-react/styles.css`), the only CSS a ui-react host
-// loads: the kit list's rhythm must come from the kit tokens it imports.
+// loads: the kit list's rhythm must come from the kit tokens it imports. The
+// host lists a live undo for one reversible call and for the escalated draft
+// update's receipt (#4217), so an Undo sits in each list.
 const turnId = "odysseus-journal",
   draft = "r-8f2c41d9e0b7a6c5",
   at = Date.UTC(2026, 6, 12);
@@ -116,6 +118,24 @@ const details: TurnJournalDetails = {
   ],
 };
 
+const undo = (callId: string, inverseId: string, operation: string) => ({
+  inverseId,
+  callId,
+  turnId,
+  operation,
+  createdAt: at,
+  expiresAt: at + 7 * 86_400_000,
+  undo: { available: true, reason: null },
+});
+const inverses = {
+  inverses: [
+    undo("call-11", "inv-11", "gmail.modify"),
+    undo("call-24", "inv-24", "gmail.draft.save"),
+  ],
+  truncated: false,
+  unknown: { count: 0, changes: [] },
+};
+
 let renderer: Root | undefined,
   root: BrainUiRoot | undefined,
   host: HTMLDivElement | undefined,
@@ -155,6 +175,7 @@ for (const width of [320, 1280])
         request: async (input) => {
           const path = new URL(String(input), location.href).pathname;
           requests.push(path);
+          if (path === "/api/sessions/ithaca/google/inverses") return Response.json(inverses);
           if (path.endsWith("/journal")) return Response.json(details);
           if (path.endsWith("/plan")) return Response.json({ turnId, action: "revert", paths: [] });
           if (path.endsWith("/revert")) return Response.json({ receipt: null });
@@ -179,7 +200,7 @@ for (const width of [320, 1280])
         ),
       );
       await userEvent.click(page.getByRole("button", { name: /changed file/ }));
-      await expect.poll(() => host!.querySelector("[data-google-journal-calls]")).not.toBeNull();
+      await expect.poll(() => host!.querySelectorAll("[data-google-undo]").length).toBe(2);
       const section = host.querySelector<HTMLElement>("[data-google-journal-calls]")!,
         list = section.querySelector<HTMLElement>("ul")!;
       const outward = [...host.querySelectorAll("h3")]
@@ -205,8 +226,13 @@ for (const width of [320, 1280])
       ).toEqual([
         `Gmail send · Approved · ${draft}`,
         "Gmail trash · Refused",
-        `Gmail draft save · Approved · ${longestDraft}`,
+        `Gmail draft save · Approved · ${longestDraft}Undo`,
       ]);
+      for (const button of host.querySelectorAll<HTMLElement>("[data-google-undo] [role='button']"))
+        expect(
+          button.getBoundingClientRect().right,
+          `${button.getAttribute("aria-label")} fits its row`,
+        ).toBeLessThanOrEqual(button.closest("li")!.getBoundingClientRect().right + 1);
       const ids = [...outward.querySelectorAll<HTMLElement>("[data-google-journal-target]")];
       expect(ids.map((id) => id.textContent)).toEqual([draft, longestDraft]);
       for (const id of ids) {
@@ -239,6 +265,8 @@ for (const width of [320, 1280])
         element: host,
         path: `../../.vitest-attachments/turn-journal-google/journal-${theme}-${width}.png`,
       });
-      expect(requests.filter((path) => !/\/(journal|plan|revert)$/.test(path))).toEqual([]);
+      expect(
+        requests.filter((path) => !/\/(journal|plan|revert|google\/inverses)$/.test(path)),
+      ).toEqual([]);
     });
   }

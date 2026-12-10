@@ -209,6 +209,11 @@ export "." (./src/index.ts)
   type GeoCoords
   type GeoRequestOptions
   type GithubApprovalDisplay
+  type GoogleUndoEntry
+  type GoogleUndoListing
+  type GoogleUndoReason
+  type GoogleUndoResult
+  type GoogleUndoUnknownChange
   type GovernedStatus
   type GovernedUnavailableReason
   type GraphBrokenLink
@@ -1052,6 +1057,11 @@ export "./client" (./src/client/index.ts)
   type GoogleTrainingModelRecipient
   type GoogleTrainingRecipient
   type GoogleTrainingWarning
+  type GoogleUndoEntry
+  type GoogleUndoListing
+  type GoogleUndoReason
+  type GoogleUndoResult
+  type GoogleUndoUnknownChange
   type GoogleView
   type GoogleWriteSuccess
   type GovernedStatus
@@ -2029,6 +2039,11 @@ export "./protocol" (./src/protocol.ts)
   type GeoCoords
   type GeoRequestOptions
   type GithubApprovalDisplay
+  type GoogleUndoEntry
+  type GoogleUndoListing
+  type GoogleUndoReason
+  type GoogleUndoResult
+  type GoogleUndoUnknownChange
   type GovernedStatus
   type GovernedUnavailableReason
   type GraphBrokenLink
@@ -3162,6 +3177,11 @@ export "./server" (./src/server/index.ts)
   type GoogleTrainingModelRecipient
   type GoogleTrainingRecipient
   type GoogleTrainingWarning
+  type GoogleUndoEntry
+  type GoogleUndoListing
+  type GoogleUndoReason
+  type GoogleUndoResult
+  type GoogleUndoUnknownChange
   type GoogleView
   type GoogleWriteSuccess
   type GovernedStatus
@@ -13713,6 +13733,63 @@ signatures (every public export and the types it is made of)
     export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
   GoogleTrainingWarning (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEMA>;
+  GoogleUndoEntry (packages/ui-sdk/src/turn-journal.ts)
+    export interface GoogleUndoEntry {
+        inverseId: string;
+        callId: string;
+        turnId: string;
+        operation: string;
+        createdAt: number;
+        expiresAt: number;
+        undo: {
+            available: boolean;
+            reason: GoogleUndoReason | null;
+        };
+    }
+  GoogleUndoListing (packages/ui-sdk/src/turn-journal.ts)
+    export interface GoogleUndoListing {
+        inverses: GoogleUndoEntry[];
+        truncated: boolean;
+        unknown: {
+            count: number;
+            changes: GoogleUndoUnknownChange[];
+        };
+    }
+  GoogleUndoReason (packages/ui-sdk/src/turn-journal.ts)
+    export type GoogleUndoReason = "undo_running" | "undone" | "undone_partly" | "outcome_unknown" | "undo_outcome_unknown" | "expired" | "write_in_progress" | "draft_cannot_be_deleted" | "undo_would_clear" | "snapshot_not_restorable" | "nothing_to_undo" | "record_unreadable";
+  GoogleUndoResult (packages/ui-sdk/src/turn-journal.ts)
+    export type GoogleUndoResult = {
+        ok: true;
+        inverseId: string;
+        operation: string;
+        restored: string[];
+    } | {
+        ok: false;
+        inverseId: string;
+        error: {
+            code: string;
+            reason: string | null;
+            message: string;
+        };
+        partial?: {
+            restored: string[];
+            unchanged: string[];
+        };
+        mayHaveChanged?: GoogleUndoUnknownChange;
+    };
+  GoogleUndoUnknownChange (packages/ui-sdk/src/turn-journal.ts)
+    export interface GoogleUndoUnknownChange {
+        inverseId: string;
+        callId: string;
+        turnId: string;
+        operation: string;
+        cause: "write" | "undo";
+        expired: boolean;
+        messageIds: string[];
+        draftIds: string[];
+        unnamedDraft: boolean;
+        count: number;
+    }
   GoogleView (packages/common/src/google/catalog.ts)
     export type GoogleView = (typeof GOOGLE_VIEWS)[number];
   GoogleWriteSuccess (packages/ui-sdk/src/tool-contracts/google.ts)

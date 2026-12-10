@@ -1992,6 +1992,10 @@ scoped 503.
 | `GET /api/sessions/:id/google/inverses` | none | `{ inverses: [{ inverseId, callId, turnId, operation, createdAt, expiresAt, undo: { available, reason } }], truncated, unknown: { count, changes: [{ inverseId, callId, turnId, operation, cause, expired, messageIds, draftIds, unnamedDraft, count }] } }` |
 | `POST /api/sessions/:id/google/inverses/undo` | strict JSON `{ inverseId: string }` | `{ ok: true, inverseId, operation, restored }` or `{ ok: false, inverseId, error: { code, reason, message }, partial?: { restored, unchanged }, mayHaveChanged?: <an unknown change> }`, HTTP 200 either way; malformed input is 400 |
 
+`@schlessera/brain-ui-sdk/protocol` names the two responses `GoogleUndoListing`
+and `GoogleUndoResult`, and `@schlessera/brain-ui-react`'s `BrainApi` calls the
+routes ([package API](package-api.md#gmail-undo-in-the-turn-journal-additive-4217)).
+
 `callId` joins an inverse to its journal row (`googleActions[].callId`, or the
 `google.callId` of a `google_write` outward row: an update of a draft brain-kit
 did not create is irreversible on its card, and keeps its snapshot). Times are

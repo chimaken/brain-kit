@@ -593,6 +593,17 @@ export {
   type GoogleUnknownChangesProps,
 } from "./google/GoogleUnknownChanges.js";
 export {
+  GoogleUndoControl,
+  GoogleUndoScope,
+  type GoogleUndoControlProps,
+  type GoogleUndoScopeProps,
+} from "./google/GoogleUndoControl.js";
+export {
+  GOOGLE_OUTWARD_UNDO_NOTE,
+  GoogleOutwardReceipt,
+  type GoogleOutwardReceiptProps,
+} from "./google/GoogleOutwardReceipt.js";
+export {
   googleActionWords,
   type GoogleHostTime,
   type GoogleStandingAction,

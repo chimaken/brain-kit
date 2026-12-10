@@ -137,6 +137,90 @@ export interface JournalGoogleAction {
   undoAvailable: false;
 }
 
+/**
+ * Why a recorded Gmail inverse offers no Undo now (#4217): its undo is
+ * running or done (`undone_partly` when Gmail stopped it part way), the
+ * change's own outcome is unknown or an undo of it may have run, it expired,
+ * its write has not settled, or it can never run (a draft create Gmail
+ * cannot delete, an update whose undo would have to empty a field, a
+ * snapshot Gmail would not take back, a modify that changed nothing, an
+ * unreadable record).
+ */
+export type GoogleUndoReason =
+  | "undo_running"
+  | "undone"
+  | "undone_partly"
+  | "outcome_unknown"
+  | "undo_outcome_unknown"
+  | "expired"
+  | "write_in_progress"
+  | "draft_cannot_be_deleted"
+  | "undo_would_clear"
+  | "snapshot_not_restorable"
+  | "nothing_to_undo"
+  | "record_unreadable";
+
+/**
+ * One recorded Gmail inverse of a chat (#4217). `callId` joins it to its
+ * journal row: a reversible call's `JournalGoogleAction.callId`, or the
+ * `google.callId` of a `google_write` outward receipt (an update of a draft
+ * brain-kit did not create keeps its snapshot). Availability is the host's
+ * word here, never `JournalGoogleAction.undoAvailable`.
+ */
+export interface GoogleUndoEntry {
+  inverseId: string;
+  callId: string;
+  turnId: string;
+  operation: string;
+  /** Epoch milliseconds. */
+  createdAt: number;
+  expiresAt: number;
+  /** `reason` is null exactly when `available` is true. */
+  undo: { available: boolean; reason: GoogleUndoReason | null };
+}
+
+/** A Gmail write, or an undo of one, whose outcome is unknown: what may have changed (#4217, #5577). */
+export interface GoogleUndoUnknownChange {
+  inverseId: string;
+  callId: string;
+  turnId: string;
+  operation: string;
+  /** `write`: the change's own outcome is unknown; `undo`: an undo of it may have run. */
+  cause: "write" | "undo";
+  /** Past its seven days: kept as the record, never run. */
+  expired: boolean;
+  messageIds: string[];
+  draftIds: string[];
+  /** A new draft Google may hold whose id never came back. */
+  unnamedDraft: boolean;
+  /** Messages and drafts, the unnamed one included. */
+  count: number;
+}
+
+/** `GET /api/sessions/:id/google/inverses`: one owned chat's recorded inverses for its journal (#4217). */
+export interface GoogleUndoListing {
+  /** The newest 1,000, oldest first. */
+  inverses: GoogleUndoEntry[];
+  /** More remain. */
+  truncated: boolean;
+  /** Every change of the chat whose outcome is unknown, expired ones included; `count` is the sum. */
+  unknown: { count: number; changes: GoogleUndoUnknownChange[] };
+}
+
+/** `POST /api/sessions/:id/google/inverses/undo`: one undo's result, HTTP 200 whether it ran or was refused (#4217). */
+export type GoogleUndoResult =
+  | { ok: true; inverseId: string; operation: string; restored: string[] }
+  | {
+      ok: false;
+      inverseId: string;
+      /** `message` says what changed, or why nothing ran, in the owner's words. */
+      error: { code: string; reason: string | null; message: string };
+      /** Reached Google, then stopped: what it restored and what it left. The inverse is used. */
+      partial?: { restored: string[]; unchanged: string[] };
+      /** The outcome is unknown, the change's or this undo's: what may have changed. */
+      mayHaveChanged?: GoogleUndoUnknownChange;
+    };
+
 /** One checkout's endpoint evidence, retained with its turn, never sent to a provider. */
 export interface CodeChangeReceipt {
   checkout: string;

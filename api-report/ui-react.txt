@@ -1347,6 +1347,7 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<HygieneReviewRead>;
         hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) => Promise<HygienePreviewResponse>;
         hygieneReview: () => Promise<HygieneReviewRead>;
+        listGoogleInverses: (sessionId: string, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").GoogleUndoListing>;
         listGoogleReadGrants: (sessionId: string) => Promise<{
             grants: import("../stores/chat-state.js").GoogleReadGrantRow[];
         }>;
@@ -2165,6 +2166,7 @@ signatures (every public export and the types it is made of)
         }>;
         turnRevertPlan: (sessionId: string, turnId: string, action?: "restore" | "revert", signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").TurnRevertPlan>;
         turnRevertReceipt: (sessionId: string, turnId: string, operationId: string, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").TurnRevertReceipt>;
+        undoGoogleInverse: (sessionId: string, inverseId: string) => Promise<import("@schlessera/brain-ui-sdk").GoogleUndoResult>;
         updateLivePersona: (id: string, request: LivePersonaUpdateRequest) => Promise<LivePersona>;
         voiceKeyterms: () => Promise<VoiceKeytermsResponse>;
         voiceOverrides: (signal?: AbortSignal) => Promise<{
@@ -2526,6 +2528,7 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
         hygienePreview: (request: import("@schlessera/brain-ui-sdk").HygienePreviewRequest, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").HygienePreviewResponse>;
         hygieneReview: () => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
+        listGoogleInverses: (sessionId: string, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").GoogleUndoListing>;
         listGoogleReadGrants: (sessionId: string) => Promise<{
             grants: import("./stores/chat-state.js").GoogleReadGrantRow[];
         }>;
@@ -3344,6 +3347,7 @@ signatures (every public export and the types it is made of)
         }>;
         turnRevertPlan: (sessionId: string, turnId: string, action?: "restore" | "revert", signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").TurnRevertPlan>;
         turnRevertReceipt: (sessionId: string, turnId: string, operationId: string, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").TurnRevertReceipt>;
+        undoGoogleInverse: (sessionId: string, inverseId: string) => Promise<import("@schlessera/brain-ui-sdk").GoogleUndoResult>;
         updateLivePersona: (id: string, request: import("@schlessera/brain-ui-sdk").LivePersonaUpdateRequest) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         voiceKeyterms: () => Promise<import("@schlessera/brain-ui-sdk").VoiceKeytermsResponse>;
         voiceOverrides: (signal?: AbortSignal) => Promise<{

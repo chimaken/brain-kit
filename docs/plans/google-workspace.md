@@ -820,8 +820,8 @@ full text will be committed and pushed and that disconnect cannot remove it
 than asked.
 
 **Journal.** Every Google call with its effect class. Irreversible calls sit with
-the outward receipts; reversible calls show Undo once undo ships and while the
-inverse is live. Session allowances and read grants are listed on the session.
+the outward receipts; reversible calls show Undo while the inverse is live, and
+so does an escalated draft update's receipt (#4217). Session allowances and read grants are listed on the session.
 
 **Settings.** A Google panel: the connected account and any revocation, granted
 scopes against what the policy needs, the catalog check, remembered approvals

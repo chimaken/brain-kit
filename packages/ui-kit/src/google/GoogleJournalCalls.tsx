@@ -1,35 +1,18 @@
 import type { CSSProperties } from "react";
 
-import { Button } from "../primitives/Button.js";
-import { accent, color } from "../tokens.js";
-import { RequestScope, useRequestHold } from "./shared.js";
+import { color } from "../tokens.js";
+import {
+  GoogleUndoControl,
+  GoogleUndoScope,
+  useGoogleUndoScope,
+  type GoogleCallUndo,
+} from "./GoogleUndoControl.js";
 
-/** Why a recorded change offers no Undo now, as the host lists it (#4217). */
-export type GoogleUndoReason =
-  | "undo_running"
-  | "undone"
-  | "undone_partly"
-  | "outcome_unknown"
-  | "undo_outcome_unknown"
-  | "expired"
-  | "write_in_progress"
-  | "draft_cannot_be_deleted"
-  | "undo_would_clear"
-  | "snapshot_not_restorable"
-  | "nothing_to_undo"
-  | "record_unreadable";
-
-/** One reversible call's undo, as the host lists it (#4217). */
-export interface GoogleCallUndo {
-  /** The recorded inverse the Undo request names. */
-  inverseId: string;
-  /** Whether Undo runs now: the host's word, never computed here. */
-  available: boolean;
-  /** Why not, when it does not. */
-  reason: GoogleUndoReason | null;
-  /** The last Undo's refusal on this screen: the host's explanation, shown under the row. */
-  refusal?: string | null;
-}
+export {
+  GOOGLE_UNDO_WORDS,
+  type GoogleCallUndo,
+  type GoogleUndoReason,
+} from "./GoogleUndoControl.js";
 
 export interface GoogleJournalCall {
   /** Row key. */
@@ -95,53 +78,25 @@ function decisionWords(call: GoogleJournalCall): string {
   }
 }
 
-/** What a row without a live Undo says instead, by the host's reason. */
-export const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>> = Object.freeze({
-  undo_running: "Undo running…",
-  undone: "Undone",
-  undone_partly: "Partly undone. Gmail stopped it before every message was restored.",
-  outcome_unknown: "No undo: whether this change happened is unknown. Check it in Gmail.",
-  undo_outcome_unknown: "An undo may have run. Check it in Gmail; it will not run again.",
-  expired: "Undo expired after seven days.",
-  write_in_progress: "Undo is available once this change settles.",
-  draft_cannot_be_deleted: "No undo: Gmail gives Brain no way to delete a draft.",
-  undo_would_clear: "No undo: Gmail cannot empty a field this update filled.",
-  snapshot_not_restorable: "No undo: Gmail would not take the earlier draft back.",
-  nothing_to_undo: "Nothing to undo: Gmail already held this change.",
-  record_unreadable: "No undo: its record cannot be read.",
-});
-
 const INTRO =
   "These record each decision, not that Google applied it. Brain recorded how to reverse each admitted change, but restoring local files does not reverse them.";
 
 // Ids take `.bk-google-mono-id` from components.css, which the journal's outward
 // receipts share; a ui-react host loads that file and no kit inline style.
 const NOTE: CSSProperties = { margin: "8px 0 0", color: color.inkMute };
-const UNDO_LINE: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  flexWrap: "wrap",
-  gap: 8,
-  marginTop: 4,
-  minWidth: 0,
-};
-const REFUSAL: CSSProperties = {
-  display: "block",
-  marginTop: 4,
-  color: accent.gold.ink,
-  overflowWrap: "anywhere",
-};
-
 /**
  * Reversible admission receipts, inheriting the surrounding journal's type.
  *
- * With `onUndo` (#4217), a row whose call has a live undo offers Undo, and
- * one without says why in the host's terms (undone, expired, unknown, a draft
- * Gmail cannot delete). One undo at a time (`useRequestHold`): a gesture
- * calls `onUndo` once, and every Undo then holds, focusable and announced as
- * unavailable, until the promise it returned settles; the one running reads
- * Undoing…, and the list's status region says so once. A refusal the host
- * passes back is shown under its row, as the host worded it.
+ * With `onUndo` (#4217), a row whose call has a live undo offers Undo
+ * (`GoogleUndoControl`), and one without says why in the host's terms
+ * (undone, expired, unknown, a draft Gmail cannot delete). One undo at a
+ * time: a gesture calls `onUndo` once, and every Undo then holds, focusable
+ * and announced as unavailable, until the promise it returned settles; the
+ * one running reads Undoing…, and one status region says so once. Inside a
+ * `GoogleUndoScope` the list shares that scope's hold and status region with
+ * every other Undo in it (the journal's outward receipts); alone, it keeps a
+ * scope of its own. A refusal the host passes back is shown under its row,
+ * as the host worded it.
  */
 export function GoogleJournalCalls({
   calls,
@@ -149,7 +104,7 @@ export function GoogleJournalCalls({
   headingLevel = 3,
   onUndo,
 }: GoogleJournalCallsProps) {
-  const request = useRequestHold<string>();
+  const scope = useGoogleUndoScope();
   if (calls.length === 0) return null;
   const Heading = `h${headingLevel}` as "h2" | "h3" | "h4";
   const list = (
@@ -187,34 +142,7 @@ export function GoogleJournalCalls({
               </span>
             ) : null}
             {undo ? (
-              <span
-                data-google-undo={undo.available ? "available" : (undo.reason ?? "unavailable")}
-                style={UNDO_LINE}
-              >
-                {undo.available ? (
-                  <Button
-                    label={request.held === undo.inverseId ? "Undoing…" : "Undo"}
-                    ariaLabel={`Undo this ${words.text}`}
-                    ariaDisabled={request.held !== null}
-                    tone="ghost"
-                    size="sm"
-                    block={false}
-                    reach
-                    onClick={() => {
-                      request.hold(undo.inverseId, () => onUndo!(undo.inverseId));
-                    }}
-                  />
-                ) : (
-                  <span data-google-undo-state="" style={{ color: color.inkMute }}>
-                    {undo.reason ? GOOGLE_UNDO_WORDS[undo.reason] : "No undo."}
-                  </span>
-                )}
-              </span>
-            ) : null}
-            {undo?.refusal ? (
-              <span data-google-undo-refusal="" style={REFUSAL}>
-                {undo.refusal}
-              </span>
+              <GoogleUndoControl undo={undo} operationWords={words.text} onUndo={onUndo!} />
             ) : null}
           </li>
         );
@@ -231,9 +159,7 @@ export function GoogleJournalCalls({
           <p style={{ margin: "8px 0 0" }}>
             {INTRO} Undo reverses one in Gmail, once, within seven days.
           </p>
-          <RequestScope running={request.held !== null ? "Undoing…" : null} gap={0}>
-            {list}
-          </RequestScope>
+          {scope ? list : <GoogleUndoScope>{list}</GoogleUndoScope>}
         </>
       ) : (
         <>
