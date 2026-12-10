@@ -7,6 +7,7 @@ import { expect, within } from "storybook/test";
 
 import type { GoogleAllowanceListProps, GoogleApprovalListProps, GoogleHostTime, GoogleStandingAction } from "../../src/index.js";
 import { accent } from "../../src/tokens.js";
+import { hiddenFromScreenReaders } from "../../tests/_status-region.js";
 import { viewportAt } from "../_viewports.js";
 
 /* ── Widths ───────────────────────────────────────────────────────────── */
@@ -232,17 +233,41 @@ export async function failedRead(list: List, claims: { failed: string; detail: s
 
 /**
  * The list's one status region (#4212 round 3), mounted for the list's whole
- * life: polite by its role, never an alert. It holds the failed read's drawn
- * words and is empty in every other state, so a failed read reached again is
- * a change inside a watched region and loading announces nothing.
+ * life: polite by its role, never an alert, and one a screen reader meets
+ * (#5584): not `hidden`, not under `aria-hidden`, not removed by its style.
+ * It holds the failed read's drawn words, after the running words while a
+ * request runs (`announcesRequest`), and is empty otherwise, so a failed read
+ * reached again is a change inside a watched region and loading announces
+ * nothing. Counted by role in the markup, not in the accessibility tree, so
+ * a region hidden from it is found and named rather than missed.
  */
 export async function statusRegion(list: List): Promise<HTMLElement> {
-  const regions = within(list).queryAllByRole("status");
+  const regions = [...list.querySelectorAll<HTMLElement>("[role='status']")];
   await expect(regions, "one status region").toHaveLength(1);
   const region = regions[0]!;
+  await expect(hiddenFromScreenReaders(region), "a screen reader meets the region: not hidden, aria-hidden or removed by its style").toBeNull();
   await expect(region.getAttribute("aria-live"), "polite by its role, never assertive").toBeNull();
   await expect(region.closest("[role='alert']"), "never inside an alert").toBeNull();
   return region;
+}
+
+/**
+ * A list's revoke or end as a screen reader meets it (#5584): while one runs,
+ * the rows are one subtree marked busy, and the list's one status region,
+ * beside them and never inside them, says the running words first; with
+ * nothing running, it says none and no row is busy. `words` is what it should
+ * say ("Revoking…", "Ending…"), or null.
+ */
+export async function announcesRequest(list: HTMLElement, words: string | null) {
+  const region = await statusRegion(list);
+  await expect(region.closest("[aria-busy='true']"), "never inside a busy subtree, where it could be held back").toBeNull();
+  const running = region.querySelector<HTMLElement>("[data-google-running]");
+  await expect(running?.textContent ?? null, words === null ? "nothing runs, so it says no running words" : "the running words, in the region").toBe(words);
+  if (running) await expect(region.firstElementChild, "the running words come first").toBe(running);
+  const rows = [...list.querySelectorAll<HTMLElement>("[data-google-target], [data-google-read-grant]")];
+  await expect(rows.length, "rows to hold").toBeGreaterThan(0);
+  const busy = rows.map((row) => row.closest("[aria-busy='true']") !== null);
+  await expect(busy, words === null ? "no row is busy" : "every row is inside the busy subtree").toEqual(rows.map(() => words !== null));
 }
 
 /**

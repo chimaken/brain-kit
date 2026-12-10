@@ -95,7 +95,7 @@ describe("the answered line", () => {
 
 describe("the grant list", () => {
   test("each live grant: its operation, when it was granted and lapses, its count, and an End control", () => {
-    const doc = draw(<GoogleReadGrantList grants={[threadGrant, searchGrantNearLimit]} onEnd={() => {}} />);
+    const doc = draw(<GoogleReadGrantList grants={[threadGrant, searchGrantNearLimit]} onEnd={async () => {}} />);
     const rows = [...doc.querySelectorAll("[data-google-read-grant]")];
     expect(rows.map((row) => row.getAttribute("data-google-read-grant"))).toEqual(["grant-threads", "grant-search"]);
     expect(rows[0]!.querySelector("[data-google-grant-times]")!.textContent).toBe("Granted Sun 12 Jul 09:14 · lapses Mon 13 Jul 09:14");
@@ -107,16 +107,16 @@ describe("the grant list", () => {
   });
 
   test("a grant near its limit says how many requests are left", () => {
-    const doc = draw(<GoogleReadGrantList grants={[searchGrantNearLimit]} onEnd={() => {}} />);
+    const doc = draw(<GoogleReadGrantList grants={[searchGrantNearLimit]} onEnd={async () => {}} />);
     const row = doc.querySelector("[data-google-read-grant]")!;
     expect(row.hasAttribute("data-near")).toBe(true);
     expect(row.querySelector("[data-google-grant-count]")!.textContent).toBe("96 of 100 requests answered · 4 left");
-    const early = draw(<GoogleReadGrantList grants={[threadGrant]} onEnd={() => {}} />);
+    const early = draw(<GoogleReadGrantList grants={[threadGrant]} onEnd={async () => {}} />);
     expect(early.querySelector("[data-google-read-grant]")!.hasAttribute("data-near")).toBe(false);
   });
 
   test("an ended grant keeps its row and offers no control", () => {
-    const doc = draw(<GoogleReadGrantList grants={[messageGrantEnded]} onEnd={() => {}} />);
+    const doc = draw(<GoogleReadGrantList grants={[messageGrantEnded]} onEnd={async () => {}} />);
     const row = doc.querySelector("[data-google-read-grant]")!;
     expect(row.getAttribute("data-state")).toBe("ended");
     expect(row.querySelector("[data-bk-button]"), "LIST_ENDED_NO_CONTROL").toBeNull();
@@ -124,18 +124,18 @@ describe("the grant list", () => {
   });
 
   test("an unverified grant offers no control and the list says its check failed", () => {
-    const doc = draw(<GoogleReadGrantList grants={[{ ...threadGrant, state: "unverified" }, messageGrantEnded]} onEnd={() => {}} />);
+    const doc = draw(<GoogleReadGrantList grants={[{ ...threadGrant, state: "unverified" }, messageGrantEnded]} onEnd={async () => {}} />);
     const [stale] = [...doc.querySelectorAll("[data-google-read-grant]")];
     expect(stale!.getAttribute("data-state")).toBe("unverified");
     expect(stale!.querySelector("[data-bk-button]"), "LIST_UNVERIFIED_NO_CONTROL").toBeNull();
     expect(stale!.querySelector("[data-google-grant-unverified]")!.textContent).toBe("Unconfirmed");
     expect(doc.querySelector("[data-google-grants-unverified]"), "LIST_UNVERIFIED_NOTICE").not.toBeNull();
-    const live = draw(<GoogleReadGrantList grants={[threadGrant]} onEnd={() => {}} />);
+    const live = draw(<GoogleReadGrantList grants={[threadGrant]} onEnd={async () => {}} />);
     expect(live.querySelector("[data-google-grants-unverified]"), "a confirmed list carries no notice").toBeNull();
   });
 
   test("no grants: the empty state", () => {
-    const doc = draw(<GoogleReadGrantList grants={[]} onEnd={() => {}} />);
+    const doc = draw(<GoogleReadGrantList grants={[]} onEnd={async () => {}} />);
     expect(doc.querySelector("[data-google-grants-empty]")).not.toBeNull();
     expect(doc.querySelectorAll("[data-google-read-grant]")).toHaveLength(0);
   });

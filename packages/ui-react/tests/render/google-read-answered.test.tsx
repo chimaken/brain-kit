@@ -1108,6 +1108,52 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
   });
 });
 
+describe("the list holds every End on the End's own promise (#5584)", () => {
+  // An hour from the real clock: the lapse timer stays far off, so no read of its own comes between the presses.
+  const live = (id: string, operation: string) => ({ id, operation, grantedAt: AT - 60_000, expiresAt: Date.now() + 3_600_000, answeredCount: 3, limit: 100 });
+  /** Runs every queued microtask: one turn of Bun's own `setImmediate`, not happy-dom's batched zero-delay timer. */
+  const settle = () => act(() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  const SEARCH_END = "End this chat's grant for searching your mail";
+
+  test("LIST_END_HOLDS_UNTIL_SETTLED: a read that no longer lists the grant being ended releases no other End; the End's answer does", async () => {
+    const answers: (() => void)[] = [];
+    let listed = [live("grant-threads", "gmail.thread.get"), live("grant-search", "gmail.search")];
+    const { root, ends } = pageRoot((_url, init) => {
+      if (init?.method !== "POST") return Response.json({ grants: listed });
+      // Each End stays on its way until the test answers it.
+      return new Promise<Response>((resolve) => { answers.push(() => resolve(Response.json({ ended: true }))); });
+    });
+    const page = openChat(root);
+    const list = () => page.view.container.querySelector<HTMLElement>("[data-google-read-grants]");
+    const rows = () => [...(list()?.querySelectorAll<HTMLElement>("[data-google-read-grant]") ?? [])].map((row) => `${row.dataset.googleReadGrant} ${row.dataset.state}`);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+      await waitFor(() => expect(rows()).toEqual(["grant-threads live", "grant-search live"]));
+      await settle();
+      fireEvent.click(within(list()!).getByRole("button", { name: END }));
+      expect(ends(), "one End is on its way").toEqual([{ id: "grant-threads" }]);
+      // The host ended it before answering, and a read sent meanwhile lists it no more: no row says an End
+      // is on its way, so only the hold on the End's own promise stands between the owner and a second End.
+      listed = [live("grant-search", "gmail.search")];
+      page.answered(record("a2", "t1", AT + 2, "The suitors' feast", SEARCH, true));
+      await waitFor(() => expect(rows(), "the read drew the host's list").toEqual(["grant-search live"]));
+      await settle();
+      const search = within(list()!).getByRole("button", { name: SEARCH_END });
+      fireEvent.click(search);
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect([ends(), search.getAttribute("aria-disabled")], "LIST_END_HOLDS_UNTIL_SETTLED").toEqual([[{ id: "grant-threads" }], "true"]);
+      await act(async () => { answers.shift()!(); });
+      await settle();
+      await waitFor(() => expect(within(list()!).getByRole("button", { name: SEARCH_END }).getAttribute("aria-disabled"), "the answer releases the hold").toBeNull());
+      fireEvent.click(within(list()!).getByRole("button", { name: SEARCH_END }));
+      expect(ends(), "LIST_END_RELEASED_BY_ANSWER: the next press is a new End").toEqual([{ id: "grant-threads" }, { id: "grant-search" }]);
+      await act(async () => { answers.shift()?.(); });
+      await settle();
+    } finally { page.done(); }
+  });
+});
+
 describe("a failed End leaves the grant live and its End ready to press again (#5377)", () => {
   // An hour from the real clock these tests run on: the grant's lapse timer stays far off, so no read of
   // its own comes between a press and what the test checks after it.

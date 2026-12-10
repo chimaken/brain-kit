@@ -767,6 +767,9 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadGrants.UnverifiedNarrow, "google-read-grants-unverified-phone", 320, 400],
   [gReadGrants.Empty, "google-read-grants-empty", 760, 200],
   [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
+  // An end on its way (#5584): that grant's End reads Ending…, and every End holds.
+  [gReadGrants.Ending, "google-read-grants-ending", 760, 320],
+  [gReadGrants.EndingNarrow, "google-read-grants-ending-phone", 320, 360],
 ];
 // Settings › Google (#4218), on the same matrix: the assembled section at both
 // widths, the restricted state and a read-only grant; the policy controls with

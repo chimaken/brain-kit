@@ -23,6 +23,7 @@ import {
   unshownCount,
   useFocusAfterRemoval,
   useFocusAfterRetry,
+  useRequestHold,
   type GoogleHostTime,
   type GoogleStandingAction,
 } from "./shared.js";
@@ -57,6 +58,17 @@ import {
  * allowed", and a notice under the rows says how many and that they still
  * apply.
  *
+ * One revoke at a time (`useRequestHold`, #5584), as `GoogleApprovalList`:
+ * a gesture calls `onRevoke` once, so a click followed by Enter revokes once,
+ * and every Revoke then holds until the promise it returned settles,
+ * fulfilled or rejected, whatever the host draws meanwhile. The host's `busy`
+ * holds every Revoke too, for as long as it is set. A held Revoke stays
+ * focusable and announces itself as disabled; the one being revoked reads
+ * Revoking… and its row dims. While a revoke runs the rows are one subtree
+ * marked busy, and the list's one status region, outside it, says Revoking…,
+ * before a failed read's words when both apply; Revoke's name stays what it
+ * was.
+ *
  * When the host drops a revoked row, focus goes to the next row's Revoke,
  * else the previous one, else the heading. Enter and Space on a Revoke act
  * once per press: a held or composing one revokes nothing (#5579).
@@ -70,7 +82,8 @@ export interface GoogleAllowanceListProps {
   busy?: string | null;
   /** The last revoke failure, shown as a banner under the list. */
   error?: string | null;
-  onRevoke(id: string): void;
+  /** Revokes one allowance. Every Revoke holds until the promise settles, fulfilled or rejected. */
+  onRevoke(id: string): Promise<void>;
   /** Failed only: read again. Without it the failed state offers no Try again. */
   onRetry?: () => void;
 }
@@ -82,6 +95,8 @@ const EMPTY_TEXT = "Nothing is allowed in this chat. Each Gmail change asks.";
 const UNAVAILABLE_TEXT = "Allowances for this chat can't be read right now, so each Gmail change asks until they can.";
 const FAILED_TEXT = "Couldn't load this chat's allowances.";
 const FAILED_DETAIL = "Any you allowed here may still apply.";
+/** What the list's status region says while a revoke runs, as the Revoke being revoked reads. */
+const RUNNING = "Revoking…";
 
 /** At or under this many changes left, the count turns amber. */
 const LOW = 10;
@@ -95,6 +110,14 @@ export function GoogleAllowanceList(p: GoogleAllowanceListProps) {
   const unshown = unshownCount(p.state, p.unshown);
   const focus = useFocusAfterRemoval(ids, root, heading);
   const retry = useFocusAfterRetry(p.state, root, heading, p.onRetry);
+  const request = useRequestHold<string>();
+  // One revoke at a time: this list's, or the one the host says runs.
+  const held = request.held !== null || Boolean(p.busy);
+  const revoking = p.busy || request.held;
+  const revoke = (id: string) => {
+    request.hold(id, () => p.onRevoke(id));
+  };
+  const running = held ? RUNNING : null;
 
   return (
     <div ref={root} data-google-allowances={p.state} style={LIST_ROOT} onFocus={focus.onFocus} onBlur={focus.onBlur}>
@@ -104,20 +127,21 @@ export function GoogleAllowanceList(p: GoogleAllowanceListProps) {
       <p style={EXPLAINER}>{grants.length > 0 ? EXPLAINER_TEXT : EXPLAINER_LEAD}</p>
       {p.state === "loading" ? <Placeholder variant="loading" lines={2} /> : null}
       {p.state === "unavailable" ? <Callout tone="amber" variant="boxed" icon="unverified" text={UNAVAILABLE_TEXT} /> : null}
-      <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} onRetry={retry} />
+      <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} running={running} onRetry={retry} />
       {p.state === "ready" && grants.length === 0 && unshown === 0 ? <Placeholder variant="empty" message={EMPTY_TEXT} /> : null}
       {grants.length > 0 ? (
         <Surface pad={0}>
           {/* `role="list"` restates the list a `list-style: none` can strip in WebKit. */}
-          <ul className="bk-google-list" role="list">
+          <ul className="bk-google-list" role="list" aria-busy={running !== null || undefined}>
             {grants.map((grant, i) => (
               <GrantRow
                 key={grant.id}
                 grant={grant}
                 showAddress={accounts > 1}
-                busy={p.busy === grant.id}
+                busy={revoking === grant.id}
+                held={held}
                 last={i === grants.length - 1}
-                onRevoke={p.onRevoke}
+                onRevoke={revoke}
               />
             ))}
           </ul>
@@ -140,12 +164,15 @@ export function GoogleAllowanceList(p: GoogleAllowanceListProps) {
 interface GrantRowProps {
   grant: GoogleAllowanceListProps["grants"][number];
   showAddress: boolean;
+  /** This row's revoke runs: its Revoke reads Revoking… and the row dims. */
   busy: boolean;
+  /** Some revoke runs: the Revoke holds. */
+  held: boolean;
   last: boolean;
   onRevoke(id: string): void;
 }
 
-function GrantRow({ grant, showAddress, busy, last, onRevoke }: GrantRowProps) {
+function GrantRow({ grant, showAddress, busy, held, last, onRevoke }: GrantRowProps) {
   const untilId = useId();
   const used = grant.remaining <= 0;
   const low = grant.remaining <= LOW;
@@ -186,16 +213,16 @@ function GrantRow({ grant, showAddress, busy, last, onRevoke }: GrantRowProps) {
       </span>
       <span id={untilId} hidden>until {grant.until.full}</span>
       <Button
-        label={busy ? "Revoking…" : "Revoke"}
+        label={busy ? RUNNING : "Revoke"}
         tone="quiet"
         size="sm"
         block={false}
         reach
         ariaLabel={name}
         ariaDescribedBy={untilId}
-        ariaDisabled={busy}
+        ariaDisabled={held}
         onClick={() => {
-          if (!busy) onRevoke(grant.id);
+          if (!held) onRevoke(grant.id);
         }}
       />
     </li>
